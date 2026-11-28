@@ -111,15 +111,16 @@ export default function ShippingCustomersPage() {
     setErrorMessage("");
   }, []);
 
+  const storeId = activeStore?.id;
   const loadCustomers = useCallback(async () => {
-    if (!activeStore?.id) {
+    if (!storeId) {
       setLoading(false);
       return;
     }
 
     setLoading(true);
     setErrorMessage("");
-    const { data, error } = await getShippingCustomersWithArchived(activeStore.id);
+    const { data, error } = await getShippingCustomersWithArchived(storeId);
 
     if (error) {
       setErrorMessage(error.message);
@@ -136,13 +137,15 @@ export default function ShippingCustomersPage() {
     }
 
     setLoading(false);
-  }, [activeStore?.id, beginEdit]);
+  }, [storeId, beginEdit]);
 
   useEffect(() => {
     if (accessLoading || storeLoading) return;
     const timer = window.setTimeout(() => void loadCustomers(), 0);
     return () => window.clearTimeout(timer);
   }, [accessLoading, storeLoading, loadCustomers]);
+
+  const [recentSince] = useState(() => Date.now() - 30 * 86400000);
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -167,11 +170,11 @@ export default function ShippingCustomersPage() {
         (filter === "recent" &&
           customer.is_active !== false &&
           customer.last_operation_at &&
-          new Date(customer.last_operation_at) > new Date(Date.now() - 30 * 86400000));
+          Date.parse(customer.last_operation_at) > recentSince);
 
       return matchesSearch && matchesFilter;
     });
-  }, [customers, filter, search]);
+  }, [customers, filter, search, recentSince]);
 
   const activeCustomers = customers.filter((customer) => customer.is_active !== false);
   const totalBalance = activeCustomers.reduce(
@@ -185,7 +188,7 @@ export default function ShippingCustomersPage() {
   const activeThisMonth = activeCustomers.filter(
     (customer) =>
       customer.last_operation_at &&
-      new Date(customer.last_operation_at) > new Date(Date.now() - 30 * 86400000)
+      Date.parse(customer.last_operation_at) > recentSince
   ).length;
 
   async function saveEdit() {

@@ -101,17 +101,18 @@ export default function ShippingCustomerDetailPage({
     notes: "",
   });
 
+  const storeId = activeStore?.id;
   const load = useCallback(async () => {
-    if (!activeStore?.id) {
+    if (!storeId) {
       setLoading(false);
       return;
     }
 
     setLoading(true);
     const [detail, config, directory] = await Promise.all([
-      getShippingCustomerDetail(activeStore.id, id),
-      getShippingConfiguration(activeStore.id),
-      isLuxury ? getLuxuryCustomerDirectory(activeStore.id, id) : null,
+      getShippingCustomerDetail(storeId, id),
+      getShippingConfiguration(storeId),
+      isLuxury ? getLuxuryCustomerDirectory(storeId, id) : null,
     ]);
 
     setCustomer(detail.data?.customer || null);
@@ -123,7 +124,7 @@ export default function ShippingCustomerDetailPage({
     setMunicipalities(config.municipalities || []);
     setLocations(config.locations || []);
     setLoading(false);
-  }, [activeStore?.id, id, isLuxury]);
+  }, [storeId, id, isLuxury]);
 
   useEffect(() => {
     if (accessLoading || storeLoading) return;
