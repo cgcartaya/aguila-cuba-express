@@ -4,9 +4,11 @@ import Image from "next/image";
 import { Eye, Plus, Search } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
 import { supabase } from "@/lib/supabase";
-import LuxuryFolioControls, { easternToday, publicPaymentMethods, type FolioSettings } from "./LuxuryFolioControls";
+import LuxuryFolioControls, { easternToday, publicPaymentMethods, type FolioSettings, folioIsClosed } from "./LuxuryFolioControls";
 import { quoteReturningBulto, remittanceFeeCents } from "@/lib/luxury/folio-pricing";
 import { luxuryFolioServices, type LuxuryFolioService } from "@/lib/luxury/folio-services";
+import LuxuryFolioDocumentActions from "./LuxuryFolioDocumentActions";
+import { folioDocumentInfo, folioShippingBlocks, type FolioDocumentDetails } from "@/lib/luxury/folio-document";
 import PhysicalProductsEditor from "./PhysicalProductsEditor";
 import { normalizeCustomsCharges, type CustomsCharge } from "@/lib/shipping/customs-charges";
 import type { PhysicalProductLine } from "@/lib/shipping/remittance-delivery";
@@ -66,6 +68,7 @@ type PrintContact = { name?: string; phone?: string | null; address?: string | n
 type FolioOption = { id: string; name: string; kind: "provider" | "method"; active: boolean };
 type PaymentDraft = { id: string; methodId: string; publicMethod: string; receivedOn: string; amount: string; reference: string };
 export type Folio = {
+  document_details?: FolioDocumentDetails | null;
   is_test: boolean;
   revision: number;
   cancelled_at?: string | null;
@@ -290,7 +293,7 @@ export default function LuxuryInvoicePreview({
     setError("");
     try {
       const start = nextPage * historyPageSize;
-      let query = supabase.from("luxury_service_folios").select("id,folio,customer_id,customer_name,created_at,total_cents,lines,sender_contact,recipient_contacts,payments,paid_cents,payment_control,is_test,revision,cancelled_at,reopened_at,trip_id")
+      let query = supabase.from("luxury_service_folios").select("id,folio,customer_id,customer_name,created_at,total_cents,lines,sender_contact,recipient_contacts,payments,paid_cents,payment_control,is_test,revision,cancelled_at,reopened_at,trip_id,document_details")
         .eq("store_id", picker.storeId);
       if (criteria.scope !== "all") query = query.eq("is_test", criteria.scope === "test");
       const search = criteria.search.trim();
@@ -410,7 +413,6 @@ export default function LuxuryInvoicePreview({
         <span className="inline-flex items-center gap-2"><Plus size={18} aria-hidden="true" />{editing || lines.length ? "Volver a la factura en curso" : "Nueva factura"}</span>
       </button>}
       {(!history || saved) && <button type="button" className={button} disabled={saving || loadingHistory} onClick={() => void loadHistory(history ? page : 0, appliedFilters)}>Historial de folios</button>}
-      {saved && <button type="button" className={button} onClick={() => window.print()}>Imprimir factura</button>}
       </div>
     </header>
     <div className="print:hidden">
@@ -429,6 +431,8 @@ export default function LuxuryInvoicePreview({
       {folioSettings && <LuxuryFolioControls key={saved.id} storeId={picker.storeId} settings={folioSettings}
         invoice={saved} methods={methods} onSettings={setFolioSettings} onUpdate={setSaved}
         onEdit={!editing && !lines.length ? startEdit : undefined} />}
+      <LuxuryFolioDocumentActions key={saved.id} storeId={picker.storeId} invoice={saved} onUpdate={setSaved}
+        canEdit={Boolean(folioSettings && !saved.is_test && !saved.cancelled_at && !folioIsClosed(saved, folioSettings))} />
       <CompactInvoice invoice={saved} />
     </> : history ? <section className="space-y-5" aria-label="Historial de folios">
       <form className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4"
@@ -789,6 +793,7 @@ export default function LuxuryInvoicePreview({
 
 
 function CompactInvoice({ invoice }: { invoice: Folio }) {
+  const info = folioDocumentInfo(invoice);
   const recipients = new Map<string, PrintContact>();
   const recipientKeys = invoice.lines.map(line => {
     if (!line.destination) return null;
@@ -807,34 +812,43 @@ function CompactInvoice({ invoice }: { invoice: Folio }) {
   const showRecipientReferences = recipientList.length > 1;
 
   return <article id="luxury-folio-print" className="mx-auto max-w-4xl rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-950 sm:p-6">
-    <style>{`@media print {
-      @page { size: letter; margin: 12mm; }
-      body:has(#luxury-folio-print) :not(:has(#luxury-folio-print)):not(#luxury-folio-print):not(#luxury-folio-print *) { display: none !important; }
-      body:has(#luxury-folio-print) *:has(#luxury-folio-print) { display: block !important; position: static !important; overflow: visible !important; height: auto !important; min-height: 0 !important; padding: 0 !important; margin: 0 !important; }
-      #luxury-folio-print { max-width: none; margin: 0; padding: 0; border: 0; font-size: 10pt; line-height: 1.25; }
-      #luxury-folio-print th, #luxury-folio-print td { padding: 3pt 5pt; }
-      #luxury-folio-print tr, #luxury-folio-print .folio-contact, #luxury-folio-print .folio-total { break-inside: avoid; }
-      #luxury-folio-print thead { display: table-header-group; }
-      #luxury-folio-print .folio-contacts { display: grid; grid-template-columns: 1fr 1fr; }
-    }`}</style>
-    <header className="flex items-start justify-between gap-3 border-b border-slate-400 pb-2">
+    <header className="grid gap-3 border-b border-amber-700 pb-3 sm:grid-cols-[1fr_2fr_1fr]">
       <Image src="/luxury/footer-logo-transparent.webp" alt="Luxury Travel Point"
         width={1008} height={659} unoptimized loading="eager"
         className="h-20 w-auto max-w-[50%] object-contain object-left print:h-[16mm]" />
-      <div className="shrink-0 text-right">
+      <div className="text-xs text-slate-700 sm:text-center">
+        <h3 className="text-sm font-black text-[#102743]">Luxury Travel Point &amp; Services LLC</h3>
+        <p>3418 51st St W, Lehigh Acres, FL 33971</p>
+        <p>Tel. y WhatsApp +1 (239) 265-7294</p>
+        <p>sales@luxurytravelpoint.com</p><p>www.LuxuryTravelPoint.com</p>
+        {info.travel && <p className="font-bold">Seller of Travel · Registro ST46096</p>}
+      </div>
+      <div className="shrink-0 sm:text-right">
         <p className="font-black">Factura · Folio {folioLabel(invoice.folio)}</p>
         <p>{dateFormat.format(new Date(invoice.created_at))}</p>
         {invoice.is_test && <p className="font-bold">Folio de prueba</p>}
         {invoice.cancelled_at && <p className="font-bold text-red-700">Factura cancelada</p>}
       </div>
     </header>
-    <div className="folio-contacts grid gap-3 border-b border-slate-300 py-2 sm:grid-cols-2">
-      <ContactBlock label="Remitente" contact={sender} />
+    <div className="grid gap-3 border-b border-slate-300 bg-slate-50 p-3 sm:grid-cols-2">
+      <div className="min-w-0 break-words">
+        <ContactBlock label="Datos del cliente" contact={sender} />
+        {info.details.email && <p>{info.details.email}</p>}
+        {info.details.identification && <p>Identificación · {info.details.identification}</p>}
+      </div>
+      <section className="min-w-0 break-words">
+        <h3 className="text-xs font-black uppercase">Datos del servicio</h3>
+        {info.categories.length > 0 && <p>Categoría · {info.categories.join(", ")}</p>}
+        <p>Oficina · {info.details.office}</p>
+        {info.details.attendedBy && <p>Atendido por · {info.details.attendedBy}</p>}
+        <p className="font-bold">{info.status}</p>
+      </section>
       {recipientList.length > 0 && <div className="space-y-2">
         {recipientList.map(([key, contact], index) => <ContactBlock key={key}
           label={showRecipientReferences ? `Destinatario ${index + 1}` : "Destinatario"} contact={contact} />)}
       </div>}
     </div>
+    <div className="overflow-x-auto">
     <table className="mt-3 w-full border-collapse text-left">
       <thead><tr className="border-b border-slate-400 bg-slate-100">
         <th scope="col" className="p-2">Concepto</th>
@@ -857,16 +871,24 @@ function CompactInvoice({ invoice }: { invoice: Folio }) {
         </tr>)}
       </tbody>
     </table>
+    </div>
     <div className="folio-total mt-3 text-right">
       <InvoiceAdjustments lines={invoice.lines} />
       <p className="text-base font-black">Total USD {currency.format(invoice.total_cents / 100)}</p>
       {invoice.payment_control ? <>
         {(invoice.payments ?? []).map((payment, index) => <p key={index}>{payment.publicMethod ?? "Pago registrado"} · {currency.format(payment.cents / 100)}
-          {payment.receivedOn && ` · ${payment.receivedOn}`}</p>)}
+          {payment.receivedOn && ` · ${payment.receivedOn}`}{payment.reference && ` · Ref. ${payment.reference}`}</p>)}
         <p className="font-bold">Pagado {currency.format((invoice.paid_cents ?? 0) / 100)}
           {!invoice.cancelled_at && ` · Saldo ${currency.format((invoice.total_cents - (invoice.paid_cents ?? 0)) / 100)}`}
         </p>
       </> : null}
+    </div>
+    <div className="mt-4 space-y-3">
+      {info.details.notes && <section><h3 className="font-bold">Observaciones</h3><p className="whitespace-pre-wrap break-words">{info.details.notes}</p></section>}
+      {folioShippingBlocks(invoice).map(([title, value]) => <section key={title}><h3 className="font-bold">{title}</h3><p>{value}</p></section>)}
+      {info.details.terms.trim() && <details><summary className="cursor-pointer font-bold">Condiciones del servicio</summary>
+        <p className="whitespace-pre-wrap break-words pt-2">{info.details.terms}</p></details>}
+      {info.details.showSignature && <p className="border-t border-slate-300 pt-2 font-semibold">Firma del cliente · {invoice.customer_name}</p>}
     </div>
   </article>;
 }

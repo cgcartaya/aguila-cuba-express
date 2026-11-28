@@ -3,6 +3,9 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   compress: true,
   poweredByHeader: false,
+  outputFileTracingIncludes: {
+    "/api/luxury/facturas/*": ["./public/luxury/footer-logo-transparent.webp"],
+  },
 
   images: {
     // Evita que Vercel procese las imágenes mediante /_next/image.

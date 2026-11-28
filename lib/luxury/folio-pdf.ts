@@ -1,0 +1,221 @@
+import { jsPDF } from "jspdf";
+import QRCode from "qrcode";
+import { contact } from "../../components/landing/luxury/content";
+import {
+  folioDocumentInfo, folioDocumentNumber, folioIssueDate, folioLineDetails, folioMoney,
+  folioPaymentDate, folioShippingBlocks, folioTotals, type FolioDocument,
+} from "./folio-document";
+
+const navy = "#102743";
+const gold = "#A57318";
+const slate = "#42536A";
+const light = "#EDF1F5";
+const left = 36;
+const right = 576;
+const bottom = 744;
+const bodyWidth = right - left;
+const documentText = (value: string) => value.normalize("NFC").replaceAll("→", "›");
+
+export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint8Array, shareUrl?: string) {
+  const pdf = new jsPDF({ unit: "pt", format: "letter", compress: true });
+  const number = folioDocumentNumber(invoice.folio);
+  const info = folioDocumentInfo(invoice);
+  pdf.setProperties({ title: `Factura Luxury Travel Point · Folio ${number}` });
+  let y = 0;
+
+  function font(size: number, bold = false, color = navy) {
+    pdf.setFont("helvetica", bold ? "bold" : "normal");
+    pdf.setFontSize(size);
+    pdf.setTextColor(color);
+  }
+
+  function wrap(value: string, width: number): string[] {
+    return pdf.splitTextToSize(documentText(value), width);
+  }
+
+  function header(firstPage: boolean) {
+    const logoHeight = firstPage ? 55 : 32;
+    pdf.addImage(logoPng, "PNG", left, 33, logoHeight * 1008 / 659, logoHeight, "luxury-logo");
+    font(firstPage ? 12 : 10, true);
+    pdf.text("Luxury Travel Point & Services LLC", 299, 45, { align: "center" });
+    if (firstPage) {
+      font(8.5, false, slate);
+      [contact.address, `Tel. y WhatsApp +1 ${contact.phone}`, contact.email, "www.LuxuryTravelPoint.com"]
+        .forEach((line, index) => pdf.text(line, 299, 60 + index * 12, { align: "center" }));
+    }
+    font(firstPage ? 16 : 12, true);
+    pdf.text("FACTURA", right, 46, { align: "right" });
+    font(10, true);
+    pdf.text(`Folio #${number}`, right, 63, { align: "right" });
+    if (firstPage) {
+      font(9, false, slate);
+      pdf.text(folioIssueDate(invoice.created_at), right, 78, { align: "right" });
+      if (invoice.is_test) pdf.text("Folio de prueba", right, 92, { align: "right" });
+      if (info.travel) {
+        font(8, true);
+        pdf.text("Seller of Travel · Registro ST46096", 299, 111, { align: "center" });
+      }
+    }
+    const divider = firstPage ? 122 : 73;
+    pdf.setDrawColor(gold).setLineWidth(1).line(left, divider, right, divider);
+    y = divider + 21;
+  }
+
+  function ensure(height: number) {
+    if (y + height <= bottom) return false;
+    pdf.addPage("letter");
+    header(false);
+    return true;
+  }
+
+  function paragraph(value: string, lineHeight = 12, spacing = 5) {
+    font(9, false, slate);
+    const lines = wrap(value, bodyWidth);
+    for (const line of lines) {
+      if (ensure(lineHeight)) font(9, false, slate);
+      pdf.text(line, left, y);
+      y += lineHeight;
+    }
+    y += spacing;
+  }
+
+  function heading(value: string) {
+    ensure(34);
+    font(10, true);
+    pdf.text(value, left, y);
+    y += 16;
+  }
+
+  header(true);
+  const customer = [
+    invoice.customer_name, invoice.sender_contact?.address, invoice.sender_contact?.phone,
+    info.details.email, info.details.identification ? `Identificación · ${info.details.identification}` : null,
+  ].filter((value): value is string => Boolean(value));
+  const summary = [
+    info.categories.length ? `Categoría · ${info.categories.join(", ")}` : null,
+    `Oficina · ${info.details.office}`, info.details.attendedBy ? `Atendido por · ${info.details.attendedBy}` : null,
+    `Estado · ${info.status}`,
+  ].filter((value): value is string => Boolean(value));
+  font(9);
+  const columns = [customer, summary].map(values => values.flatMap(value => wrap(value, 240)));
+  pdf.setFillColor(light).roundedRect(left, y - 9, bodyWidth, 30 + Math.max(...columns.map(lines => lines.length)) * 12, 5, 5, "F");
+  ["DATOS DEL CLIENTE", "DATOS DEL SERVICIO"].forEach((title, index) => {
+    const x = left + 12 + index * 270;
+    font(9, true);
+    pdf.text(title, x, y + 7);
+    font(9, false, slate);
+    columns[index].forEach((line, row) => pdf.text(line, x, y + 23 + row * 12));
+  });
+  y += 44 + Math.max(...columns.map(lines => lines.length)) * 12;
+
+  function tableHeader() {
+    ensure(42);
+    pdf.setFillColor(navy).rect(left, y - 12, bodyWidth, 22, "F");
+    font(8, true, "#FFFFFF");
+    pdf.text("DESCRIPCIÓN", left + 8, y + 2);
+    pdf.text("CANT.", 419, y + 2, { align: "right" });
+    pdf.text("PRECIO", 489, y + 2, { align: "right" });
+    pdf.text("IMPORTE", right - 8, y + 2, { align: "right" });
+    y += 24;
+  }
+
+  tableHeader();
+  for (const line of invoice.lines) {
+    font(9, true);
+    const titles = wrap(line.description, 315);
+    const recipient = line.recipientId ? invoice.recipient_contacts?.[line.recipientId] : undefined;
+    const recipientText = recipient?.name
+      ? [recipient.name, recipient.address, recipient.phone].filter(Boolean).join(" · ")
+      : line.recipientId ? line.destination : undefined;
+    const extra = folioLineDetails(line);
+    if (recipientText) extra.unshift(`Destinatario · ${recipientText}`);
+    font(8, false, slate);
+    const details = extra.flatMap(value => wrap(value, 315));
+    if (ensure((titles.length + details.length) * 11 + 16)) tableHeader();
+    font(9, true);
+    pdf.text(`${line.units} ${line.unit === "unidad" ? "ud." : line.unit}`, 419, y, { align: "right" });
+    pdf.text(line.returningOffer ? "—" : folioMoney(Math.round(line.unitPrice * 100)), 489, y, { align: "right" });
+    pdf.text(folioMoney(line.cents), right - 8, y, { align: "right" });
+    for (const title of titles) {
+      pdf.text(title, left + 8, y);
+      y += 11;
+    }
+    font(8, false, slate);
+    for (const text of details) {
+      if (ensure(12)) {
+        tableHeader();
+        font(8, false, slate);
+      }
+      pdf.text(text, left + 8, y);
+      y += 11;
+    }
+    pdf.setDrawColor(light).setLineWidth(0.6).line(left, y - 3, right, y - 3);
+    y += 9;
+  }
+
+  const totals = folioTotals(invoice);
+  if (invoice.payment_control) {
+    totals.push(["Total pagado", info.paid]);
+    if (!invoice.cancelled_at) totals.push(["Saldo pendiente", info.saldo]);
+  }
+  ensure(Math.max(shareUrl ? 85 : 0, 36 + totals.length * 15));
+  const totalsStart = y;
+  if (shareUrl) {
+    const qr = await QRCode.toDataURL(shareUrl, { width: 280, margin: 4, errorCorrectionLevel: "M" });
+    pdf.addImage(qr, "PNG", left, totalsStart - 11, 72, 72);
+    font(8.5, true);
+    pdf.textWithLink("Consultar factura y saldo", left + 76, totalsStart + 14, { url: shareUrl });
+    font(8, false, slate);
+    pdf.text("Escanea el QR o abre el enlace.", left + 76, totalsStart + 29);
+  }
+  const totalsX = 365;
+  pdf.setFillColor(light).roundedRect(totalsX - 10, y - 11, right - totalsX + 10, totals.length * 15 + 10, 4, 4, "F");
+  for (const [label, amount] of totals) {
+    font(9.5, label === "Total USD" || label === "Saldo pendiente");
+    pdf.text(label, totalsX, y);
+    pdf.text(folioMoney(amount), right - 10, y, { align: "right" });
+    y += 15;
+  }
+  y = Math.max(y + 13, shareUrl ? totalsStart + 74 : 0);
+
+  if (invoice.payments?.length) {
+    heading("PAGOS REGISTRADOS");
+    for (const payment of invoice.payments) {
+      paragraph([folioPaymentDate(payment.receivedOn), payment.publicMethod || "Pago registrado",
+        folioMoney(payment.cents), payment.reference ? `Ref. ${payment.reference}` : ""].filter(Boolean).join(" · "));
+    }
+  }
+
+  if (info.details.notes) {
+    heading("OBSERVACIONES");
+    for (const line of info.details.notes.split("\n")) paragraph(line);
+  }
+  for (const [title, description] of folioShippingBlocks(invoice)) {
+    heading(title.toLocaleUpperCase("es"));
+    paragraph(description);
+  }
+  if (info.details.terms.trim()) {
+    heading("CONDICIONES DEL SERVICIO");
+    for (const part of info.details.terms.trim().split(/\n+/)) paragraph(part, 11, 3);
+  }
+
+  if (info.details.showSignature) {
+    ensure(63);
+    font(9, true);
+    pdf.text("FIRMA DEL CLIENTE", left, y + 5);
+    font(9, false, slate);
+    pdf.text(wrap(invoice.customer_name, 340), left, y + 20);
+    pdf.text(folioIssueDate(invoice.created_at), right, y + 20, { align: "right" });
+    pdf.setDrawColor(slate).line(left, y + 48, left + 252, y + 48);
+  }
+
+  const pages = pdf.getNumberOfPages();
+  for (let page = 1; page <= pages; page++) {
+    pdf.setPage(page);
+    pdf.setDrawColor(gold).setLineWidth(0.7).line(left, 759, right, 759);
+    font(8, false, slate);
+    pdf.text(`Luxury Travel Point & Services LLC · Folio #${number}`, left, 775);
+    pdf.text(`Página ${page} de ${pages}`, right, 775, { align: "right" });
+  }
+  return pdf.output("arraybuffer");
+}

@@ -27,6 +27,12 @@ export function easternToday(date = new Date()) {
   return ["year", "month", "day"].map(type => parts.find(part => part.type === type)?.value).join("-");
 }
 
+export function folioIsClosed(invoice: Folio, settings: FolioSettings) {
+  const issuedOn = easternToday(new Date(invoice.created_at));
+  const closedAt = settings.closedMonths[issuedOn.slice(0, 7) + "-01"];
+  return Boolean(closedAt && (!invoice.reopened_at || Date.parse(invoice.reopened_at) <= Date.parse(closedAt)));
+}
+
 function previousMonth() {
   const monthStart = Date.parse(easternToday().slice(0, 7) + "-01T00:00:00Z");
   return new Date(monthStart - 1).toISOString().slice(0, 7);
@@ -37,7 +43,7 @@ const button = "min-h-11 rounded-lg border border-slate-300 bg-white px-3 py-2 f
 const card = "space-y-3 rounded-xl border border-slate-200 bg-white p-4 print:hidden";
 const eventLabels = {
   issued: "Emisión", edited: "Edición de conceptos", payment: "Abono registrado",
-  cancelled: "Cancelación", reopened: "Reapertura",
+  cancelled: "Cancelación", reopened: "Reapertura", document_edited: "Edición de la presentación",
 };
 type FolioEvent = {
   id: number;
@@ -79,8 +85,7 @@ export default function LuxuryFolioControls({
   const invoiceId = invoice?.id;
   const revision = invoice?.revision;
   const issuedOn = invoice ? easternToday(new Date(invoice.created_at)) : "";
-  const closedAt = settings.closedMonths[issuedOn.slice(0, 7) + "-01"];
-  const closed = Boolean(closedAt && (!invoice?.reopened_at || Date.parse(invoice.reopened_at) <= Date.parse(closedAt)));
+  const closed = invoice ? folioIsClosed(invoice, settings) : false;
   const months = Object.keys(settings.closedMonths).sort().reverse();
   const open = invoice && !invoice.is_test && !invoice.cancelled_at && !closed;
   const activeMethods = methods.filter(method => method.active);
