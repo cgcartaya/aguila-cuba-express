@@ -1,0 +1,269 @@
+"use client";
+
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { supabase } from "@/lib/supabase";
+import type { Folio } from "./LuxuryInvoicePreview";
+
+export type FolioSettings = {
+  nextNumber: number | null;
+  canManage: boolean;
+  closedMonths: Record<string, string>;
+};
+
+export const publicPaymentMethods = [
+  "Cash", "Cash App", "Zelle", "Crédito o débito", "Cheque", "Money order", "Transferencia bancaria",
+];
+
+const easternDate = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit",
+});
+const eventTime = new Intl.DateTimeFormat("es-US", {
+  timeZone: "America/New_York", dateStyle: "medium", timeStyle: "short",
+});
+const money = new Intl.NumberFormat("es-US", { style: "currency", currency: "USD" });
+
+export function easternToday(date = new Date()) {
+  const parts = easternDate.formatToParts(date);
+  return ["year", "month", "day"].map(type => parts.find(part => part.type === type)?.value).join("-");
+}
+
+function previousMonth() {
+  const monthStart = Date.parse(easternToday().slice(0, 7) + "-01T00:00:00Z");
+  return new Date(monthStart - 1).toISOString().slice(0, 7);
+}
+
+const input = "mt-1 block min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2";
+const button = "min-h-11 rounded-lg border border-slate-300 bg-white px-3 py-2 font-bold disabled:opacity-50";
+const card = "space-y-3 rounded-xl border border-slate-200 bg-white p-4 print:hidden";
+const eventLabels = {
+  issued: "Emisión", edited: "Edición de conceptos", payment: "Abono registrado",
+  cancelled: "Cancelación", reopened: "Reapertura",
+};
+type FolioEvent = {
+  id: number;
+  action: keyof typeof eventLabels;
+  occurred_at: string;
+  detail: { reason?: string; cents?: number };
+};
+
+type Props = {
+  storeId: string;
+  settings: FolioSettings;
+  onSettings: (settings: FolioSettings) => void;
+  methods: { id: string; name: string; active: boolean }[];
+  invoice?: Folio;
+  onEdit?: (invoice: Folio) => void;
+  onUpdate?: (invoice: Folio) => void;
+};
+
+export default function LuxuryFolioControls({
+  storeId, settings, onSettings, methods, invoice, onEdit, onUpdate,
+}: Props) {
+  const [next, setNext] = useState("");
+  const [month, setMonth] = useState("");
+  const [confirmClose, setConfirmClose] = useState(false);
+  const [events, setEvents] = useState<FolioEvent[] | null>(null);
+  const [eventsError, setEventsError] = useState("");
+  const [statusAction, setStatusAction] = useState<"cancelled" | "reopened" | null>(null);
+  const [reason, setReason] = useState("");
+  const [amount, setAmount] = useState("");
+  const [methodId, setMethodId] = useState("");
+  const [publicMethod, setPublicMethod] = useState("");
+  const [receivedOn, setReceivedOn] = useState("");
+  const [reference, setReference] = useState("");
+  const [showPayment, setShowPayment] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<{ error?: boolean; message: string } | null>(null);
+  const inFlight = useRef(false);
+  const paymentId = useRef<string | null>(null);
+  const invoiceId = invoice?.id;
+  const revision = invoice?.revision;
+  const issuedOn = invoice ? easternToday(new Date(invoice.created_at)) : "";
+  const closedAt = settings.closedMonths[issuedOn.slice(0, 7) + "-01"];
+  const closed = Boolean(closedAt && (!invoice?.reopened_at || Date.parse(invoice.reopened_at) <= Date.parse(closedAt)));
+  const months = Object.keys(settings.closedMonths).sort().reverse();
+  const open = invoice && !invoice.is_test && !invoice.cancelled_at && !closed;
+  const activeMethods = methods.filter(method => method.active);
+  const balance = invoice ? invoice.total_cents - (invoice.paid_cents ?? 0) : 0;
+
+  useEffect(() => {
+    if (!invoiceId) return;
+    let active = true;
+    void Promise.resolve(supabase.from("luxury_folio_events").select("id,action,occurred_at,detail")
+      .eq("store_id", storeId).eq("folio_id", invoiceId).order("id", { ascending: false })
+      .returns<FolioEvent[]>()).then(result => {
+      if (!active) return;
+      setEvents(result.data ?? []);
+      setEventsError(result.error ? "No se pudo cargar el historial de cambios." : "");
+    });
+    return () => { active = false; };
+  }, [storeId, invoiceId, revision]);
+
+  async function submit(event: FormEvent, operation: () => Promise<void>) {
+    event.preventDefault();
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await operation();
+    } catch (cause) {
+      setFeedback({ error: true, message: cause instanceof Error ? cause.message : "No se pudo guardar el cambio." });
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function updateSettings(nextNumber: number | null, closedMonth: string | null) {
+    const { data, error } = await supabase.rpc("manage_luxury_folio_settings", {
+      p_store: storeId, p_next: nextNumber, p_month: closedMonth,
+    });
+    if (error) throw new Error(error.message);
+    onSettings(data as FolioSettings);
+    setNext("");
+    setConfirmClose(false);
+    setFeedback({ message: nextNumber !== null ? "Próximo folio guardado." : "Mes cerrado." });
+  }
+
+  async function addPayment() {
+    if (!invoice) return;
+    const cents = Math.round(Number(amount) * 100);
+    if (!/^\d+(?:\.\d{1,2})?$/.test(amount) || cents < 1 || cents > balance) {
+      throw new Error("Ingresa un importe mayor que cero y dentro del saldo pendiente.");
+    }
+    paymentId.current ??= crypto.randomUUID();
+    const { data, error } = await supabase.rpc("add_luxury_folio_payment", {
+      p_store: storeId, p_id: invoice.id,
+      p_payment: { id: paymentId.current, cents, methodId, publicMethod, receivedOn, reference },
+    }).single<Folio>();
+    if (error || !data) throw new Error(error?.message || "No se pudo registrar el abono.");
+    paymentId.current = null;
+    setShowPayment(false);
+    setFeedback({ message: "Abono registrado." });
+    onUpdate?.(data);
+  }
+
+  async function updateStatus() {
+    if (!invoice || !statusAction || !reason.trim()) return;
+    const { data, error } = await supabase.rpc("update_luxury_folio_status", {
+      p_store: storeId, p_id: invoice.id, p_revision: invoice.revision,
+      p_action: statusAction, p_reason: reason.trim(),
+    }).single<Folio>();
+    if (error || !data) throw new Error(error?.message || "No se pudo cambiar el estado del folio.");
+    setFeedback({ message: statusAction === "cancelled" ? "Factura cancelada." : "Folio reabierto." });
+    setStatusAction(null);
+    setReason("");
+    onUpdate?.(data);
+  }
+
+  const message = feedback && <p role={feedback.error ? "alert" : "status"}
+    className={feedback.error ? "text-sm text-red-700" : "text-sm text-slate-700"}>{feedback.message}</p>;
+
+  if (!invoice) {
+    if (!settings.canManage) return null;
+    return <details className={card}>
+      <summary className="cursor-pointer font-bold">Consecutivo y cierre de mes</summary>
+      <div className="grid gap-4 md:grid-cols-2">
+        <form className="space-y-2" onSubmit={event => void submit(event, () => updateSettings(Number(next), null))}>
+          <label className="block text-sm font-bold">Próximo folio operativo
+            <input className={input} type="number" min="1" max="999999999" step="1" required
+              value={next} placeholder={settings.nextNumber?.toString() ?? "Sin configurar"} onChange={event => setNext(event.target.value)} />
+          </label>
+          <button className={button} disabled={busy}>Guardar consecutivo</button>
+        </form>
+        <form className="space-y-2" onSubmit={event => void submit(event, () => updateSettings(null, month + "-01"))}>
+          <label className="block text-sm font-bold">Mes de emisión
+            <input className={input} type="month" required max={previousMonth()}
+              value={month} onChange={event => { setMonth(event.target.value); setConfirmClose(false); }} />
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={confirmClose} onChange={event => setConfirmClose(event.target.checked)} />
+            Confirmo el cierre de los folios de este mes
+          </label>
+          <button className={button} disabled={busy || !confirmClose}>Cerrar mes</button>
+        </form>
+      </div>
+      {months.length > 0 && <p className="text-sm">Meses cerrados: {months.map(value => value.slice(0, 7)).join(", ")}</p>}
+      {message}
+    </details>;
+  }
+
+  return <section className={card} aria-label="Control del folio">
+    <p className="font-bold">{invoice.is_test ? "Folio de prueba" : invoice.cancelled_at ? "Folio cancelado" : closed ? "Folio cerrado" : "Folio abierto"}</p>
+    <div className="flex flex-wrap gap-2">
+      {open && onEdit && <button type="button" className={button} disabled={busy} onClick={() => onEdit(invoice)}>Editar conceptos</button>}
+      {open && balance > 0 && activeMethods.length > 0 && <button type="button" className={button} disabled={busy}
+        onClick={() => {
+          setStatusAction(null);
+          setFeedback(null);
+          if (!showPayment && !paymentId.current) {
+            setAmount((balance / 100).toFixed(2));
+            setReceivedOn(easternToday());
+            setMethodId("");
+            setPublicMethod("");
+            setReference("");
+          }
+          setShowPayment(!showPayment);
+        }}>{showPayment ? "Ocultar abono" : "Registrar abono"}</button>}
+      {settings.canManage && !invoice.is_test && !invoice.cancelled_at && <button type="button" className={button} disabled={busy}
+        onClick={() => { setShowPayment(false); setReason(""); setStatusAction(closed ? "reopened" : "cancelled"); setFeedback(null); }}>
+        {closed ? "Reabrir folio" : "Cancelar factura"}
+      </button>}
+    </div>
+    {showPayment && <form className="grid gap-3 border-t pt-3 sm:grid-cols-2 lg:grid-cols-3" onSubmit={event => void submit(event, addPayment)}>
+      <label className="text-sm font-bold">Cuenta interna
+        <select className={input} value={methodId} required onChange={event => setMethodId(event.target.value)}>
+          <option value="">Seleccionar</option>{activeMethods.map(method => <option key={method.id} value={method.id}>{method.name}</option>)}
+        </select>
+      </label>
+      <label className="text-sm font-bold">Forma visible al cliente
+        <select className={input} value={publicMethod} required onChange={event => setPublicMethod(event.target.value)}>
+          <option value="">Seleccionar</option>{publicPaymentMethods.map(method => <option key={method}>{method}</option>)}
+        </select>
+      </label>
+      <label className="text-sm font-bold">Fecha del pago
+        <input className={input} type="date" required min={issuedOn} max={easternToday()} value={receivedOn} onChange={event => setReceivedOn(event.target.value)} />
+      </label>
+      <label className="text-sm font-bold">Importe (USD)
+        <input className={input} type="number" required min="0.01" max={balance / 100} step="0.01" value={amount} onChange={event => setAmount(event.target.value)} />
+      </label>
+      <label className="text-sm font-bold">Referencia (opcional)
+        <input className={input} maxLength={120} value={reference} onChange={event => setReference(event.target.value)} />
+      </label>
+      <button className={button + " self-end"} disabled={busy}>Guardar abono</button>
+    </form>}
+    {statusAction && <form className="space-y-3 border-t pt-3" onSubmit={event => void submit(event, updateStatus)}>
+      {statusAction === "cancelled" && <p className="text-sm">El folio quedará en el historial. Los pagos registrados se conservan y cualquier devolución se gestiona por separado.</p>}
+      <label className="block text-sm font-bold">Motivo
+        <input className={input} required maxLength={500} value={reason} onChange={event => setReason(event.target.value)} />
+      </label>
+      <div className="flex gap-2">
+        <button className={button} disabled={busy || !reason.trim()}>{statusAction === "reopened" ? "Confirmar reapertura" : "Confirmar cancelación"}</button>
+        <button type="button" className={button} disabled={busy} onClick={() => setStatusAction(null)}>Volver</button>
+      </div>
+    </form>}
+    {message}
+    {Boolean(invoice.payments?.length) && <details>
+      <summary className="cursor-pointer text-sm font-bold">Detalle interno de pagos</summary>
+      <ul className="mt-2 space-y-1 text-sm">
+        {invoice.payments?.map((payment, index) => <li key={index} className="break-words">
+          {[payment.receivedOn, payment.methodName, payment.publicMethod,
+            money.format(payment.cents / 100), payment.reference].filter(Boolean).join(" · ")}
+        </li>)}
+      </ul>
+    </details>}
+    {!invoice.is_test && <details>
+      <summary className="cursor-pointer text-sm font-bold">Historial de cambios</summary>
+      {eventsError && <p role="alert" className="text-sm text-red-700">{eventsError}</p>}
+      {events === null && <p className="text-sm">Cargando historial…</p>}
+      {events && <ul className="mt-2 space-y-1 text-sm">
+        {events.map(event => <li key={event.id}>
+          {eventTime.format(new Date(event.occurred_at))} · {eventLabels[event.action]}
+          {event.detail.cents !== undefined && ` · ${money.format(event.detail.cents / 100)}`}
+          {event.detail.reason && ` · ${event.detail.reason}`}
+        </li>)}
+      </ul>}
+    </details>}
+  </section>;
+}
