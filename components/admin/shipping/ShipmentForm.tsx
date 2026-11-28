@@ -277,7 +277,8 @@ export default function ShipmentForm(props: Props) {
   const phone = (value: string) => value.replace(/\D/g, "").slice(0, settings?.phone_digits_max || 15);
 
 
-  const canAddPhysicalProducts = xpress ? form.contains_package && !form.products_only
+  const canAddVirtualProducts = xpress && form.contains_package && !form.products_only;
+  const canAddPhysicalProducts = xpress ? !!shipment?.physical_products?.length && form.contains_package && !form.products_only
     : props.allowLuxuryPhysicalProducts
     ? form.products_only || (form.contains_package ? props.hasTrip : form.contains_money)
     : props.allowRemittanceExtras && props.hasTrip && form.contains_package && !form.products_only;
@@ -301,6 +302,7 @@ export default function ShipmentForm(props: Props) {
       try { deliveryParts(form); }
       catch (cause) { return setError((cause as Error).message); }
     }
+    if (xpress && form.store_products?.length && !canAddVirtualProducts) return setError("Añade los productos de la tienda virtual a un paquete.");
     if (form.physical_products?.length && !canAddPhysicalProducts) return setError("Quita los productos de la tienda física o selecciona una operación compatible.");
     if ([...(form.store_products || []), ...(form.physical_products || [])].some(item => !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 999)) return setError('Las cantidades de productos deben ser enteros entre 1 y 999.');
     if (!form.recipient_name.trim()) return setError("El destinatario es obligatorio.");
@@ -461,7 +463,7 @@ export default function ShipmentForm(props: Props) {
             ? weight => set("weight_lb", weight) : undefined} onChange={value => set("physical_products", value)} />
       </Section>}
 
-    {props.allowRemittanceExtras && <Section title="Productos de la tienda virtual"><RemittanceProductsEditor key={storeId} storeId={storeId} value={form.store_products || []} onChange={value => set('store_products', value)} /></Section>}
+    {(props.allowRemittanceExtras || canAddVirtualProducts || (xpress && !!form.store_products?.length)) && <Section title="Productos de la tienda virtual"><RemittanceProductsEditor key={storeId} storeId={storeId} value={form.store_products || []} onChange={value => set('store_products', value)} /></Section>}
     {form.contains_money && <Section title="Cálculo del dinero">
       {props.allowMoneyDeliveryOptions && <div className="mb-4 space-y-4">
         <label className="block text-sm font-bold">Moneda de entrega<select value={form.money_delivery_currency || 'USD'} onChange={event => set('money_delivery_currency', event.target.value as 'USD' | 'CUP' | 'MIXED')} className="mt-2 w-full rounded-xl border bg-white p-3"><option value="USD">Dólares estadounidenses (USD)</option><option value="CUP">Moneda nacional de Cuba (CUP / MN)</option><option value="MIXED">Mixta: efectivo USD + moneda nacional</option></select></label>

@@ -4,7 +4,7 @@ import { adminAccess, failure, reply } from '@/lib/remittances/server';
 export async function GET(request: NextRequest) {
  try {
   const storeId = request.nextUrl.searchParams.get('storeId') ?? '';
-  await adminAccess(request, storeId, true);
+  await adminAccess(request, storeId, true, true);
   const search = (request.nextUrl.searchParams.get('search') ?? '').trim().slice(0, 80).replace(/[%_]/g, '');
   const filter = request.nextUrl.searchParams.get('kind');
   let products = supabaseAdmin.from('products').select('id,name,price,stock').eq('store_id', storeId)

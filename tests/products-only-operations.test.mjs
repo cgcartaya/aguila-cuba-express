@@ -149,9 +149,9 @@ test('Xpress uses provincial delivery for air cargo and municipal delivery for e
  assert.match(electronics, /Total final \(USD\)<\/span><input[^>]+value="115\.00"/);
 });
 
-test('Xpress adds physical products to the invoice alongside transport and delivery', () => {
+test('Xpress adds virtual products to the invoice alongside transport and delivery', () => {
  const props = { ...xpressDestination, storeSlug: 'xpress', operationType: 'package',
-  shipment: { ...xpressShipment, service_type_id: 'air', physical_products: [
+  shipment: { ...xpressShipment, service_type_id: 'air', store_products: [
    { product_id: 'oil', name: 'Aceite', quantity: 2, unit_price: 5 },
   ] },
   serviceTypes: [xpressService('air', 'carga', 'Carga aérea')],
@@ -159,7 +159,8 @@ test('Xpress adds physical products to the invoice alongside transport and deliv
    xpressRate('air', 'air', 2.75, 10, { scope_type: 'province', province_id: 'habana' })],
  };
  const html = renderShipmentForm(props);
- assert.match(html, /Contenido del paquete.*Productos tienda física/);
+ assert.match(html, /Contenido del paquete.*Productos de la tienda virtual/);
+ assert.doesNotMatch(html, /Productos tienda física/);
  assert.match(html, /Total final \(USD\)<\/span><input[^>]+value="47\.50"/);
  assert.doesNotMatch(renderShipmentForm({ ...props, storeSlug: 'other', shipment: xpressShipment }), /Productos tienda física/);
 });
