@@ -111,6 +111,9 @@ for (const store of stores) test(`invoice rendering prints ${store.name} without
     '@/hooks/useAdminAccess': { useAdminAccess: () => ({ store, loading: false, isSuperAdmin: false }) },
     '@/hooks/useStoreBranding': { useStoreBranding: () => brand },
     '@/lib/shipping/package-label': { packageNumber: () => '' },
+    '@/lib/shipping/package-billing': load('lib/shipping/package-billing.ts', {
+      '@/lib/shipping/extra-fee-calculation': load('lib/shipping/extra-fee-calculation.ts'),
+    }),
     '@/components/shipping/PackageContentsList': nullComponent,
     '@/components/admin/shipping/InvoiceActions': nullComponent,
     '@/components/admin/shipping/PrintInvoiceButton': nullComponent,
@@ -186,4 +189,21 @@ test('commercial portal stops unknown hosts before reading settings', async () =
   }, { process: { env: { NEXT_PUBLIC_SUPABASE_URL: 'https://db.test', NEXT_PUBLIC_SUPABASE_ANON_KEY: 'public' } } });
   const response = await route.GET({ headers: new Map([['host', 'unknown.test']]), nextUrl: new URL('https://unknown.test/api/public/commercial-portal/config') });
   assert.equal(response.status, 404); assert.equal(db.calls.length, 0);
+});
+
+test('the Xpress public invoice shows physical products with the Xpress label', () => {
+  const brand = branding.storeBranding({ id: 'xpress', slug: 'xpress', name: 'Xpress', domain: 'xpress-multiservices.com' });
+  const data = { brand, items: [], shipment: { ...shipment, store_id: 'xpress', physical_products: [
+    { product_id: 'oil', name: 'Aceite', quantity: 2, unit_price: 5 },
+  ] } };
+  const Page = load('app/factura/[trackingCode]/page.tsx', {
+    react: { ...stateReact([data, false, '']), use: () => ({ trackingCode: shipment.tracking_code }) },
+    '@/components/public/invoice/PublicInvoiceButtons': nullComponent,
+    '@/components/shipping/PackageContentsList': nullComponent,
+    '@/lib/shipping/package-label': { packageNumber: () => '' },
+    '@/lib/services/public-shipping-invoice': {},
+  }).default;
+  const html = renderToStaticMarkup(React.createElement(Page, { params: Promise.resolve({ trackingCode: shipment.tracking_code }) }));
+  assert.match(html, /Aceite · Tienda física<\/td>/);
+  assert.doesNotMatch(html, /Hialeah/);
 });

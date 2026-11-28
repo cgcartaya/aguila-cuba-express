@@ -90,7 +90,7 @@ export const adminNavSections: AdminSection[] = [
     ],
   },
   { title: "Tienda", module: "shipping", links: [
-    { href: "/admin/physical-products", label: "Tienda física", icon: Package, storeSlugs: ["luxury-travel-point"] },
+    { href: "/admin/physical-products", label: "Tienda física", icon: Package, storeSlugs: ["luxury-travel-point", "xpress"] },
   ] },
   {
     title: "Economía",

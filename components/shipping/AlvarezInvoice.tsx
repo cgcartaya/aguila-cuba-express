@@ -13,9 +13,10 @@ type Props = {
   website: string | null;
   logoUrl: string | null;
   addressLines: string[];
+  physicalStoreLabel?: string;
 };
 
-export default function AlvarezInvoice({ shipment, items, name, date, website, logoUrl, addressLines }: Props) {
+export default function AlvarezInvoice({ shipment, items, name, date, website, logoUrl, addressLines, physicalStoreLabel = "Tienda física Hialeah" }: Props) {
   const hasWeightedPackage = shipment.contains_package && !shipment.products_only &&
     shipment.package_billing_mode !== "fees_only";
   const operation = shipment.products_only ? "Entrega de productos" :
@@ -126,7 +127,7 @@ export default function AlvarezInvoice({ shipment, items, name, date, website, l
           <td className="number">{amount(item.quantity * item.unit_price)}</td>
         </tr>)}
         {shipment.physical_products?.map(item => <tr key={`physical:${item.product_id}`}>
-          <td>{item.quantity}</td><td>{item.name} · Tienda física Hialeah</td>
+          <td>{item.quantity}</td><td>{item.name} · {physicalStoreLabel}</td>
           <td className="number">{amount(item.unit_price)}</td>
           <td className="number">{amount(item.quantity * item.unit_price)}</td>
         </tr>)}
