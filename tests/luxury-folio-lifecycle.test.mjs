@@ -36,9 +36,20 @@ test('Luxury operational folios preserve their number, payments and audit throug
       create table stores(id uuid primary key, slug text, is_active boolean, module_shipping_enabled boolean);
       create table profiles(id uuid primary key, role text, active boolean, full_name text);
       create table store_users(store_id uuid, user_id uuid, role text, active boolean);
-      create table shipping_customers(id uuid, store_id uuid, name text, phone text, address text, is_active boolean);
-      create table shipping_recipients(id uuid, store_id uuid, country_id uuid, name text, address text, phone text, is_active boolean);
-      create table shipping_customer_recipients(store_id uuid, customer_id uuid, recipient_id uuid, is_active boolean);
+      create table shipping_customers(id uuid, store_id uuid, name text, phone text, address text, is_active boolean,
+        normalized_phone text, birth_date date, identity_document text, email text, notes text, updated_at timestamptz);
+      create function normalize_shipping_phone(raw text) returns text language sql as $$
+        select regexp_replace(coalesce(raw,''),'[^0-9]','','g')
+      $$;
+      create table shipping_recipients(id uuid, store_id uuid, country_id uuid, name text, address text, phone text, is_active boolean,
+        normalized_phone text, identity_card text, province_id uuid, municipality_id uuid, shipping_location_id uuid,
+        legacy_location text, notes text, updated_at timestamptz);
+      create table shipping_countries(id uuid, store_id uuid);
+      create table shipping_provinces(id uuid, store_id uuid, country_id uuid);
+      create table shipping_municipalities(id uuid, store_id uuid, province_id uuid);
+      create table shipping_locations(id uuid, store_id uuid, municipality_id uuid);
+      create table shipping_customer_recipients(store_id uuid, customer_id uuid, recipient_id uuid, is_active boolean,
+        is_favorite boolean, relationship text, updated_at timestamptz);
       create table shipping_trips(id uuid, store_id uuid, deleted_at timestamptz);
       create table shipping_service_types(id uuid, store_id uuid, code text, name text, billing_mode text, is_active boolean);
       create table shipping_rates(id uuid, store_id uuid, service_type_id uuid, is_active boolean, scope_type text,
@@ -90,6 +101,7 @@ test('Luxury operational folios preserve their number, payments and audit throug
       .replaceAll('now()', "current_setting('test.clock')::timestamptz"));
     await db.exec(readFileSync(new URL('../supabase/migrations/20261128200000_luxury_folio_finances.sql', import.meta.url), 'utf8')
       .replaceAll('now()', "current_setting('test.clock')::timestamptz"));
+    await db.exec(readFileSync(new URL('../supabase/migrations/20261128210000_luxury_contact_directory.sql', import.meta.url), 'utf8'));
     const scalar = async (sql, params = []) => (await db.query(`select ${sql} as value`, params)).rows[0].value;
     const asUser = async user => {
       await db.exec(`reset role; select set_config('request.jwt.claim.sub','${user}',false); set role authenticated`);
@@ -336,6 +348,48 @@ test('Luxury operational folios preserve their number, payments and audit throug
     await assert.rejects(report(null,null), /requiere un administrador/);
     assert.equal(Number(await scalar('(select count(*) from luxury_folio_supplier_costs)')), 0);
     assert.equal(Number(await scalar("(select count(*) from luxury_folio_events where action='supplier_cost_changed')")), 0);
+
+    const secondCustomer = randomUUID();
+    await db.exec(`reset role;
+      insert into shipping_customers(id,store_id,name,phone,is_active,normalized_phone,birth_date)
+        values ('${secondCustomer}','${store}','Segundo cliente','5550900',true,'5550900','1980-01-01');
+      insert into shipping_customer_recipients(store_id,customer_id,recipient_id,is_active,is_favorite,relationship) values
+        ('${store}','${customer}','${recipient}',true,true,'Madre'), ('${store}','${secondCustomer}','${recipient}',true,false,'Hermana');
+    `);
+    await asUser(operator);
+    const directoryFor = id => scalar('get_luxury_customer_directory($1,$2)', [store,id]);
+    const changeContact = (id, entry, scope, active) => scalar('set_luxury_directory_status($1,$2,$3,$4,$5)', [store,id,entry,scope,active]);
+    const updateRecipient = id => scalar('update_luxury_directory_recipient($1,$2,$3,$4::jsonb)', [
+      store,id,recipient,JSON.stringify({ name:'Nombre corregido', phone:'555-0910',address:'Nueva dirección',country_id:cuba,relationship:'Tía',identity_card:'ABC123' }),
+    ]);
+    const updateCustomer = values => scalar('to_jsonb(update_luxury_directory_customer($1,$2,$3::jsonb))', [store,customer,JSON.stringify(values)]);
+    assert.equal((await directoryFor(secondCustomer))[0].relationship,'Hermana');
+    assert.equal((await updateRecipient(customer)).name,'Nombre corregido');
+    assert.equal((await directoryFor(secondCustomer))[0].name,'Nombre corregido');
+    assert.equal((await directoryFor(secondCustomer))[0].relationship,'Hermana');
+    assert.equal((await directoryFor(customer))[0].relationship,'Tía');
+    assert.equal((await updateCustomer({name:'Cliente corregido',phone:'555-0999'})).birth_date,null);
+    await assert.rejects(updateCustomer({name:'Error',phone:'555-0900',birth_date:'1980-01-01'}), /otro cliente/);
+    await changeContact(customer,recipient,'link',false);
+    assert.equal((await directoryFor(customer))[0].link_active,false);
+    assert.equal((await directoryFor(secondCustomer))[0].link_active,true);
+    await assert.rejects(updateRecipient(customer), /no está vinculado/);
+    await changeContact(customer,recipient,'link',true);
+    await changeContact(customer,recipient,'recipient',false);
+    assert.equal((await directoryFor(secondCustomer))[0].is_active,false);
+    assert.equal((await directoryFor(secondCustomer))[0].link_active,true);
+    await changeContact(customer,recipient,'recipient',true);
+    assert.equal((await directoryFor(secondCustomer))[0].is_active,true);
+    await changeContact(customer,null,'customer',false);
+    await assert.rejects(write(randomUUID(), [service], 20000), /cliente activo/);
+    await changeContact(customer,null,'customer',true);
+    await db.exec('reset role; set role service_role');
+    const historicalReceipt = await readDocument(token);
+    assert.equal(historicalReceipt.customer_name,'Cliente de prueba');
+    assert.equal(historicalReceipt.paid_cents,20000);
+    await asUser(outsider);
+    await assert.rejects(directoryFor(customer), /No tienes acceso/);
+    await assert.rejects(updateRecipient(customer), /No tienes acceso/);
 
     await asUser(outsider);
     await assert.rejects(getLink(invoiceId), /No tienes acceso/);

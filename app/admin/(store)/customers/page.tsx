@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Archive,
@@ -30,6 +30,8 @@ import {
   getShippingCustomersWithArchived,
   restoreShippingCustomer,
   saveShippingCustomer,
+  updateLuxuryDirectoryCustomer,
+  setLuxuryDirectoryStatus,
 } from "@/lib/services/shipping-customers";
 import type { ShippingCustomer } from "@/lib/shipping/customer-types";
 
@@ -92,7 +94,24 @@ export default function ShippingCustomersPage() {
   const [actionCustomer, setActionCustomer] = useState<ShippingCustomer | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
 
-  async function loadCustomers() {
+  const beginEdit = useCallback((customer: ShippingCustomer) => {
+    setOpenMenuId(null);
+    setCreatingCustomer(false);
+    setEditError("");
+    setEditingCustomer(customer);
+    setEditForm({
+      identity_document: customer.identity_document || "",
+      name: customer.name || "",
+      phone: customer.phone || "",
+      birth_date: customer.birth_date || "",
+      email: customer.email || "",
+      address: customer.address || "",
+      notes: customer.notes || "",
+    });
+    setErrorMessage("");
+  }, []);
+
+  const loadCustomers = useCallback(async () => {
     if (!activeStore?.id) {
       setLoading(false);
       return;
@@ -107,14 +126,23 @@ export default function ShippingCustomersPage() {
       setCustomers([]);
     } else {
       setCustomers(data || []);
+      const url = new URL(window.location.href);
+      const requested = data?.find(item => item.id === url.searchParams.get("editar"));
+      if (requested) {
+        beginEdit(requested);
+        url.searchParams.delete("editar");
+        window.history.replaceState(window.history.state, "", url);
+      }
     }
 
     setLoading(false);
-  }
+  }, [activeStore?.id, beginEdit]);
 
   useEffect(() => {
-    if (!accessLoading && !storeLoading) void loadCustomers();
-  }, [accessLoading, storeLoading, activeStore?.id]);
+    if (accessLoading || storeLoading) return;
+    const timer = window.setTimeout(() => void loadCustomers(), 0);
+    return () => window.clearTimeout(timer);
+  }, [accessLoading, storeLoading, loadCustomers]);
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -160,23 +188,6 @@ export default function ShippingCustomersPage() {
       new Date(customer.last_operation_at) > new Date(Date.now() - 30 * 86400000)
   ).length;
 
-  function beginEdit(customer: ShippingCustomer) {
-    setOpenMenuId(null);
-    setCreatingCustomer(false);
-    setEditError("");
-    setEditingCustomer(customer);
-    setEditForm({
-      identity_document: customer.identity_document || "",
-      name: customer.name || "",
-      phone: customer.phone || "",
-      birth_date: customer.birth_date || "",
-      email: customer.email || "",
-      address: customer.address || "",
-      notes: customer.notes || "",
-    });
-    setErrorMessage("");
-  }
-
   async function saveEdit() {
     if (!activeStore?.id || (!editingCustomer && !creatingCustomer) || saving) return;
     const phone = editForm.phone.replace(/\D/g, "");
@@ -192,7 +203,7 @@ export default function ShippingCustomersPage() {
     setSaving(true);
     setEditError("");
     setErrorMessage("");
-    const { data, error } = await saveShippingCustomer({
+    const values = {
       id: editingCustomer?.id,
       store_id: activeStore.id,
       identity_document: editForm.identity_document,
@@ -202,11 +213,14 @@ export default function ShippingCustomersPage() {
       email: editForm.email.trim(),
       address: editForm.address.trim(),
       notes: editForm.notes.trim(),
-    });
+    };
+    const { data, error } = isLuxury && editingCustomer
+      ? await updateLuxuryDirectoryCustomer({ ...values, id: editingCustomer.id })
+      : await saveShippingCustomer(values);
     setSaving(false);
 
-    if (error || !data) {
-      setEditError(error?.message || "No se pudieron guardar los cambios.");
+    if (error || !data || (editingCustomer && data.id !== editingCustomer.id)) {
+      setEditError(error?.message || (data ? "Los datos coinciden con otro cliente." : "No se pudieron guardar los cambios."));
       return;
     }
 
@@ -241,10 +255,11 @@ export default function ShippingCustomersPage() {
     setActionLoading(true);
     setErrorMessage("");
 
-    const hasOperations = Number(actionCustomer.operations_count || 0) > 0;
-    const result = hasOperations
-      ? await archiveShippingCustomer(activeStore.id, actionCustomer.id)
-      : await deleteShippingCustomer(activeStore.id, actionCustomer.id);
+    const shouldArchive = isLuxury || Number(actionCustomer.operations_count || 0) > 0;
+    const result = isLuxury
+      ? await setLuxuryDirectoryStatus(activeStore.id, actionCustomer.id, null, "customer", false)
+      : shouldArchive ? await archiveShippingCustomer(activeStore.id, actionCustomer.id)
+        : await deleteShippingCustomer(activeStore.id, actionCustomer.id);
 
     setActionLoading(false);
 
@@ -254,7 +269,7 @@ export default function ShippingCustomersPage() {
       return;
     }
 
-    if (hasOperations) {
+    if (shouldArchive) {
       setCustomers((current) =>
         current.map((item) =>
           item.id === actionCustomer.id ? { ...item, is_active: false } : item
@@ -272,7 +287,9 @@ export default function ShippingCustomersPage() {
   async function restoreCustomer(customer: ShippingCustomer) {
     if (!activeStore?.id) return;
     setOpenMenuId(null);
-    const { error } = await restoreShippingCustomer(activeStore.id, customer.id);
+    const { error } = isLuxury
+      ? await setLuxuryDirectoryStatus(activeStore.id, customer.id, null, "customer", true)
+      : await restoreShippingCustomer(activeStore.id, customer.id);
     if (error) {
       setErrorMessage(error.message);
       return;
@@ -405,7 +422,7 @@ export default function ShippingCustomersPage() {
                         <button type="button" onClick={() => void copyPhone(customer)} className="font-bold text-blue-800 underline">Copiar teléfono</button>
                         {archived ? <button type="button" onClick={() => void restoreCustomer(customer)} className="font-bold text-emerald-800 underline">Restaurar cliente</button>
                           : <button type="button" onClick={() => { setOpenMenuId(null); setActionCustomer(customer); }} className="font-bold text-red-800 underline">
-                            {Number(customer.operations_count || 0) > 0 ? "Archivar cliente" : "Eliminar cliente"}
+                            {(isLuxury || Number(customer.operations_count || 0) > 0) ? "Archivar cliente" : "Eliminar cliente"}
                           </button>}
                       </div>
                     </td></tr>}
@@ -468,7 +485,7 @@ export default function ShippingCustomersPage() {
                       {archived ? (
                         <button type="button" onClick={() => void restoreCustomer(customer)} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-black text-emerald-700 hover:bg-emerald-50"><RotateCcw size={16} /> Restaurar cliente</button>
                       ) : (
-                        <button type="button" onClick={() => { setOpenMenuId(null); setActionCustomer(customer); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-black text-red-700 hover:bg-red-50">{Number(customer.operations_count || 0) > 0 ? <Archive size={16} /> : <Trash2 size={16} />}{Number(customer.operations_count || 0) > 0 ? "Archivar cliente" : "Eliminar cliente"}</button>
+                        <button type="button" onClick={() => { setOpenMenuId(null); setActionCustomer(customer); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-black text-red-700 hover:bg-red-50">{(isLuxury || Number(customer.operations_count || 0) > 0) ? <Archive size={16} /> : <Trash2 size={16} />}{(isLuxury || Number(customer.operations_count || 0) > 0) ? "Archivar cliente" : "Eliminar cliente"}</button>
                       )}
                     </div>
                   )}
@@ -514,16 +531,18 @@ export default function ShippingCustomersPage() {
       {actionCustomer && (
         <div className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-950/55 p-5 backdrop-blur-sm">
           <div className="w-full max-w-md rounded-[2rem] bg-white p-6 shadow-2xl">
-            <div className={`flex h-14 w-14 items-center justify-center rounded-2xl ${Number(actionCustomer.operations_count || 0) > 0 ? "bg-amber-100 text-amber-700" : "bg-red-100 text-red-700"}`}>{Number(actionCustomer.operations_count || 0) > 0 ? <Archive size={25} /> : <Trash2 size={25} />}</div>
-            <h3 className="mt-5 text-2xl font-black text-slate-950">{Number(actionCustomer.operations_count || 0) > 0 ? "Archivar cliente" : "Eliminar cliente"}</h3>
+            <div className={`flex h-14 w-14 items-center justify-center rounded-2xl ${(isLuxury || Number(actionCustomer.operations_count || 0) > 0) ? "bg-amber-100 text-amber-700" : "bg-red-100 text-red-700"}`}>{(isLuxury || Number(actionCustomer.operations_count || 0) > 0) ? <Archive size={25} /> : <Trash2 size={25} />}</div>
+            <h3 className="mt-5 text-2xl font-black text-slate-950">{(isLuxury || Number(actionCustomer.operations_count || 0) > 0) ? "Archivar cliente" : "Eliminar cliente"}</h3>
             <p className="mt-3 text-sm font-semibold leading-6 text-slate-600">
-              {Number(actionCustomer.operations_count || 0) > 0
+              {isLuxury
+                ? `${actionCustomer.name} dejará de aparecer para nuevas operaciones. Sus destinatarios, envíos y folios se conservarán. Puedes restaurar el cliente desde Archivados.`
+                : Number(actionCustomer.operations_count || 0) > 0
                 ? `${actionCustomer.name} tiene historial de envíos. Se ocultará de la lista activa, pero sus envíos y destinatarios permanecerán intactos.`
                 : `${actionCustomer.name} no tiene envíos. Se eliminará definitivamente junto con sus destinatarios. Esta acción no se puede deshacer.`}
             </p>
             <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
               <button type="button" onClick={() => setActionCustomer(null)} className="rounded-2xl border border-slate-200 px-5 py-3 text-sm font-black text-slate-700">Cancelar</button>
-              <button type="button" onClick={() => void confirmCustomerAction()} disabled={actionLoading} className={`inline-flex items-center justify-center gap-2 rounded-2xl px-5 py-3 text-sm font-black text-white disabled:opacity-50 ${Number(actionCustomer.operations_count || 0) > 0 ? "bg-amber-600" : "bg-red-600"}`}>{actionLoading && <Loader2 size={18} className="animate-spin" />}{Number(actionCustomer.operations_count || 0) > 0 ? "Archivar" : "Eliminar definitivamente"}</button>
+              <button type="button" onClick={() => void confirmCustomerAction()} disabled={actionLoading} className={`inline-flex items-center justify-center gap-2 rounded-2xl px-5 py-3 text-sm font-black text-white disabled:opacity-50 ${(isLuxury || Number(actionCustomer.operations_count || 0) > 0) ? "bg-amber-600" : "bg-red-600"}`}>{actionLoading && <Loader2 size={18} className="animate-spin" />}{(isLuxury || Number(actionCustomer.operations_count || 0) > 0) ? "Archivar" : "Eliminar definitivamente"}</button>
             </div>
           </div>
         </div>
