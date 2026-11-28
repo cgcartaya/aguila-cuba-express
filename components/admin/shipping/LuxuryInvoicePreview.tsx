@@ -9,6 +9,7 @@ import { quoteReturningBulto, remittanceFeeCents } from "@/lib/luxury/folio-pric
 import { luxuryFolioServices, type LuxuryFolioService } from "@/lib/luxury/folio-services";
 import LuxuryFolioDocumentActions from "./LuxuryFolioDocumentActions";
 import { folioDocumentInfo, folioShippingBlocks, type FolioDocumentDetails } from "@/lib/luxury/folio-document";
+import LuxuryFolioSupplierCosts from "./LuxuryFolioSupplierCosts";
 import PhysicalProductsEditor from "./PhysicalProductsEditor";
 import { normalizeCustomsCharges, type CustomsCharge } from "@/lib/shipping/customs-charges";
 import type { PhysicalProductLine } from "@/lib/shipping/remittance-delivery";
@@ -37,6 +38,7 @@ type Line = {
   id: string;
   kind: LineType | "customs";
   existingIndex?: number;
+  financeKey?: string;
   cents?: number;
   productId?: string;
   providerId?: string;
@@ -435,6 +437,8 @@ export default function LuxuryInvoicePreview({
         onEdit={!editing && !lines.length ? startEdit : undefined} />}
       <LuxuryFolioDocumentActions key={saved.id} storeId={picker.storeId} invoice={saved} onUpdate={setSaved}
         canEdit={Boolean(folioSettings && !saved.is_test && !saved.cancelled_at && !folioIsClosed(saved, folioSettings))} />
+      {folioSettings?.canManage && !saved.is_test && <LuxuryFolioSupplierCosts key={saved.id} storeId={picker.storeId} invoice={saved}
+        canEditCost={!saved.cancelled_at && !folioIsClosed(saved, folioSettings)} />}
       <CompactInvoice invoice={saved} />
     </> : history ? <section className="space-y-5" aria-label="Historial de folios">
       <form className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4"
