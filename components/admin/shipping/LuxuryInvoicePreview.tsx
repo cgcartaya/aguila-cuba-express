@@ -5,11 +5,14 @@ import { Eye, Plus, Search } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
 import { supabase } from "@/lib/supabase";
 import LuxuryFolioControls, { easternToday, publicPaymentMethods, type FolioSettings } from "./LuxuryFolioControls";
+import { quoteReturningBulto, remittanceFeeCents } from "@/lib/luxury/folio-pricing";
+import { luxuryFolioServices, type LuxuryFolioService } from "@/lib/luxury/folio-services";
 import PhysicalProductsEditor from "./PhysicalProductsEditor";
 import { normalizeCustomsCharges, type CustomsCharge } from "@/lib/shipping/customs-charges";
 import type { PhysicalProductLine } from "@/lib/shipping/remittance-delivery";
 import CustomerRecipientPicker, { type CustomerSelection } from "./CustomerRecipientPicker";
 import type { ShippingRecipient } from "@/lib/shipping/customer-types";
+import LuxuryFolioRecipientSelect, { type FolioRecipient } from "./LuxuryFolioRecipientSelect";
 import type { ShippingRate, ShippingServiceType, ShippingTrip } from "@/lib/shipping/types";
 
 type Props = Omit<ComponentProps<typeof CustomerRecipientPicker>, "onApply"> & {
@@ -18,8 +21,15 @@ type Props = Omit<ComponentProps<typeof CustomerRecipientPicker>, "onApply"> & {
   rates: ShippingRate[];
 };
 
-const lineTypes = { shipment: "Envío", product: "Tienda física", passport: "Pasaporte", remittance: "Remesa registrada en otro sistema", other: "Otro servicio" } as const;
-type LineType = keyof typeof lineTypes;
+const lineTypes = {
+  shipment: "Envío", product: "Tienda física", remittance: "Remesa", other: "Otro servicio",
+  pickup: "Recogida a domicilio", surcharge: "Suplemento", discount: "Descuento", tax: "Impuesto",
+} as const;
+type LineType = keyof typeof lineTypes | LuxuryFolioService;
+const lineChoices: [LineType, string][] = [
+  ...Object.entries(lineTypes) as [keyof typeof lineTypes, string][],
+  ...Object.entries(luxuryFolioServices).map(([kind, service]) => [kind as LuxuryFolioService, service.label] as const),
+].map(([kind, label]) => [kind, label]);
 
 type Line = {
   id: string;
@@ -33,6 +43,17 @@ type Line = {
   recipientId?: string;
   serviceId?: string;
   notes?: string;
+  serviceDetails?: Record<string, string>;
+  guide?: string;
+  hbl?: string;
+  boxWeightLb?: number;
+  cargoType?: "general" | "durable";
+  returningOffer?: boolean;
+  offerRate?: number;
+  offerCents?: number;
+  additionalCents?: number;
+  handlingCents?: number;
+  remittanceFeeCents?: number;
   description: string;
   destination?: string;
   units: number;
@@ -64,7 +85,15 @@ export type Folio = {
   lines: (Omit<Line, "id"> & { cents: number })[];
 };
 
-const historyServiceTypes = { ...lineTypes, customs: "Cargo aduanal" };
+const preferredProvider: Partial<Record<LineType, string>> = {
+  shipment: "TBTM Envio Cargo",
+  remittance: "YGD Travel & Multiservices LLC",
+  passport: "Distric Cuba",
+  product: "LTP USA",
+  pickup: "LTP USA",
+};
+
+const historyServiceChoices = [...lineChoices, ["customs", "Cargo aduanal"]];
 const paymentStatuses = {
   paid: "Pagado", partial: "Pago parcial", pending: "Pendiente", unrecorded: "Sin registro de pago",
 };
@@ -107,11 +136,18 @@ export default function LuxuryInvoicePreview({
   const [contact, setContact] = useState<CustomerSelection | null>(null);
   const [customer, setCustomer] = useState<{ id: string; name: string } | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
-  const [recipients, setRecipients] = useState<ShippingRecipient[]>([]);
+  const [recipients, setRecipients] = useState<FolioRecipient[]>([]);
   const [recipientId, setRecipientId] = useState("");
   const [lineType, setLineType] = useState<LineType | "">("");
   const [serviceId, setServiceId] = useState("");
   const [units, setUnits] = useState("1");
+  const [returningOffer, setReturningOffer] = useState(false);
+  const [cargoType, setCargoType] = useState<"general" | "durable">("general");
+  const [guide, setGuide] = useState("");
+  const [hbl, setHbl] = useState("");
+  const [boxWeight, setBoxWeight] = useState("");
+  const [serviceDetails, setServiceDetails] = useState<Record<string, string>>({});
+  const [localPickup, setLocalPickup] = useState(true);
   const [amount, setAmount] = useState("");
   const [notes, setNotes] = useState("");
   const [products, setProducts] = useState<PhysicalProductLine[]>([]);
@@ -198,6 +234,13 @@ export default function LuxuryInvoicePreview({
     setProducts([]);
     setCustoms([]);
     setAmount("");
+    setReturningOffer(false);
+    setGuide("");
+    setCargoType("general");
+    setHbl("");
+    setBoxWeight("");
+    setServiceDetails({});
+    setLocalPickup(true);
     setNotes("");
     setLineError("");
   }
@@ -294,6 +337,16 @@ export default function LuxuryInvoicePreview({
   const total = lines.reduce((sum, line) => sum + lineCents(line), 0);
   const sameCustomer = !customer || contact?.customer_id === customer.id;
   const quantity = Number(units);
+  const canOffer = !fixed && (service?.code === "luxury-sea" || service?.code === "luxury-air");
+  const offer = returningOffer && canOffer ? quoteReturningBulto(service?.code, quantity) : null;
+  const principal = /^\d+(?:\.\d{1,2})?$/.test(amount) ? Math.round(Number(amount) * 100) : 0;
+  const validRemittance = principal > 0 && principal <= 100_000_000;
+  const structuredService = lineType && Object.hasOwn(luxuryFolioServices, lineType)
+    ? luxuryFolioServices[lineType as LuxuryFolioService] : undefined;
+  const freePickup = lineType === "pickup" && localPickup;
+  const remittanceFee = validRemittance ? remittanceFeeCents(principal) : 0;
+  const validBoxWeight = !boxWeight || (quantity === 1 && Number(boxWeight) >= 0.01 && Number(boxWeight) <= 100000
+    && Math.abs(Number(boxWeight) * 100 - Math.round(Number(boxWeight) * 100)) < 0.000001);
   const validQuantity = Number.isFinite(quantity) && quantity > 0 && (!fixed || Number.isInteger(quantity));
 
   function productLines(destination?: string, linkedRecipient?: string): Omit<Line, "id">[] {
@@ -312,15 +365,35 @@ export default function LuxuryInvoicePreview({
     }
     const groupId = entries[0]?.kind === "shipment" ? crypto.randomUUID() : undefined;
     setCustomer({ id: contact.customer_id, name: contact.sender_name });
-    setLines(current => [...current, ...entries.map(line => ({ ...line, groupId, id: crypto.randomUUID() }))]);
+    setLines(current => [...current, ...entries.map(line => {
+      const definition = Object.hasOwn(luxuryFolioServices, line.kind)
+        ? luxuryFolioServices[line.kind as LuxuryFolioService] : undefined;
+      const preferred = definition && "provider" in definition ? definition.provider
+        : line.kind === "customs" ? undefined : preferredProvider[line.kind];
+      const normalize = (value: string) => value.trim().toLocaleLowerCase("es").normalize("NFD").replace(/\p{Diacritic}/gu, "");
+      const providerId = preferred ? providers.find(option => option.active && normalize(option.name) === normalize(preferred))?.id : undefined;
+      return { ...line, providerId, groupId, id: crypto.randomUUID() };
+    })]);
     setLineError("");
     setProducts([]);
     setCustoms([]);
     setRecipientId("");
     setUnits("1");
     setAmount("");
+    setReturningOffer(false);
+    setGuide("");
+    setCargoType("general");
+    setHbl("");
+    setBoxWeight("");
+    setServiceDetails({});
+    setLocalPickup(true);
     setNotes("");
     setLineType("");
+  }
+
+  function selectDirectoryRecipient(recipient: FolioRecipient) {
+    setRecipients(current => current.some(item => item.id === recipient.id) ? current : [...current, recipient]);
+    setRecipientId(recipient.id);
   }
 
   function applyContact(selection: CustomerSelection, customerRecipients: ShippingRecipient[]) {
@@ -390,7 +463,7 @@ export default function LuxuryInvoicePreview({
         <label className="text-sm font-bold text-slate-700">Tipo de servicio
           <select className={field} value={filters.serviceKind || ""} onChange={event => setFilters(current => ({ ...current, serviceKind: event.target.value }))}>
             <option value="">Todos</option>
-            {Object.entries(historyServiceTypes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            {historyServiceChoices.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </label>
         <label className="text-sm font-bold text-slate-700">Estado de pago
@@ -487,13 +560,13 @@ export default function LuxuryInvoicePreview({
     <section className={card}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-xl font-black text-slate-950">Agregar a la factura</h2>
-        {lineType && <button type="button" className="rounded-lg border px-3 py-2 text-sm font-bold" onClick={() => { setLineType(""); setProducts([]); setCustoms([]); setLineError(""); }}>Cerrar</button>}
+        {lineType && <button type="button" className="rounded-lg border px-3 py-2 text-sm font-bold" onClick={() => { setLineType(""); setReturningOffer(false); setProducts([]); setCustoms([]); setLineError(""); }}>Cerrar</button>}
       </div>
       {!contact?.customer_id && <p className="text-sm text-slate-600">Selecciona un cliente para agregar envíos o servicios.</p>}
       <div className="flex flex-wrap gap-2">
-        {(Object.entries(lineTypes) as [LineType, string][]).map(([type, label]) => (
+        {lineChoices.map(([type, label]) => (
           <button key={type} type="button" disabled={!contact?.customer_id || !sameCustomer}
-            aria-pressed={lineType === type} onClick={() => { if (type !== lineType) { setProducts([]); setCustoms([]); setLineError(""); setLineType(type); } }}
+            aria-pressed={lineType === type} onClick={() => { if (type !== lineType) { setProducts([]); setCustoms([]); setLineError(""); setReturningOffer(false); setServiceDetails({}); setLocalPickup(true); setAmount(""); setNotes(""); setLineType(type); } }}
             className={`rounded-xl border px-4 py-2.5 text-sm font-bold disabled:opacity-40 ${lineType === type ? "border-blue-700 bg-blue-50 text-blue-900" : "border-slate-300 text-slate-700"}`}>
             + {label}
           </button>
@@ -506,19 +579,10 @@ export default function LuxuryInvoicePreview({
             {trips.map(trip => <option key={trip.id} value={trip.id}>{trip.trip_number} · {trip.name}</option>)}
           </select>
         </label>
-        <div>
-          <label className="block text-sm font-bold">Destinatario de este envío
-            <select className={field} value={recipientId} onChange={event => setRecipientId(event.target.value)}>
-              <option value="">Selecciona un destinatario</option>
-              {recipients.filter(item => item.is_active).map(item => <option key={item.id} value={item.id}>
-                {[item.name, item.address].filter(Boolean).join(" · ")}
-              </option>)}
-            </select>
-          </label>
-          <a href="#luxury-invoice-customer" className="mt-2 inline-block text-sm font-bold text-blue-800 underline">Registrar un destinatario nuevo</a>
-        </div>
+        <LuxuryFolioRecipientSelect key={contact?.customer_id} storeId={picker.storeId} label="Destinatario de este envío"
+          recipients={recipients} value={recipientId} onSelect={setRecipientId} onAdd={selectDirectoryRecipient} />
         <label className="block text-sm font-bold">Modalidad
-          <select className={field} value={serviceId} onChange={event => { setServiceId(event.target.value); setUnits("1"); }}>
+          <select className={field} value={serviceId} onChange={event => { setServiceId(event.target.value); setUnits("1"); setReturningOffer(false); setBoxWeight(""); }}>
             <option value="">Selecciona una modalidad</option>
             {availableServices.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
@@ -527,7 +591,31 @@ export default function LuxuryInvoicePreview({
           <input className={field} type="number" min={fixed ? "1" : "0.01"} step={fixed ? "1" : "0.01"}
             value={units} onChange={event => setUnits(event.target.value)} />
         </label>}
-        {service && <p className="text-sm text-slate-600">
+        {canOffer && <label className="block text-sm font-bold">Tipo de carga
+          <select className={field} value={cargoType} onChange={event => setCargoType(event.target.value === "durable" ? "durable" : "general")}>
+            <option value="general">Aseo, alimentos, medicinas o miscelánea</option><option value="durable">Duradero</option>
+          </select>
+        </label>}
+        {canOffer && <label className="flex items-center gap-2 text-sm font-bold">
+          <input type="checkbox" checked={returningOffer} onChange={event => setReturningOffer(event.target.checked)} />
+          Aplicar oferta para cliente recurrente
+        </label>}
+        {returningOffer && <div className="text-sm sm:col-span-2" aria-live="polite">
+          <p>Agrega cada bulto por separado. Hasta 70 lb a tarifa de oferta y hasta 30 lb adicionales a tarifa regular.</p>
+          {offer ? <LinePriceDetail line={{ ...offer, units: quantity, unitPrice: offer.regularRate, returningOffer: true }} />
+            : <p className="text-red-700">Indica un peso entre 0.01 y 100 lb para el bulto.</p>}
+        </div>}
+        {fixed && <label className="block text-sm font-bold">Peso real de la caja dorada (lb, opcional)
+          <input className={field} type="number" min="0.01" step="0.01" value={boxWeight} onChange={event => setBoxWeight(event.target.value)} />
+          {boxWeight && quantity !== 1 && <span className="font-normal">Agrega una caja por renglón para guardar su peso individual.</span>}
+        </label>}
+        <label className="block text-sm font-bold">Número de guía (opcional)
+          <input className={field} value={guide} maxLength={80} onChange={event => setGuide(event.target.value)} />
+        </label>
+        <label className="block text-sm font-bold">HBL (opcional)
+          <input className={field} value={hbl} maxLength={80} onChange={event => setHbl(event.target.value)} />
+        </label>
+        {service && !returningOffer && <p className="text-sm text-slate-600">
           {Number.isFinite(price) ? currency.format(price) + (fixed ? " por caja" : " por libra")
             : "Selecciona un destinatario con país configurado y tarifa disponible."}
         </p>}
@@ -554,13 +642,18 @@ export default function LuxuryInvoicePreview({
         </div>
         <button type="button" className={button}
           disabled={!recipient || !sameCustomer
-            || !validProducts || !service || !Number.isFinite(price) || price <= 0 || !validQuantity}
+            || !validProducts || !service || !Number.isFinite(price) || price <= 0 || !validQuantity
+            || (returningOffer && !offer) || (fixed && !validBoxWeight)}
           onClick={() => {
             if (!service || !recipient) return;
             try {
               const destination = [recipient.name, recipient.address].filter(Boolean).join(" · ");
-              addLines({ kind: "shipment", recipientId: recipient.id, serviceId: service.id, description: service.name,
-                destination, units: quantity, unit: fixed ? "caja" : "lb", unitPrice: price },
+              addLines({ kind: "shipment", recipientId: recipient.id, serviceId: service.id,
+                description: offer ? service.name + " · Oferta para clientes recurrentes" : service.name,
+                destination, units: quantity, unit: fixed ? "caja" : "lb", unitPrice: offer?.regularRate ?? price,
+                cargoType: canOffer ? cargoType : undefined,
+                guide: guide.trim(), hbl: hbl.trim(), boxWeightLb: fixed && boxWeight ? Number(boxWeight) : undefined,
+                ...(offer ? { ...offer, returningOffer: true } : {}) },
               ...productLines(destination, recipient.id), ...normalizeCustomsCharges(customs).map(charge => ({
                 kind: "customs" as const, recipientId: recipient.id, destination, notes: charge.description,
                 description: "Aduana · " + charge.description, units: 1, unit: "cargo", unitPrice: charge.amount,
@@ -576,17 +669,41 @@ export default function LuxuryInvoicePreview({
           onClick={() => addLines(...productLines())}>Agregar productos</button>
       </div>}
       {lineType && lineType !== "shipment" && lineType !== "product" && <div className="grid gap-4 border-t pt-4 sm:grid-cols-2">
-        <label className="block text-sm font-bold">Importe a facturar (USD)
-          <input className={field} type="number" min="0.01" step="0.01" value={amount} onChange={event => setAmount(event.target.value)} />
+        {lineType === "remittance" && <LuxuryFolioRecipientSelect key={contact?.customer_id} storeId={picker.storeId}
+          label="Destinatario de la remesa" recipients={recipients} value={recipientId}
+          onSelect={setRecipientId} onAdd={selectDirectoryRecipient} />}
+        {lineType === "pickup" && <label className="block text-sm font-bold">Zona de recogida
+          <select className={field} value={localPickup ? "local" : "outside"} onChange={event => setLocalPickup(event.target.value === "local")}>
+            <option value="local">Lehigh Acres</option><option value="outside">Otra zona</option>
+          </select>
+        </label>}
+        <label className="block text-sm font-bold">{lineType === "remittance" ? "Importe de la remesa (USD)" : "Importe a facturar (USD)"}
+          <input className={field} type="number" min={freePickup ? "0" : "0.01"} step="0.01" value={freePickup ? "0.00" : amount}
+            disabled={freePickup} onChange={event => setAmount(event.target.value)} />
         </label>
-        <label className="block text-sm font-bold">{lineType === "other" ? "Nombre del servicio" : "Detalle o referencia externa (opcional)"}
+        {structuredService?.fields.map(label => <label key={label} className="block text-sm font-bold">{label}
+          <input className={field} value={serviceDetails[label] ?? ""} maxLength={160}
+            onChange={event => setServiceDetails(current => ({ ...current, [label]: event.target.value }))} />
+        </label>)}
+        <label className="block text-sm font-bold">{lineType === "other" ? "Nombre del servicio" : lineType === "pickup" && !localPickup ? "Lugar de recogida" : "Detalle o referencia externa (opcional)"}
           <input className={field} value={notes} onChange={event => setNotes(event.target.value)} maxLength={200} />
         </label>
-        <button type="button" className={button} disabled={!contact?.customer_id || !sameCustomer || !Number.isFinite(Number(amount)) || Number(amount) <= 0 || (lineType === "other" && !notes.trim())}
+        {lineType === "remittance" && validRemittance && <p className="self-end text-sm" aria-live="polite">
+          Cargo de remesa {currency.format(remittanceFee / 100)} · Total {currency.format((principal + remittanceFee) / 100)}
+        </p>}
+        <button type="button" className={button} disabled={!contact?.customer_id || !sameCustomer || (!freePickup && !validRemittance)
+          || (lineType === "remittance" && !recipient) || ((lineType === "other" || (lineType === "pickup" && !localPickup)) && !notes.trim())}
           onClick={() => {
-            addLines({ kind: lineType, notes: notes.trim(), description: [lineType === "other" ? "" : lineTypes[lineType], notes.trim()].filter(Boolean).join(" · "), units: 1, unit: "servicio", unitPrice: Number(amount) });
-            setAmount("");
-            setNotes("");
+            const label = structuredService?.label ?? lineTypes[lineType as keyof typeof lineTypes];
+            const description = [lineType === "other" ? "" : label, freePickup ? "Lehigh Acres" : "", notes.trim()].filter(Boolean).join(" · ");
+            const details = Object.fromEntries(Object.entries(serviceDetails).map(([key, value]) => [key, value.trim()]).filter(([, value]) => value));
+            addLines({ kind: lineType, notes: notes.trim(), description, units: 1, unit: "servicio",
+              unitPrice: freePickup ? 0 : (lineType === "discount" ? -principal : principal) / 100,
+              serviceDetails: lineType === "pickup" ? { Zona: localPickup ? "Lehigh Acres" : notes.trim() } : details,
+              ...(lineType === "remittance" && recipient ? {
+                recipientId: recipient.id, destination: [recipient.name, recipient.address].filter(Boolean).join(" · "),
+                cents: principal + remittanceFee, remittanceFeeCents: remittanceFee,
+              } : {}) });
           }}>Agregar servicio</button>
       </div>}
       {lineError && <p role="alert" className="text-sm font-bold text-red-700">{lineError}</p>}
@@ -611,7 +728,8 @@ export default function LuxuryInvoicePreview({
               </select>
             </label>
             {line.destination && <p className="text-sm text-slate-600">{line.destination}</p>}
-            <p className="text-sm text-slate-600">{line.units} {line.unit} × {currency.format(line.unitPrice)}</p>
+            {!line.returningOffer && <p className="text-sm text-slate-600">{line.units} {line.unit} × {currency.format(line.unitPrice)}</p>}
+            <LinePriceDetail line={line} />
           </div>
           <div className="flex items-center gap-3">
             <strong>{currency.format(lineCents(line) / 100)}</strong>
@@ -623,7 +741,10 @@ export default function LuxuryInvoicePreview({
           </div>
         </li>)}
       </ul>
-      <p aria-live="polite" className="border-t pt-4 text-right text-xl font-black">Total {currency.format(total / 100)}</p>
+      <div className="border-t pt-4 text-right" aria-live="polite">
+        <InvoiceAdjustments lines={lines} />
+        <p className="text-xl font-black">Total {currency.format(total / 100)}</p>
+      </div>
       {optionsError && <p role="alert" className="text-sm text-red-700">{optionsError}</p>}
       {!editing && <div className="space-y-3 border-t pt-4">
         <h3 className="font-black">Pagos registrados</h3>
@@ -657,7 +778,7 @@ export default function LuxuryInvoicePreview({
         {payments.length > 0 && <p className="text-sm font-bold">Pagado {currency.format(paid / 100)} · Saldo {currency.format((total - paid) / 100)}</p>}
       </div>}
       {error && <p role="alert" className="text-sm font-bold text-red-700">{error}</p>}
-      <button type="button" className={button} disabled={saving || !lines.length || Boolean(lineType) || (!editing && (!folioSettings?.nextNumber || (folioNumber !== "" && Number(folioNumber) < 1)))} onClick={() => void saveFolio()}>
+      <button type="button" className={button} disabled={saving || !lines.length || total <= 0 || Boolean(lineType) || (!editing && (!folioSettings?.nextNumber || (folioNumber !== "" && Number(folioNumber) < 1)))} onClick={() => void saveFolio()}>
         {saving ? "Guardando…" : editing ? "Guardar cambios" : "Guardar factura"}
       </button>
       {lineType && lines.length > 0 && <p className="text-sm text-slate-600">Agrega el concepto abierto o ciérralo antes de guardar.</p>}
@@ -725,17 +846,19 @@ function CompactInvoice({ invoice }: { invoice: Folio }) {
         {invoice.lines.map((line, index) => <tr key={index} className="border-b border-slate-200">
           <td className="break-words p-2">
             {line.description}
+            <LinePriceDetail line={line} />
             {showRecipientReferences && recipientKeys[index] && <span className="ml-1 text-xs text-slate-600">
               (Dest. {recipientList.findIndex(([key]) => key === recipientKeys[index]) + 1})
             </span>}
           </td>
           <td className="whitespace-nowrap p-2 text-right">{line.units} {line.unit === "unidad" ? "ud." : line.unit}</td>
-          <td className="whitespace-nowrap p-2 text-right">{currency.format(line.unitPrice)}</td>
+          <td className="whitespace-nowrap p-2 text-right">{line.returningOffer ? "—" : currency.format(line.unitPrice)}</td>
           <td className="whitespace-nowrap p-2 text-right font-bold">{currency.format(line.cents / 100)}</td>
         </tr>)}
       </tbody>
     </table>
     <div className="folio-total mt-3 text-right">
+      <InvoiceAdjustments lines={invoice.lines} />
       <p className="text-base font-black">Total USD {currency.format(invoice.total_cents / 100)}</p>
       {invoice.payment_control ? <>
         {(invoice.payments ?? []).map((payment, index) => <p key={index}>{payment.publicMethod ?? "Pago registrado"} · {currency.format(payment.cents / 100)}
@@ -768,5 +891,41 @@ function HistoryValues({ values, preserveRepeated = false }: { values: (string |
       <summary className="cursor-pointer font-semibold text-blue-900">Ver {distinct.length - 2} más</summary>
       {distinct.slice(2).map((value, index) => <p key={index} className="mt-1">{value}</p>)}
     </details>}
+  </div>;
+}
+
+type PriceDetail = Pick<Line, "units" | "unitPrice" | "cents" | "returningOffer" | "offerRate" | "offerCents"
+  | "additionalCents" | "handlingCents" | "remittanceFeeCents" | "guide" | "hbl" | "boxWeightLb" | "serviceDetails" | "cargoType">;
+
+function LinePriceDetail({ line }: { line: PriceDetail }) {
+  return <div className="space-y-0.5 text-xs text-slate-600">
+    {line.remittanceFeeCents !== undefined && <p>Cargo de remesa · {currency.format(line.remittanceFeeCents / 100)}</p>}
+    {line.returningOffer && <>
+      <p>{Math.min(line.units, 70)} lb × {currency.format(line.offerRate ?? 0)} · {currency.format((line.offerCents ?? 0) / 100)}</p>
+      {line.units > 70 && <p>{Number((line.units - 70).toFixed(2))} lb × {currency.format(line.unitPrice)} · {currency.format((line.additionalCents ?? 0) / 100)}</p>}
+      <p>Manejo del bulto · {currency.format((line.handlingCents ?? 0) / 100)}</p>
+    </>}
+    {Object.entries(line.serviceDetails ?? {}).filter(([key]) => key !== "Zona").map(([key, value]) => <p key={key}>{key} · {value}</p>)}
+    {line.cargoType && <p>Carga · {line.cargoType === "durable" ? "Duradero" : "Aseo, alimentos, medicinas o miscelánea"}</p>}
+    {line.guide && <p>Guía · {line.guide}</p>}
+    {line.hbl && <p>HBL · {line.hbl}</p>}
+    {line.boxWeightLb !== undefined && <p>Peso real · {line.boxWeightLb} lb</p>}
+  </div>;
+}
+
+function InvoiceAdjustments({ lines }: { lines: (Pick<Line, "kind" | "units" | "unitPrice" | "cents">)[] }) {
+  const adjustments = { surcharge: 0, discount: 0, tax: 0 };
+  let subtotal = 0;
+  for (const line of lines) {
+    const cents = line.cents ?? Math.round(line.units * Math.round(line.unitPrice * 100));
+    if (line.kind === "surcharge" || line.kind === "discount" || line.kind === "tax") adjustments[line.kind] += cents;
+    else subtotal += cents;
+  }
+  if (!Object.values(adjustments).some(Boolean)) return null;
+  return <div className="text-sm">
+    <p>Subtotal {currency.format(subtotal / 100)}</p>
+    {adjustments.surcharge !== 0 && <p>Suplementos {currency.format(adjustments.surcharge / 100)}</p>}
+    {adjustments.discount !== 0 && <p>Descuentos {currency.format(adjustments.discount / 100)}</p>}
+    {adjustments.tax !== 0 && <p>Impuestos {currency.format(adjustments.tax / 100)}</p>}
   </div>;
 }

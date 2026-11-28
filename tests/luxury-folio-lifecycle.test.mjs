@@ -11,6 +11,11 @@ const outsider = randomUUID();
 const customer = randomUUID();
 const method = randomUUID();
 const legacy = randomUUID();
+const recipient = randomUUID();
+const cuba = randomUUID();
+const sea = randomUUID();
+const air = randomUUID();
+const box = randomUUID();
 const invoiceId = randomUUID();
 
 test('Luxury operational folios preserve their number, payments and audit through closing and cancellation', async () => {
@@ -39,6 +44,15 @@ test('Luxury operational folios preserve their number, payments and audit throug
       insert into profiles values ('${owner}','user',true), ('${operator}','user',true), ('${outsider}','user',true);
       insert into store_users values ('${store}','${owner}','OWNER',true), ('${store}','${operator}','OPERATIONS',true);
       insert into shipping_customers values ('${customer}','${store}','Cliente de prueba',null,null,true);
+      insert into shipping_recipients values ('${recipient}','${store}','${cuba}','Destinatario de prueba','Dirección','555-1234',true);
+      insert into shipping_service_types values
+        ('${sea}','${store}','luxury-sea','Marítimo','per_lb',true),
+        ('${air}','${store}','luxury-air','Aéreo','per_lb',true),
+        ('${box}','${store}','luxury-gold-12','Caja dorada','fixed',true);
+      insert into shipping_rates values
+        (gen_random_uuid(),'${store}','${sea}',true,'country','${cuba}',0,null,1.99),
+        (gen_random_uuid(),'${store}','${air}',true,'country','${cuba}',0,null,3.49),
+        (gen_random_uuid(),'${store}','${box}',true,'country','${cuba}',0,45,null);
     `);
     for (const name of [
       '20261125195000_luxury_service_folios', '20261125200000_luxury_folio_products_and_customs',
@@ -56,6 +70,8 @@ test('Luxury operational folios preserve their number, payments and audit throug
     `);
     const migration = readFileSync(new URL('../supabase/migrations/20261128160000_luxury_folio_lifecycle.sql', import.meta.url), 'utf8');
     await db.exec(migration.replaceAll('now()', "current_setting('test.clock')::timestamptz"));
+    await db.exec(readFileSync(new URL('../supabase/migrations/20261128170000_luxury_folio_service_pricing.sql', import.meta.url), 'utf8')
+      .replaceAll('now()', "current_setting('test.clock')::timestamptz"));
     const scalar = async (sql, params = []) => (await db.query(`select ${sql} as value`, params)).rows[0].value;
     const asUser = async user => {
       await db.exec(`reset role; select set_config('request.jwt.claim.sub','${user}',false); set role authenticated`);
@@ -127,7 +143,41 @@ test('Luxury operational folios preserve their number, payments and audit throug
     const nextInvoice = await write(randomUUID(), [service], 20000);
     assert.equal(nextInvoice.folio, 2601166);
 
+    const remittance = { kind: 'remittance', recipientId: recipient, unitPrice: 75 };
+    const promo = { kind: 'shipment', serviceId: sea, recipientId: recipient, units: 80,
+      returningOffer: true, guide: 'GUIA-10', hbl: 'HBL-10' };
+    const mixed = await write(randomUUID(), [remittance, promo, service], 39490);
+    assert.deepEqual(mixed.lines.map(line => line.cents), [8500, 10990, 20000]);
+    assert.equal(mixed.lines[0].remittanceFeeCents, 1000);
+    assert.equal(mixed.lines[0].recipientId, recipient);
+    assert.equal(mixed.lines[1].handlingCents, 2000);
+    assert.equal(mixed.lines[1].guide, 'GUIA-10');
+    assert.equal(mixed.lines[1].hbl, 'HBL-10');
+    const cases = await write(randomUUID(), [
+      { ...remittance, unitPrice: 99.99 }, { ...remittance, unitPrice: 100 }, { ...remittance, unitPrice: 150 },
+      { ...promo, units: 70 }, { ...promo, serviceId: air, units: 100 },
+      { ...promo, serviceId: box, units: 1, returningOffer: false, boxWeightLb: 14.5 },
+    ], 85399);
+    assert.deepEqual(cases.lines.map(line => line.cents), [10999, 11000, 16500, 9000, 33400, 4500]);
+    assert.equal(cases.lines[5].boxWeightLb, 14.5);
+    await assert.rejects(write(randomUUID(), [{ ...promo, units: 100.01 }], 15000), /hasta 100 lb/);
+    await assert.rejects(write(randomUUID(), [{ ...remittance, recipientId: null }], 7500), /destinatario/i);
+    await assert.rejects(write(randomUUID(), [remittance], 7500), /total cambió/);
+
+    const directory = await db.query('select id from search_luxury_folio_recipients($1,$2)', [store, 'destinatario']);
+    assert.deepEqual(directory.rows.map(row => row.id), [recipient]);
+    const travel = await write(randomUUID(), [
+      { kind: 'flight_international', unitPrice: 120, serviceDetails: { Pasajeros: 'Cliente', Localizador: 'ABC12', Otro: 'ignorar' } },
+      { kind: 'pickup', unitPrice: 99, serviceDetails: { Zona: 'Lehigh Acres' } },
+      { kind: 'discount', unitPrice: -10 }, { kind: 'tax', unitPrice: 4 },
+    ], 11400);
+    assert.deepEqual(travel.lines[0].serviceDetails, { Pasajeros: 'Cliente', Localizador: 'ABC12' });
+    assert.deepEqual(travel.lines.map(line => line.cents), [12000, 0, -1000, 400]);
+    const twoBultos = await write(randomUUID(), [promo, { ...promo, units: 40 }], 16990);
+    assert.deepEqual(twoBultos.lines.map(line => line.handlingCents), [2000, 2000]);
+
     await asUser(outsider);
+    await assert.rejects(db.query('select * from search_luxury_folio_recipients($1,$2)', [store, 'destinatario']), /No tienes acceso/);
     await assert.rejects(addPayment(payment(1, '2026-12-01')), /No tienes acceso/);
     assert.equal(Number(await scalar('(select count(*) from luxury_folio_events)')), 0);
   } finally {
