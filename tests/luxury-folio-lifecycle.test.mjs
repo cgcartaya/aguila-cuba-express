@@ -16,6 +16,8 @@ const cuba = randomUUID();
 const sea = randomUUID();
 const air = randomUUID();
 const box = randomUUID();
+const physicalProduct = randomUUID();
+const historicalProductFolio = randomUUID();
 const invoiceId = randomUUID();
 
 test('Luxury operational folios preserve their number, payments and audit through closing and cancellation', async () => {
@@ -40,11 +42,14 @@ test('Luxury operational folios preserve their number, payments and audit throug
       create table shipping_service_types(id uuid, store_id uuid, code text, name text, billing_mode text, is_active boolean);
       create table shipping_rates(id uuid, store_id uuid, service_type_id uuid, is_active boolean, scope_type text,
         country_id uuid, priority int, fixed_fee numeric, rate_per_lb numeric);
-      create table physical_store_products(id uuid, store_id uuid, name text, price numeric, is_active boolean);
+      create table physical_store_products(id uuid, store_id uuid, name text, price numeric, is_active boolean, stock integer not null default 0);
+      grant select, insert, update on physical_store_products to authenticated;
+      grant select on stores to authenticated;
       insert into stores values ('${store}', 'luxury-travel-point', true, true);
       insert into profiles values ('${owner}','user',true,'Administrador'), ('${operator}','user',true,'Operador de Luxury'), ('${outsider}','user',true,null);
       insert into store_users values ('${store}','${owner}','OWNER',true), ('${store}','${operator}','OPERATIONS',true);
       insert into shipping_customers values ('${customer}','${store}','Cliente de prueba',null,null,true);
+      insert into physical_store_products values ('${physicalProduct}','${store}','Producto físico',10,true,0);
       insert into shipping_recipients values ('${recipient}','${store}','${cuba}','Destinatario de prueba','Dirección','555-1234',true);
       insert into shipping_service_types values
         ('${sea}','${store}','luxury-sea','Marítimo','per_lb',true),
@@ -74,6 +79,13 @@ test('Luxury operational folios preserve their number, payments and audit throug
     await db.exec(readFileSync(new URL('../supabase/migrations/20261128170000_luxury_folio_service_pricing.sql', import.meta.url), 'utf8')
       .replaceAll('now()', "current_setting('test.clock')::timestamptz"));
     await db.exec(readFileSync(new URL('../supabase/migrations/20261128180000_luxury_folio_documents.sql', import.meta.url), 'utf8'));
+    await db.exec(`
+      insert into luxury_service_folios(id,store_id,folio,customer_id,customer_name,lines,total_cents,created_by,is_test)
+        values ('${historicalProductFolio}','${store}',2,'${customer}','Histórico',
+          '[{"kind":"product","productId":"${physicalProduct}","units":1,"unitPrice":10,"cents":1000}]',1000,'${owner}',true);
+    `);
+    await db.exec(readFileSync(new URL('../supabase/migrations/20261128190000_luxury_folio_inventory.sql', import.meta.url), 'utf8')
+      .replaceAll('now()', "current_setting('test.clock')::timestamptz"));
     const scalar = async (sql, params = []) => (await db.query(`select ${sql} as value`, params)).rows[0].value;
     const asUser = async user => {
       await db.exec(`reset role; select set_config('request.jwt.claim.sub','${user}',false); set role authenticated`);
@@ -206,8 +218,70 @@ test('Luxury operational folios preserve their number, payments and audit throug
     assert.equal(edited.revision, travel.revision + 1);
     await assert.rejects(editDocument(travel.revision), /factura cambió/);
 
+    const stock = () => scalar("(select stock from physical_store_products where id = $1)", [physicalProduct]);
+    const manualStock = (request, kind, amount, expected = null) =>
+      scalar('to_jsonb(record_luxury_stock($1,$2,$3,$4,$5,$6,$7))',
+        [store, physicalProduct, request, kind, amount, expected, 'Prueba de inventario']);
+    const physicalLine = { kind: 'product', productId: physicalProduct, units: 3 };
+    await asUser(operator);
+    await assert.rejects(manualStock(randomUUID(), 'restock', 20), /administrador/);
+    await assert.rejects(write(randomUUID(), [physicalLine], 3000), /Existencias insuficientes/);
+    await asUser(owner);
+    const opening = randomUUID();
+    await manualStock(opening, 'count', 20, 0);
+    await manualStock(opening, 'count', 20, 0);
+    await assert.rejects(manualStock(opening, 'count', 21, 0), /ya se usó/);
+    await assert.rejects(db.query('update physical_store_products set stock = 50 where id=$1', [physicalProduct]), /reposici.n o el conteo/);
+    assert.equal(await stock(), 20);
+
+    await asUser(operator);
+    const stockFolio = randomUUID();
+    let inventoryInvoice = await write(stockFolio, [physicalLine], 3000);
+    assert.equal(await stock(), 17);
+    await write(stockFolio, [physicalLine], 3000);
+    assert.equal(await stock(), 17);
+    inventoryInvoice = await write(stockFolio, [{ existingIndex: 0, units: 2 }], 2000, null, inventoryInvoice.revision);
+    assert.equal(inventoryInvoice.lines[0].units, 2);
+    assert.equal(await stock(), 18);
+    await assert.rejects(write(stockFolio, [{ existingIndex: 0, units: 21 }], 21000, null, inventoryInvoice.revision), /Existencias insuficientes/);
+    assert.equal(await stock(), 18);
+
+    await asUser(owner);
+    await assert.rejects(manualStock(randomUUID(), 'count', 15, 20), /El stock cambió/);
+    inventoryInvoice = await status(inventoryInvoice, 'cancelled');
+    assert.equal(await stock(), 20);
+    await assert.rejects(status(inventoryInvoice, 'cancelled'), /factura cambió/);
+    assert.equal(await stock(), 20);
+    const movements = (await db.query("select kind, delta, stock_after from luxury_inventory_movements where folio_id=$1 order by id", [stockFolio])).rows;
+    assert.deepEqual(movements, [
+      { kind: 'sale', delta: -3, stock_after: 17 },
+      { kind: 'correction', delta: 1, stock_after: 18 },
+      { kind: 'cancellation', delta: 2, stock_after: 20 },
+    ]);
+
+    const restock = randomUUID();
+    await manualStock(restock, 'restock', 2);
+    await manualStock(restock, 'restock', 2);
+    assert.equal(await stock(), 22);
+    const shipmentProduct = { ...physicalLine, units: 2, recipientId: recipient, groupId: randomUUID() };
+    const shipmentInventory = await write(randomUUID(), [
+      { ...promo, groupId: shipmentProduct.groupId }, shipmentProduct, { ...physicalLine, units: 1 },
+    ], 13990);
+    assert.equal(await stock(), 19);
+    await status(shipmentInventory, 'cancelled');
+    assert.equal(await stock(), 22);
+
+    await db.exec(`reset role; update luxury_service_folios set is_test = false,
+      created_at = current_setting('test.clock')::timestamptz where id = '${historicalProductFolio}'`);
+    await asUser(owner);
+    const historical = await write(historicalProductFolio, [{ existingIndex: 0, units: 3 }], 3000, null, 0);
+    assert.equal(await stock(), 20);
+    await status(historical, 'cancelled');
+    assert.equal(await stock(), 22);
+
     await asUser(outsider);
     await assert.rejects(getLink(invoiceId), /No tienes acceso/);
+    assert.equal(Number(await scalar("(select count(*) from luxury_inventory_movements)")), 0);
     await assert.rejects(db.query('select * from search_luxury_folio_recipients($1,$2)', [store, 'destinatario']), /No tienes acceso/);
     await assert.rejects(addPayment(payment(1, '2026-12-01')), /No tienes acceso/);
     assert.equal(Number(await scalar('(select count(*) from luxury_folio_events)')), 0);

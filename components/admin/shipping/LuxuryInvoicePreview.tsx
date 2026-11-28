@@ -337,6 +337,8 @@ export default function LuxuryInvoicePreview({
     && item.scope_type === "country" && item.country_id === recipient?.country_id)
     .sort((first, second) => first.priority - second.priority || first.id.localeCompare(second.id))[0];
   const price = Number(fixed ? rate?.fixed_fee : rate?.rate_per_lb);
+  const invalidLineQuantity = lines.some(line => line.kind === "product"
+    && (!Number.isInteger(line.units) || line.units < 1 || line.units > 999));
   const total = lines.reduce((sum, line) => sum + lineCents(line), 0);
   const sameCustomer = !customer || contact?.customer_id === customer.id;
   const quantity = Number(units);
@@ -625,7 +627,7 @@ export default function LuxuryInvoicePreview({
         </p>}
         <details className="space-y-3 rounded-xl border p-4 sm:col-span-2" open={products.length > 0 || undefined}>
           <summary className="cursor-pointer font-bold">Productos de la tienda física en este envío</summary>
-          <PhysicalProductsEditor storeId={picker.storeId} tracksStock={false} value={products} onChange={setProducts}
+          <PhysicalProductsEditor storeId={picker.storeId} tracksStock luxuryStock value={products} onChange={setProducts}
             onUseWeight={fixed ? undefined : weight => setUnits(String(weight))} />
         </details>
         <div className="space-y-3 rounded-xl border p-4 sm:col-span-2">
@@ -668,7 +670,7 @@ export default function LuxuryInvoicePreview({
           }}>Agregar envío</button>
       </div>}
       {lineType === "product" && <div className="space-y-4 border-t pt-4">
-        <PhysicalProductsEditor storeId={picker.storeId} tracksStock={false} value={products} onChange={setProducts} />
+        <PhysicalProductsEditor storeId={picker.storeId} tracksStock luxuryStock value={products} onChange={setProducts} />
         <button type="button" className={button} disabled={!contact?.customer_id || !sameCustomer || !products.length || !validProducts}
           onClick={() => addLines(...productLines())}>Agregar productos</button>
       </div>}
@@ -732,7 +734,15 @@ export default function LuxuryInvoicePreview({
               </select>
             </label>
             {line.destination && <p className="text-sm text-slate-600">{line.destination}</p>}
-            {!line.returningOffer && <p className="text-sm text-slate-600">{line.units} {line.unit} × {currency.format(line.unitPrice)}</p>}
+            {editing && line.kind === "product" && line.existingIndex !== undefined ? <label className="my-2 block text-sm font-semibold">
+              Cantidad de {line.description}
+              <input type="number" min={1} max={999} step={1} className="ml-2 w-20 rounded-lg border px-2 py-1"
+                value={line.units || ""} onChange={event => {
+                  const quantity = Number(event.target.value);
+                  setLines(current => current.map(item => item.id === line.id ? { ...item, units: quantity, cents: undefined } : item));
+                }} />
+              <span className="ml-2 font-normal text-slate-600">{currency.format(line.unitPrice)} por unidad</span>
+            </label> : !line.returningOffer && <p className="text-sm text-slate-600">{line.units} {line.unit} × {currency.format(line.unitPrice)}</p>}
             <LinePriceDetail line={line} />
           </div>
           <div className="flex items-center gap-3">
@@ -782,9 +792,10 @@ export default function LuxuryInvoicePreview({
         {payments.length > 0 && <p className="text-sm font-bold">Pagado {currency.format(paid / 100)} · Saldo {currency.format((total - paid) / 100)}</p>}
       </div>}
       {error && <p role="alert" className="text-sm font-bold text-red-700">{error}</p>}
-      <button type="button" className={button} disabled={saving || !lines.length || total <= 0 || Boolean(lineType) || (!editing && (!folioSettings?.nextNumber || (folioNumber !== "" && Number(folioNumber) < 1)))} onClick={() => void saveFolio()}>
+      <button type="button" className={button} disabled={saving || !lines.length || total <= 0 || invalidLineQuantity || Boolean(lineType) || (!editing && (!folioSettings?.nextNumber || (folioNumber !== "" && Number(folioNumber) < 1)))} onClick={() => void saveFolio()}>
         {saving ? "Guardando…" : editing ? "Guardar cambios" : "Guardar factura"}
       </button>
+      {invalidLineQuantity && <p role="alert" className="text-sm text-red-700">La cantidad de cada producto debe estar entre 1 y 999.</p>}
       {lineType && lines.length > 0 && <p className="text-sm text-slate-600">Agrega el concepto abierto o ciérralo antes de guardar.</p>}
     </section>
     </fieldset>}
