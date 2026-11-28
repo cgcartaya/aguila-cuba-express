@@ -206,6 +206,10 @@ async function save(storeId: string, shipmentId: string | null, input: ShipmentI
   const customsCharges = input.contains_package && !input.products_only && input.package_billing_mode !== "fees_only"
     ? normalizeCustomsCharges(input.customs_charges)
     : [];
+  if (input.package_quantity !== undefined
+    && (!Number.isInteger(input.package_quantity) || input.package_quantity < 1 || input.package_quantity > 10000)) {
+    throw new Error("La cantidad de unidades debe ser un entero entre 1 y 10000.");
+  }
   const deliveryFee = input.contains_package && !input.products_only && input.package_billing_mode !== "fees_only"
     ? Number(input.package_delivery_fee ?? 0)
     : 0;

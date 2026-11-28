@@ -10,8 +10,7 @@ import { customsChargesTotal, normalizeCustomsCharges } from "@/lib/shipping/cus
 import { calculateExtraFee, extraFeeQuantity } from "@/lib/shipping/extra-fee-calculation";
 import PackageContentsEditor from "@/components/admin/shipping/PackageContentsEditor";
 import { normalizePackageContents } from "@/lib/shipping/package-label";
-import { shippingCharge } from "@/lib/shipping/product-weight";
-import { XPRESS_FRESH_SERVICE } from "@/lib/shipping/xpress-checkout";
+import { xpressFixedDeliveryService, xpressShipmentPrice } from "@/lib/shipping/xpress-quote";
 import { weightRate } from "@/lib/shipping/weight-rate";
 
 import { useRef, useState } from "react";
@@ -33,6 +32,7 @@ type Props = {
   operationType?: ShipmentOperationType;
   storeId: string;
   storeSlug?: string;
+  initialPackageQuantity?: number;
   shipment?: Shipment | null;
   drivers: ShippingDriver[];
   settings: ShippingSettings | null;
@@ -110,6 +110,10 @@ export default function ShipmentForm(props: Props) {
     customs_charges: shipment?.customs_charges || [],
   });
 
+  const [xpressMode, setXpressMode] = useState<string | null>(null);
+  const [selectingBox, setSelectingBox] = useState(false);
+  const [packageQuantity, setPackageQuantity] = useState(props.initialPackageQuantity ?? 1);
+
   const baseForm: ShipmentInput = props.operationType ? { ...draft, ...operationContent(props.operationType), status: (props.operationType === "money" || props.operationType === "products") && !(MONEY_DELIVERY_STATUSES as readonly string[]).includes(draft.status) ? "preparing" : draft.status } : draft;
   const showCustomsCharges = baseForm.contains_package && !baseForm.products_only && baseForm.package_billing_mode !== "fees_only";
   const customsCharges = baseForm.customs_charges || [];
@@ -121,35 +125,65 @@ export default function ShipmentForm(props: Props) {
   const moneyOnly = !!baseForm.products_only || baseForm.contains_money && !baseForm.contains_package;
   const selectedService = serviceTypes.find(item => item.id === baseForm.service_type_id);
   const usesLuxuryRate = props.allowLuxuryPhysicalProducts && selectedService?.code.startsWith("luxury-");
-  const fixedPackage = usesLuxuryRate && selectedService?.billing_mode === "fixed";
+  const xpress = props.storeSlug === "xpress";
+  const xpressBaseRates = xpress ? rates.filter(rate => rate.is_active && rate.scope_type === "country"
+    && countries.some(country => country.id === rate.country_id && country.is_active && country.code.toUpperCase() === "CU")) : [];
+  const xpressServices = serviceTypes.flatMap(service => {
+    if (!xpress || !service.code.startsWith("xpress-") || (!service.is_active && service.id !== shipment?.service_type_id)) return [];
+    const rate = xpressBaseRates.find(item => item.service_type_id === service.id);
+    return rate ? [{ service, rate, box: service.code.startsWith("xpress-caja-") }] : [];
+  });
+  const xpressService = xpressServices.find(({ service }) => service.id === selectedService?.id);
+  const activeXpressMode = xpressMode ?? xpressService?.rate.transport_mode ?? "";
+  const modeServices = xpressServices.filter(({ rate }) => rate.transport_mode === activeXpressMode);
+  const boxServices = modeServices.filter(({ box }) => box);
+  const choosingBox = selectingBox || !!xpressService?.box;
+  const usesXpressRate = xpress && showCustomsCharges && !!xpressService;
+  const fixedXpress = usesXpressRate && selectedService?.billing_mode === "fixed";
+  const fixedPackage = fixedXpress || usesLuxuryRate && selectedService?.billing_mode === "fixed";
   const legacyLuxuryPackage = props.allowLuxuryPhysicalProducts && selectedService?.code === "packages"
     && shipment?.service_type_id === selectedService.id;
-  const usesXpressFruitRate = props.storeSlug === "xpress" && showCustomsCharges
-    && selectedService?.code === XPRESS_FRESH_SERVICE;
-  const fruitMunicipality = usesXpressFruitRate
-    ? municipalities.find(item => item.id === baseForm.municipality_id
-        && item.province_id === baseForm.province_id && item.is_active)
+
+  const express = activeXpressMode === "express";
+  const province = provinces.find(item => item.id === baseForm.province_id && item.is_active
+    && item.country_id === baseForm.country_id);
+  const municipality = municipalities.find(item => item.id === baseForm.municipality_id && item.is_active
+    && item.province_id === province?.id);
+  const deliveryServiceId = fixedXpress
+    ? serviceTypes.find(service => service.is_active && service.code === xpressFixedDeliveryService(activeXpressMode))?.id
+    : selectedService?.id;
+  const xpressRate = usesXpressRate && xpressService.rate.country_id === baseForm.country_id && province
+    ? rates.find(rate => rate.is_active && rate.service_type_id === deliveryServiceId && rate.transport_mode === activeXpressMode
+        && (express ? rate.scope_type === "municipality" && !!municipality && rate.municipality_id === municipality.id
+          : rate.scope_type === "province" && rate.province_id === province.id))
     : undefined;
-  const fruitRate = fruitMunicipality && rates.find(item =>
-    item.is_active && item.service_type_id === selectedService?.id
-    && item.transport_mode === "express" && item.scope_type === "municipality"
-    && item.municipality_id === fruitMunicipality.id);
-  let fruitPricing: ReturnType<typeof shippingCharge> | undefined;
-  let fruitRateError = "";
-  if (usesXpressFruitRate) {
-    if (!baseForm.municipality_id) {
-      fruitRateError = "Selecciona el municipio para calcular el delivery de frutas frescas.";
-    } else if (!fruitRate) {
-      fruitRateError = "Este municipio no tiene tarifa de delivery para frutas frescas.";
-    } else if (baseForm.weight_lb > 0) {
-      try {
-        fruitPricing = shippingCharge(fruitRate, baseForm.weight_lb);
-      } catch (cause) {
-        fruitRateError = (cause as Error).message;
-      }
+  const unitPrice = fixedXpress ? Number(xpressService.rate.fixed_fee) : null;
+  const xpressPricing = xpressRate && (unitPrice === null || unitPrice > 0) && xpressShipmentPrice(unitPrice, xpressRate, fixedXpress ? packageQuantity : baseForm.weight_lb);
+  let xpressRateError = "";
+  if (usesXpressRate) {
+    if (!province || (express && !municipality)) {
+      xpressRateError = express ? "Selecciona la provincia y el municipio para calcular el delivery." : "Selecciona la provincia para calcular el delivery.";
+    } else if (!xpressRate) {
+      xpressRateError = "Este destino no tiene tarifa de delivery para la modalidad seleccionada.";
+    } else if (!xpressPricing && (fixedXpress || baseForm.weight_lb > 0)) {
+      xpressRateError = fixedXpress ? "Verifica el precio y escribe una cantidad entera entre 1 y 10000." : "El peso está fuera del rango permitido por esta tarifa.";
     }
   }
-  const packageDeliveryFee = fruitRate ? Number(fruitRate.fixed_fee || 0) : 0;
+  const packageDeliveryFee = Number(xpressRate?.fixed_fee ?? 0);
+
+  function selectXpressMode(mode: string) {
+    setXpressMode(mode);
+    setSelectingBox(false);
+    const services = xpressServices.filter(({ rate }) => rate.transport_mode === mode);
+    set("service_type_id", mode === "air" && services.length === 1 ? services[0].service.id : null);
+  }
+
+  function selectXpressItem(id: string) {
+    setXpressMode(activeXpressMode);
+    setSelectingBox(id === "boxes");
+    set("service_type_id", id && id !== "boxes" ? id : null);
+  }
+
   const form: ShipmentInput = (() => {
     const location = locations.find(x => x.id === baseForm.shipping_location_id);
     const service = selectedService;
@@ -177,18 +211,18 @@ export default function ShipmentForm(props: Props) {
           item.scope_type === "country" &&
           item.country_id === baseForm.country_id
       );
-    const rate = usesXpressFruitRate ? fruitRate : scopedRate;
-    const effectiveWeight = feesOnly || baseForm.products_only ? 0 : Math.max(Number(baseForm.weight_lb || 0), Number(rate?.minimum_weight_lb || 0));
+    const rate = usesXpressRate ? xpressRate : scopedRate;
+    const effectiveWeight = fixedXpress || feesOnly || baseForm.products_only ? 0 : Math.max(Number(baseForm.weight_lb || 0), Number(rate?.minimum_weight_lb || 0));
     const specificRate = rate ? weightRate(rate, Number(baseForm.weight_lb || 0)) : 0;
     const fallbackRate = Number(settings?.default_rate_per_lb || 0);
     const ratePerLb = baseForm.contains_package && !baseForm.products_only && !feesOnly
       ? legacyLuxuryPackage ? shipment.rate_per_lb
         : fixedPackage ? 0
-        : usesLuxuryRate || usesXpressFruitRate ? specificRate
+        : usesLuxuryRate || usesXpressRate ? specificRate
         : specificRate > 0 ? specificRate : fallbackRate
       : 0;
-    const packageSubtotal = usesXpressFruitRate
-      ? fruitPricing ? fruitPricing.amount - packageDeliveryFee : 0
+    const packageSubtotal = usesXpressRate
+      ? xpressPricing ? xpressPricing.transport : 0
       : baseForm.contains_package && !baseForm.products_only && !feesOnly ? fixedPackage ? Number(rate?.fixed_fee ?? 0)
         : Math.max(effectiveWeight * ratePerLb, Number(rate?.minimum_charge || 0))
       : 0;
@@ -218,6 +252,8 @@ export default function ShipmentForm(props: Props) {
       selected_fees: calculatedFees.map((fee, index) => ({ ...fee, quantity: baseForm.selected_fees[index].quantity ?? 1 })),
       extra_fees_total: Number(feesTotal.toFixed(2)),
       package_delivery_fee: packageDeliveryFee,
+      package_quantity: fixedXpress ? packageQuantity : undefined,
+      weight_lb: fixedXpress ? 0 : baseForm.weight_lb,
       money_commission_rate: money.rate,
       money_commission: money.commission,
       money_discount: Number(moneyDiscount.toFixed(2)),
@@ -250,8 +286,11 @@ export default function ShipmentForm(props: Props) {
     if (submitting || props.saveBlocked) return;
     setError("");
     if (!form.contains_package && !form.contains_money) return setError("Selecciona paquete, dinero o ambos.");
+    if (xpressRateError) return setError(xpressRateError);
+    if (xpress && showCustomsCharges && !usesXpressRate && (!selectedService || selectedService.code.startsWith("xpress-") || shipment?.service_type_id !== form.service_type_id)) {
+      return setError("Selecciona la modalidad y el artículo o tamaño de caja.");
+    }
     if (form.contains_package && !form.products_only && !feesOnly && (!form.service_type_id || (!fixedPackage && form.weight_lb <= 0))) return setError("Selecciona el tipo de paquete y un peso mayor que cero.");
-    if (fruitRateError) return setError(fruitRateError);
     if (form.contains_package && !form.products_only && !feesOnly && usesLuxuryRate && form.weight_subtotal <= 0) {
       return setError("Selecciona Cuba para aplicar la tarifa de esta modalidad.");
     }
@@ -338,7 +377,18 @@ export default function ShipmentForm(props: Props) {
         <Select label="Provincia" value={form.province_id || ""} onChange={v => { set("province_id", v || null); set("municipality_id", null); set("shipping_location_id", null); }} options={filteredProvinces.filter(x=>x.is_active).map(x=>[x.id,x.name])} />
         <Select label="Municipio" value={form.municipality_id || ""} onChange={v => { set("municipality_id", v || null); set("shipping_location_id", null); }} options={filteredMunicipalities.filter(x=>x.is_active).map(x=>[x.id,x.name])} />
         <Select label="Lugar (opcional)" value={form.shipping_location_id || ""} onChange={v => set("shipping_location_id", v || null)} options={filteredLocations.filter(x=>x.is_active).map(x=>[x.id,x.name])} />
-        {form.contains_package && !form.products_only && !feesOnly && <Select label="Tipo de paquete" value={form.service_type_id || ""} onChange={v => set("service_type_id", v || null)} options={serviceTypes.filter(x=>(x.is_active || x.id === shipment?.service_type_id) && x.code.toLowerCase() !== "money").map(x=>[x.id,x.name])} />}
+        {showCustomsCharges && xpress && <>
+          <Select label="Modalidad de envío" value={activeXpressMode} onChange={selectXpressMode}
+            options={[["express", "Express"], ["air", "Carga aérea"], ["sea", "Marítimo"]]} />
+          {activeXpressMode && <>
+            <Select label="¿Qué vas a enviar?" value={choosingBox ? "boxes" : form.service_type_id || ""} onChange={selectXpressItem}
+              options={[...modeServices.filter(({ box }) => !box).map(({ service }) => [service.id, service.name]),
+                ...(boxServices.length ? [["boxes", "Caja marítima"]] : [])]} />
+            {choosingBox && <Select label="Tamaño de caja" value={form.service_type_id || ""} onChange={id => set("service_type_id", id || null)}
+              options={boxServices.map(({ service }) => [service.id, service.name])} />}
+          </>}
+        </>}
+        {form.contains_package && !form.products_only && !feesOnly && !xpress && <Select label="Tipo de paquete" value={form.service_type_id || ""} onChange={v => set("service_type_id", v || null)} options={serviceTypes.filter(x=>(x.is_active || x.id === shipment?.service_type_id) && x.code.toLowerCase() !== "money").map(x=>[x.id,x.name])} />}
         <Input label="Código APK" value={form.location} readOnly />
         <Input label="Destinatario" value={form.recipient_name} onChange={v=>set("recipient_name",v)} />
         <Input label="Teléfono destinatario" value={form.recipient_phone} onChange={v=>set("recipient_phone",phone(v))} inputMode="numeric" />
@@ -373,17 +423,20 @@ export default function ShipmentForm(props: Props) {
 
     {form.contains_package && !form.products_only && <Section title="Cálculo del paquete">
       <div className="grid gap-3 sm:grid-cols-2">{([
-        ['weight', 'Por peso', 'Libras × tarifa, más los cargos seleccionados'],
+        ['weight', xpress ? 'Tarifa de la modalidad' : 'Por peso', xpress ? 'Precio por libra o por unidad, más delivery' : 'Libras × tarifa, más los cargos seleccionados'],
         ['fees_only', 'Solo cargos por artículo', 'Teléfonos, laptops u otros artículos con fee fijo'],
       ] as const).map(([mode, title, description]) => <button type="button" key={mode} aria-pressed={(form.package_billing_mode || 'weight') === mode} onClick={() => setForm(current => ({ ...current, package_billing_mode: mode, selected_fees: mode === 'fees_only' ? current.selected_fees.filter(fee => fee.calculation_type === 'fixed') : current.selected_fees }))} className={`rounded-2xl border p-4 text-left ${form.package_billing_mode === mode ? 'border-blue-500 bg-blue-50' : 'border-slate-200'}`}><b className="block">{title}</b><small className="mt-1 block text-slate-500">{description}</small></button>)}</div>
       {feesOnly ? <p className="rounded-2xl bg-blue-50 p-4 text-sm font-bold text-blue-900">No se requiere peso. Selecciona abajo el cargo de cada artículo y su cantidad. Solo se cobrarán esos cargos.</p> : <>
-        <div className="grid gap-4 md:grid-cols-3"><NumberInput label={fixedPackage ? "Peso (lb, opcional)" : "Peso (lb)"} value={form.weight_lb} onChange={v=>set('weight_lb',v)} />{fixedPackage
+        <div className="grid gap-4 md:grid-cols-3">{fixedXpress ? <>
+          <NumberInput label={choosingBox ? "Cantidad de cajas" : "Cantidad de unidades"} value={packageQuantity} step="1" onChange={setPackageQuantity} />
+          <Input label="Precio por unidad (USD)" value={unitPrice?.toFixed(2) ?? ""} readOnly />
+        </> : <><NumberInput label={fixedPackage ? "Peso (lb, opcional)" : "Peso (lb)"} value={form.weight_lb} onChange={v=>set('weight_lb',v)} />{fixedPackage
           ? <Input label="Precio fijo por caja (USD)" value={form.weight_subtotal.toFixed(2)} readOnly />
-          : <Input label="Tarifa por libra" value={form.rate_per_lb.toFixed(2)} readOnly />}<Input label="Subtotal paquete" value={form.weight_subtotal.toFixed(2)} readOnly /></div>
-        {usesXpressFruitRate && (fruitRateError
-          ? <p role="status" className="rounded-2xl bg-amber-50 p-4 text-sm font-bold text-amber-800">{fruitRateError}</p>
-          : <Input label="Delivery por municipio (USD)" value={packageDeliveryFee.toFixed(2)} readOnly />)}
-        {!usesXpressFruitRate && (fixedPackage ? form.weight_subtotal <= 0 : form.rate_per_lb <= 0) && <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm font-bold text-amber-800">No existe una tarifa para este destino y tipo de paquete. Configúrala en Ajustes de envíos.</div>}
+          : <Input label="Tarifa por libra" value={form.rate_per_lb.toFixed(2)} readOnly />}</>}<Input label="Subtotal paquete" value={form.weight_subtotal.toFixed(2)} readOnly /></div>
+        {usesXpressRate && (xpressRateError
+          ? <p role="status" className="rounded-2xl bg-amber-50 p-4 text-sm font-bold text-amber-800">{xpressRateError}</p>
+          : <Input label={express ? "Delivery por municipio (USD)" : "Delivery por provincia (USD)"} value={packageDeliveryFee.toFixed(2)} readOnly />)}
+        {!xpress && (fixedPackage ? form.weight_subtotal <= 0 : form.rate_per_lb <= 0) && <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm font-bold text-amber-800">No existe una tarifa para este destino y tipo de paquete. Configúrala en Ajustes de envíos.</div>}
       </>}
     </Section>}
 
@@ -453,5 +506,5 @@ const inputClass="w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 
 function Section({title,children}:{title:string;children:React.ReactNode}){return <section className="rounded-[2rem] border bg-white p-5 shadow-sm"><h2 className="mb-4 text-xl font-black text-[#061b3a]">{title}</h2><div className="space-y-4">{children}</div></section>}
 function Toggle({checked,onChange,icon,title}:{checked:boolean;onChange:(v:boolean)=>void;icon:React.ReactNode;title:string}){return <label className={`flex items-center gap-4 rounded-3xl border p-5 ${checked?"border-blue-500 bg-blue-50":""}`}><input type="checkbox" checked={checked} onChange={e=>onChange(e.target.checked)}/>{icon}<span className="font-black">{title}</span></label>}
 function Input({label,value,onChange,readOnly,inputMode}:{label:string;value:string;onChange?:(v:string)=>void;readOnly?:boolean;inputMode?:React.HTMLAttributes<HTMLInputElement>["inputMode"]}){return <label className="block"><span className="mb-2 block text-sm font-black">{label}</span><input className={readOnly?inputClass+" bg-slate-50":inputClass} value={value} readOnly={readOnly} inputMode={inputMode} onChange={e=>onChange?.(e.target.value)}/></label>}
-function NumberInput({label,value,onChange}:{label:string;value:number;onChange:(v:number)=>void}){return <label className="block"><span className="mb-2 block text-sm font-black">{label}</span><input type="number" min="0" step="0.01" className={inputClass} value={value} onChange={e=>onChange(Number(e.target.value))}/></label>}
+function NumberInput({label,value,onChange,step="0.01"}:{label:string;value:number;onChange:(v:number)=>void;step?:string}){return <label className="block"><span className="mb-2 block text-sm font-black">{label}</span><input type="number" min="0" step={step} className={inputClass} value={value} onChange={e=>onChange(Number(e.target.value))}/></label>}
 function Select({label,value,onChange,options}:{label:string;value:string;onChange:(v:string)=>void;options:(string[])[]}){return <label className="block"><span className="mb-2 block text-sm font-black">{label}</span><select className={inputClass} value={value} onChange={e=>onChange(e.target.value)}><option value="">Seleccionar</option>{options.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>}

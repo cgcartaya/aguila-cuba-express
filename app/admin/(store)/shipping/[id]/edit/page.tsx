@@ -12,6 +12,7 @@ import { useStore } from "@/hooks/useStore";
 import {
   getShipmentById,
   getShipmentFees,
+  getShipmentItems,
   getShippingDriversByStoreId,
   updateShipment,
 } from "@/lib/services/shipping";
@@ -47,6 +48,7 @@ export default function EditShipmentPage({
   } = useAdminAccess();
   const { store: selectedStore, loading: storeLoading } = useStore();
 
+  const [packageQuantity, setPackageQuantity] = useState(1);
   const [shipment, setShipment] = useState<Shipment | null>(null);
   const [selectedFees, setSelectedFees] = useState<ShipmentFeeSelection[]>([]);
   const [drivers, setDrivers] = useState<ShippingDriver[]>([]);
@@ -76,18 +78,24 @@ export default function EditShipmentPage({
 
       setLoading(true);
 
-      const [shipmentResult, feesResult, driversResult, config] =
+      const [shipmentResult, feesResult, driversResult, config, itemsResult] =
         await Promise.all([
           getShipmentById(activeStore.id, id),
           getShipmentFees(id),
           getShippingDriversByStoreId(activeStore.id),
           getShippingConfiguration(activeStore.id),
+          activeStore.slug === "xpress" ? getShipmentItems(activeStore.id, id) : null,
         ]);
 
       if (shipmentResult.error || !shipmentResult.data) {
         setErrorMessage("No se encontró el envío.");
         setShipment(null);
+      } else if (itemsResult?.error) {
+        setErrorMessage("No se pudo cargar el detalle del paquete.");
+        setShipment(null);
       } else {
+        const packageItem = itemsResult?.data?.find(item => item.item_type === "PACKAGE" && item.unit === "unidad");
+        setPackageQuantity(Number(packageItem?.quantity ?? 1));
         setShipment(shipmentResult.data);
       }
 
@@ -114,7 +122,7 @@ export default function EditShipmentPage({
     }
 
     if (!accessLoading && !storeLoading) void loadData();
-  }, [accessLoading, storeLoading, activeStore?.id, id]);
+  }, [accessLoading, storeLoading, activeStore?.id, activeStore?.slug, id]);
 
   async function submit(input: ShipmentInput) {
     if (!activeStore?.id || !shipment) {
@@ -207,6 +215,7 @@ export default function EditShipmentPage({
               serviceTypes={serviceTypes}
               rates={rates}
               extraFees={extraFees}
+              initialPackageQuantity={packageQuantity}
               initialSelectedFees={selectedFees}
               initialCustomerId={shipment.customer_id ?? ""}
               initialRecipientId={shipment.recipient_id ?? ""}

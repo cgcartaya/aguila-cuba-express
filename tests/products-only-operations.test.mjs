@@ -50,8 +50,7 @@ function renderShipmentForm(overrides = {}) {
   './RemittanceProductsEditor':{default:empty},'./PhysicalProductsEditor':{default:empty},'@/lib/shipping/remittance-delivery':delivery,
   '@/components/admin/shipping/ShipmentExtraFees':{default:empty},'@/lib/shipping/extra-fee-calculation':fees,
   '@/components/admin/shipping/PackageContentsEditor':{default:empty},'@/lib/shipping/package-label':load('lib/shipping/package-label.ts'),
-  '@/lib/shipping/product-weight':load('lib/shipping/product-weight.ts'),
-  '@/lib/shipping/xpress-checkout':load('lib/shipping/xpress-checkout.ts'),
+  '@/lib/shipping/xpress-quote':load('lib/shipping/xpress-quote.ts',{'./product-weight':load('lib/shipping/product-weight.ts')}),
   '@/lib/shipping/weight-rate':load('lib/shipping/weight-rate.ts'),'@/components/admin/shipping/CustomerRecipientPicker':{default:()=>require('react').createElement('button',{type:'button'},'Nuevo cliente')},
   '@/lib/shipping/types':load('lib/shipping/types.ts'),
   '@/lib/shipping/customs-charges':load('lib/shipping/customs-charges.ts'),
@@ -75,22 +74,77 @@ test('a shipment without a required trip disables saving, while contact controls
  assert.doesNotMatch(ready,/<button type="submit" disabled=""/);
 });
 
-test('manual Xpress fresh fruit uses the checkout municipality rate and bills delivery once', () => {
- const props = {
-  storeSlug: 'xpress',
-  operationType: 'package',
-  shipment: { service_type_id: 'fruit', province_id: 'habana', municipality_id: 'playa', weight_lb: 10 },
-  municipalities: [{ id: 'playa', province_id: 'habana', is_active: true }],
-  serviceTypes: [{ id: 'fruit', code: 'xpress-frutas', name: 'Frutas frescas', is_active: true }],
-  rates: [
-   { service_type_id: 'fruit', scope_type: 'municipality', transport_mode: 'express', municipality_id: 'playa', rate_per_lb: 3.99, minimum_weight_lb: 0, minimum_charge: 0, fixed_fee: 15, is_active: true },
-  ],
+const xpressDestination = {
+ countries: [{ id: 'cu', code: 'CU', is_active: true }],
+ provinces: [{ id: 'habana', country_id: 'cu', is_active: true }],
+ municipalities: [{ id: 'playa', province_id: 'habana', is_active: true }],
+};
+const xpressShipment = { country_id: 'cu', province_id: 'habana', municipality_id: 'playa', weight_lb: 10 };
+
+function xpressService(id, code, name, billing_mode = 'per_lb') {
+ return { id, code: `xpress-${code}`, name, billing_mode, is_active: true };
+}
+
+function xpressRate(service_type_id, transport_mode, rate_per_lb, fixed_fee, scope = { scope_type: 'country' }) {
+ return { service_type_id, transport_mode, rate_per_lb, fixed_fee, country_id: 'cu',
+  minimum_weight_lb: 0, minimum_charge: 0, is_active: true, ...scope };
+}
+
+test('manual Xpress Express filters the service list and bills delivery once', () => {
+ const rates = [xpressRate('fruit', 'express', 3.99, 0),
+  xpressRate('fruit', 'express', 3.99, 15, { scope_type: 'municipality', municipality_id: 'playa' }),
+  xpressRate('air', 'air', 2.75, 0)];
+ const props = { ...xpressDestination, storeSlug: 'xpress', operationType: 'package', rates,
+  shipment: { ...xpressShipment, service_type_id: 'fruit' },
+  serviceTypes: [xpressService('fruit', 'frutas', 'Frutas frescas'), xpressService('air', 'carga', 'Carga aérea')],
  };
  const html = renderShipmentForm(props);
+ assert.match(html, /Modalidad de envío/);
  assert.match(html, /Subtotal paquete<\/span><input[^>]+value="39\.90"/);
  assert.match(html, /Delivery por municipio \(USD\)<\/span><input[^>]+value="15\.00"/);
  assert.match(html, /Total final \(USD\)<\/span><input[^>]+value="54\.90"/);
- assert.match(renderShipmentForm({ ...props, rates: [] }), /Este municipio no tiene tarifa de delivery/);
- assert.match(renderShipmentForm({ ...props, shipment: { ...props.shipment, municipality_id: null } }), /Selecciona el municipio para calcular el delivery/);
- assert.doesNotMatch(renderShipmentForm({ ...props, storeSlug: 'another-store' }), /Delivery por municipio/);
+ assert.equal((html.match(/value="air">Carga aérea<\/option>/g) || []).length, 1);
+ assert.match(renderShipmentForm({ ...props, rates: [rates[0]] }), /Este destino no tiene tarifa de delivery/);
+ assert.match(renderShipmentForm({ ...props, shipment: { ...props.shipment, municipality_id: null } }), /Selecciona la provincia y el municipio/);
+ assert.doesNotMatch(renderShipmentForm({ ...props, storeSlug: 'another-store' }), /Modalidad de envío|Delivery por municipio/);
+});
+
+test('Xpress charges one provincial delivery for two boxes and preserves invoice units', () => {
+ const html = renderShipmentForm({ ...xpressDestination, storeSlug: 'xpress', operationType: 'package',
+  shipment: { ...xpressShipment, municipality_id: null, service_type_id: 'box', weight_lb: 0 },
+  initialPackageQuantity: 2,
+  serviceTypes: [xpressService('box', 'caja-121212', 'Caja 12×12×12', 'fixed'), xpressService('basics', 'basicos', 'Básicos')],
+  rates: [xpressRate('box', 'sea', 0, 45), xpressRate('basics', 'sea', 1.49, 0),
+   xpressRate('basics', 'sea', 1.49, 10, { scope_type: 'province', province_id: 'habana' })],
+ });
+ assert.match(html, /Tamaño de caja/);
+ assert.match(html, /Cantidad de cajas<\/span><input[^>]+value="2"/);
+ assert.doesNotMatch(html, /Peso \(lb/);
+ assert.match(html, /Delivery por provincia \(USD\)<\/span><input[^>]+value="10\.00"/);
+ assert.match(html, /Total final \(USD\)<\/span><input[^>]+value="100\.00"/);
+ const item = billing.packageInvoiceUnits({ weight_lb: 0, rate_per_lb: 0, weight_subtotal: 90, package_quantity: 2 });
+ assert.equal(item.quantity, 2);
+ assert.equal(item.unit_price, 45);
+});
+
+test('Xpress uses provincial delivery for air cargo and municipal delivery for electronics', () => {
+ const props = { ...xpressDestination, storeSlug: 'xpress', operationType: 'package',
+  serviceTypes: [
+   xpressService('air', 'carga', 'Carga aérea'),
+   xpressService('tablet', 'tablets', 'Tablets', 'fixed'),
+   xpressService('misc', 'miscelaneas', 'Misceláneas'),
+  ],
+  rates: [
+   xpressRate('air', 'air', 2.75, 0),
+   xpressRate('air', 'air', 2.75, 10, { scope_type: 'province', province_id: 'habana' }),
+   xpressRate('tablet', 'express', 0, 50),
+   xpressRate('misc', 'express', 5.99, 0),
+   xpressRate('misc', 'express', 5.99, 15, { scope_type: 'municipality', municipality_id: 'playa' }),
+  ],
+ };
+ const air = renderShipmentForm({ ...props, shipment: { ...xpressShipment, service_type_id: 'air', municipality_id: null } });
+ assert.match(air, /Total final \(USD\)<\/span><input[^>]+value="37\.50"/);
+ const electronics = renderShipmentForm({ ...props, shipment: { ...xpressShipment, service_type_id: 'tablet' }, initialPackageQuantity: 2 });
+ assert.match(electronics, /Cantidad de unidades/);
+ assert.match(electronics, /Total final \(USD\)<\/span><input[^>]+value="115\.00"/);
 });

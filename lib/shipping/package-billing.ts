@@ -14,9 +14,10 @@ export function normalizePackageBilling<T extends ShipmentInput>(input: T) {
   return { ...input, package_billing_mode: 'fees_only' as const, weight_lb: 0, rate_per_lb: 0, weight_subtotal: 0, service_type_id: null, service_type_name: 'Por artículo', selected_fees: fees, extra_fees_total: Number(fees.reduce((sum, fee) => sum + fee.calculated_amount, 0).toFixed(2)) };
 }
 
-export function packageInvoiceUnits(input: { weight_lb: number; rate_per_lb: number; weight_subtotal: number }) {
+export function packageInvoiceUnits(input: { weight_lb: number; rate_per_lb: number; weight_subtotal: number; package_quantity?: number }) {
   if (input.rate_per_lb === 0 && input.weight_subtotal > 0) {
-    return { quantity: 1, unit: "unidad", unit_price: input.weight_subtotal };
+    const quantity = input.package_quantity ?? 1;
+    return { quantity, unit: "unidad", unit_price: input.weight_subtotal / quantity };
   }
   return { quantity: input.weight_lb, unit: "lb", unit_price: input.rate_per_lb };
 }

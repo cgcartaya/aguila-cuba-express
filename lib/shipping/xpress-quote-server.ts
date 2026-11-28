@@ -1,7 +1,7 @@
 import "server-only";
 
 import { supabaseAdmin as db } from "@/lib/supabase-admin";
-import type { XpressDestination, XpressRate } from "./xpress-quote";
+import { xpressFixedDeliveryService, type XpressDestination, type XpressRate } from "./xpress-quote";
 
 export async function getXpressQuoteRates(storeId: string): Promise<XpressRate[]> {
   const [countries, services, rates, provinces, municipalities] = await Promise.all([
@@ -32,7 +32,7 @@ export async function getXpressQuoteRates(storeId: string): Promise<XpressRate[]
     const express = base.transport_mode === "express";
     const scope = express ? "municipality" : "province";
     const deliveryService = fixed
-      ? fixedDeliveryServices.get(express ? "xpress-miscelaneas" : "xpress-basicos")
+      ? fixedDeliveryServices.get(xpressFixedDeliveryService(base.transport_mode))
       : service.id;
     const destinations = rates.data.flatMap((rate): XpressDestination[] => {
       if (rate.service_type_id !== deliveryService || rate.scope_type !== scope || rate.transport_mode !== base.transport_mode) {

@@ -17,20 +17,28 @@ export type XpressRate = {
   destinations: XpressDestination[];
 };
 
+export function xpressFixedDeliveryService(mode: string) {
+  return mode === "express" ? "xpress-miscelaneas" : "xpress-basicos";
+}
+
 export function xpressQuote(rate: XpressRate, destination: XpressDestination, quantity: number) {
+  return xpressShipmentPrice(rate.unitPrice, destination.pricing, quantity);
+}
+
+export function xpressShipmentPrice(unitPrice: number | null, pricing: XpressWeightRate, quantity: number) {
   if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 10000) return null;
-  const delivery = Number(destination.pricing.fixed_fee);
+  const delivery = Number(pricing.fixed_fee);
   if (!Number.isFinite(delivery) || delivery < 0) return null;
   const round = (amount: number) => Math.round((amount + Number.EPSILON) * 100) / 100;
 
-  if (rate.unitPrice !== null) {
+  if (unitPrice !== null) {
     if (!Number.isInteger(quantity)) return null;
-    const transport = round(rate.unitPrice * quantity);
+    const transport = round(unitPrice * quantity);
     return { transport, delivery, total: round(transport + delivery) };
   }
 
   try {
-    const { amount: total } = shippingCharge(destination.pricing, quantity);
+    const { amount: total } = shippingCharge(pricing, quantity);
     return { transport: round(total - delivery), delivery, total };
   } catch {
     return null;
