@@ -1,0 +1,136 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { PGlite } from '@electric-sql/pglite';
+
+const store = randomUUID();
+const owner = randomUUID();
+const operator = randomUUID();
+const outsider = randomUUID();
+const customer = randomUUID();
+const method = randomUUID();
+const legacy = randomUUID();
+const invoiceId = randomUUID();
+
+test('Luxury operational folios preserve their number, payments and audit through closing and cancellation', async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`
+      create role anon;
+      create role authenticated;
+      create schema auth;
+      create schema private;
+      create function auth.uid() returns uuid language sql as $$
+        select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+      $$;
+      create table stores(id uuid primary key, slug text, is_active boolean, module_shipping_enabled boolean);
+      create table profiles(id uuid primary key, role text, active boolean);
+      create table store_users(store_id uuid, user_id uuid, role text, active boolean);
+      create table shipping_customers(id uuid, store_id uuid, name text, phone text, address text, is_active boolean);
+      create table shipping_recipients(id uuid, store_id uuid, country_id uuid, name text, address text, phone text, is_active boolean);
+      create table shipping_customer_recipients(store_id uuid, customer_id uuid, recipient_id uuid, is_active boolean);
+      create table shipping_trips(id uuid, store_id uuid, deleted_at timestamptz);
+      create table shipping_service_types(id uuid, store_id uuid, code text, name text, billing_mode text, is_active boolean);
+      create table shipping_rates(id uuid, store_id uuid, service_type_id uuid, is_active boolean, scope_type text,
+        country_id uuid, priority int, fixed_fee numeric, rate_per_lb numeric);
+      create table physical_store_products(id uuid, store_id uuid, name text, price numeric, is_active boolean);
+      insert into stores values ('${store}', 'luxury-travel-point', true, true);
+      insert into profiles values ('${owner}','user',true), ('${operator}','user',true), ('${outsider}','user',true);
+      insert into store_users values ('${store}','${owner}','OWNER',true), ('${store}','${operator}','OPERATIONS',true);
+      insert into shipping_customers values ('${customer}','${store}','Cliente de prueba',null,null,true);
+    `);
+    for (const name of [
+      '20261125195000_luxury_service_folios', '20261125200000_luxury_folio_products_and_customs',
+      '20261125210000_luxury_folio_print_contacts', '20261126100000_luxury_folio_providers_payments',
+      '20261126110000_luxury_folio_payment_status', '20261126120000_luxury_folio_statistics',
+    ]) {
+      await db.exec(readFileSync(new URL(`../supabase/migrations/${name}.sql`, import.meta.url), 'utf8'));
+    }
+    await db.exec(`
+      alter table luxury_service_folios alter column created_at set default current_setting('test.clock')::timestamptz;
+      select set_config('test.clock','2026-11-28T16:00:00Z',false);
+      insert into luxury_service_folios(id,store_id,customer_id,customer_name,lines,total_cents,created_by)
+        values ('${legacy}','${store}','${customer}','Prueba','[]',12345,'${owner}');
+      insert into luxury_folio_options(id,store_id,kind,name) values ('${method}','${store}','method','Cuenta interna');
+    `);
+    const migration = readFileSync(new URL('../supabase/migrations/20261128160000_luxury_folio_lifecycle.sql', import.meta.url), 'utf8');
+    await db.exec(migration.replaceAll('now()', "current_setting('test.clock')::timestamptz"));
+    const scalar = async (sql, params = []) => (await db.query(`select ${sql} as value`, params)).rows[0].value;
+    const asUser = async user => {
+      await db.exec(`reset role; select set_config('request.jwt.claim.sub','${user}',false); set role authenticated`);
+    };
+    const settings = () => scalar('luxury_folio_settings($1)', [store]);
+    const configure = (next, month = null) => scalar('manage_luxury_folio_settings($1,$2,$3)', [store, next, month]);
+    const status = (invoice, action) => scalar('to_jsonb(update_luxury_folio_status($1,$2,$3,$4,$5))',
+      [store, invoice.id, invoice.revision, action, 'Motivo de prueba']);
+    const write = (id, lines, total, number = null, revision = null, payments = []) =>
+      scalar("to_jsonb(write_luxury_service_folio($1,$2,$3,null,$4::jsonb,$5,$6::jsonb,$7,$8))",
+        [id, store, customer, JSON.stringify(lines), total, JSON.stringify(payments), number, revision]);
+    const addPayment = payload => scalar('to_jsonb(add_luxury_folio_payment($1,$2,$3::jsonb))',
+      [store, invoiceId, JSON.stringify(payload)]);
+    const statistics = () => scalar('get_luxury_folio_statistics($1)', [store]);
+    const service = { kind: 'other', notes: 'Servicio', unitPrice: 200 };
+    const payment = (cents, receivedOn) => ({
+      id: randomUUID(), cents, methodId: method, publicMethod: 'Cash', receivedOn, reference: 'ABC',
+    });
+
+    await asUser(owner);
+    assert.equal((await statistics()).count, 0);
+    assert.equal(await scalar('(select is_test from luxury_service_folios where id = $1)', [legacy]), true);
+    await assert.rejects(write(invoiceId, [service], 20000), /configurar el primer folio/);
+    await configure(2601160);
+    await asUser(operator);
+    await assert.rejects(configure(2601166), /requiere un administrador/);
+    const initial = payment(8000, '2026-11-28');
+    let invoice = await write(invoiceId, [service], 20000, 2601165, null, [initial]);
+    assert.equal(invoice.folio, 2601165);
+    assert.equal((await settings()).nextNumber, 2601166);
+    assert.equal((await write(invoiceId, [service], 20000, 2601165)).revision, invoice.revision);
+    await assert.rejects(write(randomUUID(), [service], 20000, 2601165), /ya está en uso/);
+
+    await db.exec("select set_config('test.clock','2026-11-29T16:00:00Z',false)");
+    const second = payment(12000, '2026-11-29');
+    await assert.rejects(addPayment(payment(12001, '2026-11-29')), /supera el saldo/);
+    invoice = await addPayment(second);
+    assert.equal(invoice.folio, 2601165);
+    assert.equal(invoice.paid_cents, 20000);
+    assert.equal(invoice.payment_status, 'paid');
+    assert.deepEqual(invoice.payments.map(row => row.receivedOn), ['2026-11-28', '2026-11-29']);
+    assert.equal((await addPayment(second)).payments.length, 2);
+    await assert.rejects(addPayment({ ...second, cents: 11000 }), /otros datos/);
+    await assert.rejects(write(invoiceId, [service], 20000, null, 0), /factura cambió/);
+    invoice = await write(invoiceId, [{ existingIndex: 0 }], 20000, null, invoice.revision);
+    assert.equal(invoice.lines[0].unitPrice, 200);
+    assert.equal(invoice.payments.length, 2);
+    await assert.rejects(write(invoiceId, [{ ...service, unitPrice: 100 }], 10000, null, invoice.revision), /superan el total/);
+    assert.equal((await statistics()).paid, 20000);
+
+    await asUser(owner);
+    await assert.rejects(configure(null, '2026-11-01'), /mes anterior/);
+    await db.exec("select set_config('test.clock','2026-12-01T16:00:00Z',false)");
+    await configure(null, '2026-11-01');
+    await asUser(operator);
+    await assert.rejects(write(invoiceId, [service], 20000, null, invoice.revision), /operativo abierto/);
+    await assert.rejects(status(invoice, 'reopened'), /requiere un administrador/);
+    await asUser(owner);
+    invoice = await status(invoice, 'reopened');
+    invoice = await write(invoiceId, [{ existingIndex: 0 }], 20000, null, invoice.revision);
+    await configure(null, '2026-11-01');
+    await assert.rejects(write(invoiceId, [service], 20000, null, invoice.revision), /operativo abierto/);
+    invoice = await status(invoice, 'reopened');
+    invoice = await status(invoice, 'cancelled');
+    assert.equal(invoice.paid_cents, 20000);
+    assert.ok(invoice.cancelled_at);
+    assert.equal((await statistics()).count, 0);
+    assert.equal(Number(await scalar("(select count(*) from luxury_folio_events where folio_id=$1 and action='payment')", [invoiceId])), 1);
+    const nextInvoice = await write(randomUUID(), [service], 20000);
+    assert.equal(nextInvoice.folio, 2601166);
+
+    await asUser(outsider);
+    await assert.rejects(addPayment(payment(1, '2026-12-01')), /No tienes acceso/);
+    assert.equal(Number(await scalar('(select count(*) from luxury_folio_events)')), 0);
+  } finally {
+    await db.close();
+  }
+});

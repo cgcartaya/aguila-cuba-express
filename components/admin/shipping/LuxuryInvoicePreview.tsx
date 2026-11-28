@@ -4,6 +4,7 @@ import Image from "next/image";
 import { Eye, Plus, Search } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
 import { supabase } from "@/lib/supabase";
+import LuxuryFolioControls, { easternToday, publicPaymentMethods, type FolioSettings } from "./LuxuryFolioControls";
 import PhysicalProductsEditor from "./PhysicalProductsEditor";
 import { normalizeCustomsCharges, type CustomsCharge } from "@/lib/shipping/customs-charges";
 import type { PhysicalProductLine } from "@/lib/shipping/remittance-delivery";
@@ -23,6 +24,8 @@ type LineType = keyof typeof lineTypes;
 type Line = {
   id: string;
   kind: LineType | "customs";
+  existingIndex?: number;
+  cents?: number;
   productId?: string;
   providerId?: string;
   providerName?: string;
@@ -40,11 +43,17 @@ type Line = {
 type PrintContact = { name?: string; phone?: string | null; address?: string | null };
 
 type FolioOption = { id: string; name: string; kind: "provider" | "method"; active: boolean };
-type PaymentDraft = { id: string; methodId: string; amount: string; reference: string };
-type Folio = {
+type PaymentDraft = { id: string; methodId: string; publicMethod: string; receivedOn: string; amount: string; reference: string };
+export type Folio = {
+  is_test: boolean;
+  revision: number;
+  cancelled_at?: string | null;
+  reopened_at?: string | null;
+  trip_id?: string | null;
+  customer_id: string;
   payment_control?: boolean;
   paid_cents?: number;
-  payments?: { methodName: string; cents: number }[];
+  payments?: { methodName: string; publicMethod?: string; receivedOn?: string; reference?: string; cents: number }[];
   id: string;
   folio: number;
   customer_name: string;
@@ -61,7 +70,7 @@ const paymentStatuses = {
 };
 type HistoryFilters = {
   search: string; from: string; to: string; providerId?: string; methodId?: string;
-  serviceKind?: string; paymentStatus?: string;
+  serviceKind?: string; paymentStatus?: string; scope?: "test" | "all";
 };
 const emptyFilters: HistoryFilters = { search: "", from: "", to: "" };
 const easternOffset = new Intl.DateTimeFormat("en-US", {
@@ -88,7 +97,7 @@ const card = "space-y-4 rounded-2xl border border-slate-200 bg-white p-5";
 const button = "rounded-xl bg-[#061b3a] px-4 py-2.5 font-bold text-white disabled:opacity-40";
 
 function lineCents(line: Line) {
-  return Math.round(line.units * Math.round(line.unitPrice * 100));
+  return line.cents ?? Math.round(line.units * Math.round(line.unitPrice * 100));
 }
 
 export default function LuxuryInvoicePreview({
@@ -108,6 +117,10 @@ export default function LuxuryInvoicePreview({
   const [products, setProducts] = useState<PhysicalProductLine[]>([]);
   const [customs, setCustoms] = useState<CustomsCharge[]>([]);
   const [lineError, setLineError] = useState("");
+  const [editing, setEditing] = useState<Folio | null>(null);
+  const [folioNumber, setFolioNumber] = useState("");
+  const [folioSettings, setFolioSettings] = useState<FolioSettings | null>(null);
+  const [settingsError, setSettingsError] = useState("");
   const [saved, setSaved] = useState<Folio | null>(null);
   const [history, setHistory] = useState<Folio[] | null>([]);
   const [filters, setFilters] = useState(emptyFilters);
@@ -140,13 +153,62 @@ export default function LuxuryInvoicePreview({
     return () => { active = false; };
   }, [picker.storeId]);
 
+  const loadSettings = useCallback(async () => {
+    const { data, error: cause } = await supabase.rpc("luxury_folio_settings", { p_store: picker.storeId });
+    if (cause) setSettingsError(cause.message);
+    else {
+      setFolioSettings(data as FolioSettings);
+      setSettingsError("");
+    }
+  }, [picker.storeId]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => void loadSettings(), 0);
+    return () => window.clearTimeout(timer);
+  }, [loadSettings]);
+
+  function startEdit(invoice: Folio) {
+    setEditing(invoice);
+    setCustomer({ id: invoice.customer_id, name: invoice.customer_name });
+    setContact(null);
+    setRecipients([]);
+    setRecipientId("");
+    setLineType("");
+    request.current = null;
+    setTripId(invoice.trip_id ?? "");
+    setLines(invoice.lines.map((line, existingIndex) => ({ ...line, existingIndex, id: crypto.randomUUID() })));
+    setPayments([]);
+    setSaved(null);
+    setHistory(null);
+    setError("");
+  }
+
+  function clearDraft() {
+    request.current = null;
+    setEditing(null);
+    setFolioNumber("");
+    setLines([]);
+    setPayments([]);
+    setCustomer(null);
+    setContact(null);
+    setRecipients([]);
+    setRecipientId("");
+    setTripId("");
+    setLineType("");
+    setProducts([]);
+    setCustoms([]);
+    setAmount("");
+    setNotes("");
+    setLineError("");
+  }
+
   function editPayment(id: string, values: Partial<Omit<PaymentDraft, "id">>) {
     setPayments(current => current.map(payment => payment.id === id ? { ...payment, ...values } : payment));
   }
 
   async function saveFolio() {
     if (!customer || !lines.length || savingRef.current) return;
-    if (payments.some((payment, index) => !payment.methodId || !/^\d+(?:\.\d{1,2})?$/.test(payment.amount)
+    if (payments.some((payment, index) => !payment.methodId || !payment.publicMethod || !payment.receivedOn || !/^\d+(?:\.\d{1,2})?$/.test(payment.amount)
       || !Number.isSafeInteger(paymentCents[index]) || paymentCents[index] <= 0) || paid > total) {
       setError("Completa cada pago con una forma y un importe válido. La suma no puede superar el total.");
       return;
@@ -154,22 +216,24 @@ export default function LuxuryInvoicePreview({
     savingRef.current = true;
     setSaving(true);
     setError("");
-    request.current ??= crypto.randomUUID();
+    request.current ??= editing?.id ?? crypto.randomUUID();
     try {
-      const { data, error: cause } = await supabase.rpc("save_luxury_service_folio_with_payments", {
+      const { data, error: cause } = await supabase.rpc("write_luxury_service_folio", {
         p_id: request.current, p_store: picker.storeId, p_customer: customer.id,
         p_trip: lines.some(line => line.kind === "shipment") ? tripId || null : null,
         p_lines: lines, p_total_cents: total,
-        p_payments: payments.map((payment, index) => ({ methodId: payment.methodId, cents: paymentCents[index], reference: payment.reference })),
+        p_number: editing || !folioNumber ? null : Number(folioNumber),
+        p_revision: editing?.revision ?? null,
+        p_payments: payments.map((payment, index) => ({
+          id: payment.id, methodId: payment.methodId, publicMethod: payment.publicMethod,
+          receivedOn: payment.receivedOn, cents: paymentCents[index], reference: payment.reference,
+        })),
       }).single<Folio>();
       if (cause || !data) throw new Error(cause?.message || "No se pudo guardar la factura.");
-      request.current = null;
+      clearDraft();
       setSaved(data);
       setHistory(null);
-      setLines([]);
-      setPayments([]);
-      setCustomer(null);
-      setLineType("");
+      void loadSettings();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "No se pudo guardar la factura.");
     } finally {
@@ -183,8 +247,9 @@ export default function LuxuryInvoicePreview({
     setError("");
     try {
       const start = nextPage * historyPageSize;
-      let query = supabase.from("luxury_service_folios").select("id,folio,customer_name,created_at,total_cents,lines,sender_contact,recipient_contacts,payments,paid_cents,payment_control")
+      let query = supabase.from("luxury_service_folios").select("id,folio,customer_id,customer_name,created_at,total_cents,lines,sender_contact,recipient_contacts,payments,paid_cents,payment_control,is_test,revision,cancelled_at,reopened_at,trip_id")
         .eq("store_id", picker.storeId);
+      if (criteria.scope !== "all") query = query.eq("is_test", criteria.scope === "test");
       const search = criteria.search.trim();
       if (search) {
         const folio = Number(search);
@@ -195,7 +260,7 @@ export default function LuxuryInvoicePreview({
       if (criteria.providerId) query = query.contains("lines", JSON.stringify([{ providerId: criteria.providerId }]));
       if (criteria.methodId) query = query.contains("payments", JSON.stringify([{ methodId: criteria.methodId }]));
       if (criteria.serviceKind) query = query.contains("lines", JSON.stringify([{ kind: criteria.serviceKind }]));
-      if (criteria.paymentStatus) query = query.eq("payment_status", criteria.paymentStatus);
+      if (criteria.paymentStatus) query = query.eq("payment_status", criteria.paymentStatus).is("cancelled_at", null);
       if (criteria.from) query = query.gte("created_at", easternMidnight(criteria.from));
       if (criteria.to) query = query.lt("created_at", easternMidnight(criteria.to, true));
       const { data, error: cause } = await query.order("folio", { ascending: false })
@@ -269,12 +334,17 @@ export default function LuxuryInvoicePreview({
       <h1 className="text-3xl font-black text-[#061b3a]">Facturas con folio</h1>
       <div className="flex flex-wrap gap-2">
       {(saved || history) && <button type="button" className={button} onClick={() => { setSaved(null); setHistory(null); setError(""); }}>
-        <span className="inline-flex items-center gap-2"><Plus size={18} aria-hidden="true" />{lines.length ? "Volver a la factura en curso" : "Nueva factura"}</span>
+        <span className="inline-flex items-center gap-2"><Plus size={18} aria-hidden="true" />{editing || lines.length ? "Volver a la factura en curso" : "Nueva factura"}</span>
       </button>}
       {(!history || saved) && <button type="button" className={button} disabled={saving || loadingHistory} onClick={() => void loadHistory(history ? page : 0, appliedFilters)}>Historial de folios</button>}
       {saved && <button type="button" className={button} onClick={() => window.print()}>Imprimir factura</button>}
       </div>
     </header>
+    <div className="print:hidden">
+      {settingsError && <p role="alert" className="text-sm text-red-700">{settingsError}</p>}
+      {folioSettings && !saved && !editing && <LuxuryFolioControls storeId={picker.storeId}
+        settings={folioSettings} onSettings={setFolioSettings} methods={methods} />}
+    </div>
     {error && (saved || history) && <p role="alert" className="text-sm font-bold text-red-700">{error}</p>}
     {saved ? <>
       {saved.lines.some(line => line.providerName) && <section className={card + " print:hidden"} aria-label="Proveedores registrados">
@@ -283,6 +353,9 @@ export default function LuxuryInvoicePreview({
           {saved.lines.map((line, index) => line.providerName && <li key={index}>{line.description} · <strong>{line.providerName}</strong></li>)}
         </ul>
       </section>}
+      {folioSettings && <LuxuryFolioControls key={saved.id} storeId={picker.storeId} settings={folioSettings}
+        invoice={saved} methods={methods} onSettings={setFolioSettings} onUpdate={setSaved}
+        onEdit={!editing && !lines.length ? startEdit : undefined} />}
       <CompactInvoice invoice={saved} />
     </> : history ? <section className="space-y-5" aria-label="Historial de folios">
       <form className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4"
@@ -326,6 +399,14 @@ export default function LuxuryInvoicePreview({
             {Object.entries(paymentStatuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </label>
+        <label className="text-sm font-bold text-slate-700">Tipo de folio
+          <select className={field} value={filters.scope ?? "operational"} onChange={event => {
+            const scope = event.target.value;
+            setFilters(current => ({ ...current, scope: scope === "test" || scope === "all" ? scope : undefined }));
+          }}>
+            <option value="operational">Operativos</option><option value="test">De prueba</option><option value="all">Todos</option>
+          </select>
+        </label>
         <button type="submit" disabled={loadingHistory} className="rounded-xl bg-amber-800 px-4 py-2.5 font-bold text-white disabled:opacity-50">Filtrar</button>
         {(Object.values(filters).some(Boolean) || Object.values(appliedFilters).some(Boolean)) &&
           <button type="button" disabled={loadingHistory} className="rounded-xl px-3 py-2.5 font-bold text-slate-700 underline"
@@ -349,7 +430,10 @@ export default function LuxuryInvoicePreview({
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
               {history.map(invoice => <tr key={invoice.id} className="hover:bg-amber-50/40">
-                <th scope="row" className="px-5 py-4 font-black tabular-nums text-[#061b3a]">{folioLabel(invoice.folio)}</th>
+                <th scope="row" className="px-5 py-4 font-black tabular-nums text-[#061b3a]">{folioLabel(invoice.folio)}
+                  {invoice.is_test && <span className="block text-xs text-slate-600">De prueba</span>}
+                  {invoice.cancelled_at && <span className="block text-xs text-red-700">Cancelado</span>}
+                </th>
                 <td className="px-5 py-4 font-medium text-slate-900">{invoice.customer_name}</td>
                 <td className="whitespace-nowrap px-5 py-4 text-slate-600">{dateFormat.format(new Date(invoice.created_at))}</td>
                 <td className="px-3 py-4"><HistoryValues values={invoice.lines.map(line => line.description)} /></td>
@@ -358,7 +442,7 @@ export default function LuxuryInvoicePreview({
                   payment.methodName + " · " + currency.format(payment.cents / 100))} /></td>
                 <td className="whitespace-nowrap px-5 py-4 text-right font-black tabular-nums text-[#061b3a]">{currency.format(invoice.total_cents / 100)}</td>
                 <td className="whitespace-nowrap px-5 py-4 text-right">{invoice.payment_control ? currency.format((invoice.paid_cents ?? 0) / 100) : "—"}</td>
-                <td className="whitespace-nowrap px-5 py-4 text-right">{invoice.payment_control ? currency.format((invoice.total_cents - (invoice.paid_cents ?? 0)) / 100) : "—"}</td>
+                <td className="whitespace-nowrap px-5 py-4 text-right">{invoice.payment_control && !invoice.cancelled_at ? currency.format((invoice.total_cents - (invoice.paid_cents ?? 0)) / 100) : "—"}</td>
                 <td className="px-5 py-4 text-right">
                   <button type="button" className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg border border-amber-700 px-3 py-2 font-bold text-slate-900 hover:bg-amber-50"
                     aria-label={"Ver factura " + folioLabel(invoice.folio)} onClick={() => setSaved(invoice)}>
@@ -382,7 +466,20 @@ export default function LuxuryInvoicePreview({
         </div>}
       </div>
     </section> : <fieldset disabled={saving} className="space-y-5">
-    <p className="text-sm text-slate-600">Registra los servicios que cobraste. El sistema asigna un folio al guardar la factura.</p>
+    {editing ? <div className={card}>
+      <p className="font-bold">Editar folio {folioLabel(editing.folio)} · {editing.customer_name}</p>
+      <p className="text-sm text-slate-600">Puedes quitar, agregar o sustituir conceptos y cambiar su proveedor. Para agregar conceptos, selecciona de nuevo al mismo cliente.</p>
+      <button type="button" className="rounded-lg border px-3 py-2" onClick={() => { clearDraft(); setSaved(editing); setError(""); }}>Salir de la edición</button>
+    </div> : <div className={card}>
+      <label className="block max-w-xs text-sm font-bold">Número de folio
+        <input className={field} type="text" inputMode="numeric" pattern="[0-9]{1,9}" maxLength={9} value={folioNumber}
+          placeholder={folioSettings?.nextNumber ? String(folioSettings.nextNumber) : "Sin configurar"}
+          onChange={event => setFolioNumber(event.target.value.replace(/[^0-9]/g, ""))} />
+      </label>
+      <p className="text-sm text-slate-600">{folioSettings?.nextNumber
+        ? "Deja el campo vacío para usar el siguiente consecutivo o escribe el número para esta factura."
+        : "Un administrador debe configurar el próximo folio antes de emitir."}</p>
+    </div>}
     <div id="luxury-invoice-customer" className="scroll-mt-24"><CustomerRecipientPicker {...picker} inlineRecipientSelection onApply={applyContact} /></div>
     {customer && !sameCustomer && <p role="alert" className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
       Vuelve a seleccionar a {customer.name} para añadir renglones a esta factura.
@@ -497,7 +594,7 @@ export default function LuxuryInvoicePreview({
     <section className={card} aria-label="Vista previa de la factura">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-xl font-black text-slate-950">Factura preliminar</h2>
-        <p className="text-sm font-bold text-slate-600">Folio pendiente</p>
+        <p className="text-sm font-bold text-slate-600">{editing ? `Folio ${folioLabel(editing.folio)}` : "Folio pendiente"}</p>
       </div>
       <p className="text-sm text-slate-600">{customer?.name || contact?.sender_name || "Selecciona un cliente"}</p>
       {lines.length === 0 && <p className="text-sm text-slate-600">Agrega un envío o un servicio para ver el detalle.</p>}
@@ -521,20 +618,29 @@ export default function LuxuryInvoicePreview({
             <button type="button" className="rounded-lg border px-3 py-2 text-sm font-bold text-slate-700"
               aria-label={"Quitar " + line.description} onClick={() => {
                 setLines(current => current.filter(item => item.id !== line.id && !(line.kind === "shipment" && line.groupId && item.groupId === line.groupId)));
-                if (lines.every(item => item.id === line.id || (line.kind === "shipment" && line.groupId && item.groupId === line.groupId))) setCustomer(null);
+                if (!editing && lines.every(item => item.id === line.id || (line.kind === "shipment" && line.groupId && item.groupId === line.groupId))) setCustomer(null);
               }}>Quitar</button>
           </div>
         </li>)}
       </ul>
       <p aria-live="polite" className="border-t pt-4 text-right text-xl font-black">Total {currency.format(total / 100)}</p>
       {optionsError && <p role="alert" className="text-sm text-red-700">{optionsError}</p>}
-      <div className="space-y-3 border-t pt-4">
+      {!editing && <div className="space-y-3 border-t pt-4">
         <h3 className="font-black">Pagos registrados</h3>
         {payments.map(payment => <div key={payment.id} className="grid gap-2 sm:grid-cols-4 sm:items-end">
-          <label className="text-sm font-bold">Forma de pago
+          <label className="text-sm font-bold">Cuenta interna
             <select className={field} value={payment.methodId} onChange={event => editPayment(payment.id, { methodId: event.target.value })}>
               <option value="">Seleccionar</option>{methods.filter(option => option.active).map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
             </select>
+          </label>
+          <label className="text-sm font-bold">Forma visible al cliente
+            <select className={field} value={payment.publicMethod} onChange={event => editPayment(payment.id, { publicMethod: event.target.value })}>
+              <option value="">Seleccionar</option>{publicPaymentMethods.map(method => <option key={method}>{method}</option>)}
+            </select>
+          </label>
+          <label className="text-sm font-bold">Fecha del pago
+            <input className={field} type="date" value={payment.receivedOn} min={easternToday()} max={easternToday()}
+              onChange={event => editPayment(payment.id, { receivedOn: event.target.value })} />
           </label>
           <label className="text-sm font-bold">Importe (USD)
             <input className={field} type="number" min="0.01" step="0.01" value={payment.amount} onChange={event => editPayment(payment.id, { amount: event.target.value })} />
@@ -545,13 +651,14 @@ export default function LuxuryInvoicePreview({
           <button type="button" className="rounded-lg border px-3 py-2" onClick={() => setPayments(current => current.filter(item => item.id !== payment.id))}>Quitar pago</button>
         </div>)}
         <button type="button" disabled={!methods.some(option => option.active) || payments.length >= 30} className="rounded-lg border px-3 py-2 font-bold disabled:opacity-50"
-          onClick={() => setPayments(current => [...current, { id: crypto.randomUUID(), methodId: "", amount: "", reference: "" }])}>Agregar pago</button>
+          onClick={() => setPayments(current => [...current, { id: crypto.randomUUID(), methodId: "", publicMethod: "", receivedOn: easternToday(),
+            amount: (Math.max(0, total - paid) / 100).toFixed(2), reference: "" }])}>Agregar pago</button>
         {!methods.some(option => option.active) && !optionsError && <p className="text-sm text-slate-600">Agrega una opción en Folios → Formas de pago.</p>}
         {payments.length > 0 && <p className="text-sm font-bold">Pagado {currency.format(paid / 100)} · Saldo {currency.format((total - paid) / 100)}</p>}
-      </div>
+      </div>}
       {error && <p role="alert" className="text-sm font-bold text-red-700">{error}</p>}
-      <button type="button" className={button} disabled={saving || !lines.length || Boolean(lineType)} onClick={() => void saveFolio()}>
-        {saving ? "Guardando…" : "Guardar factura"}
+      <button type="button" className={button} disabled={saving || !lines.length || Boolean(lineType) || (!editing && (!folioSettings?.nextNumber || (folioNumber !== "" && Number(folioNumber) < 1)))} onClick={() => void saveFolio()}>
+        {saving ? "Guardando…" : editing ? "Guardar cambios" : "Guardar factura"}
       </button>
       {lineType && lines.length > 0 && <p className="text-sm text-slate-600">Agrega el concepto abierto o ciérralo antes de guardar.</p>}
     </section>
@@ -596,6 +703,8 @@ function CompactInvoice({ invoice }: { invoice: Folio }) {
       <div className="shrink-0 text-right">
         <p className="font-black">Factura · Folio {folioLabel(invoice.folio)}</p>
         <p>{dateFormat.format(new Date(invoice.created_at))}</p>
+        {invoice.is_test && <p className="font-bold">Folio de prueba</p>}
+        {invoice.cancelled_at && <p className="font-bold text-red-700">Factura cancelada</p>}
       </div>
     </header>
     <div className="folio-contacts grid gap-3 border-b border-slate-300 py-2 sm:grid-cols-2">
@@ -629,8 +738,11 @@ function CompactInvoice({ invoice }: { invoice: Folio }) {
     <div className="folio-total mt-3 text-right">
       <p className="text-base font-black">Total USD {currency.format(invoice.total_cents / 100)}</p>
       {invoice.payment_control ? <>
-        {(invoice.payments ?? []).map((payment, index) => <p key={index}>{payment.methodName} · {currency.format(payment.cents / 100)}</p>)}
-        <p className="font-bold">Pagado {currency.format((invoice.paid_cents ?? 0) / 100)} · Saldo {currency.format((invoice.total_cents - (invoice.paid_cents ?? 0)) / 100)}</p>
+        {(invoice.payments ?? []).map((payment, index) => <p key={index}>{payment.publicMethod ?? "Pago registrado"} · {currency.format(payment.cents / 100)}
+          {payment.receivedOn && ` · ${payment.receivedOn}`}</p>)}
+        <p className="font-bold">Pagado {currency.format((invoice.paid_cents ?? 0) / 100)}
+          {!invoice.cancelled_at && ` · Saldo ${currency.format((invoice.total_cents - (invoice.paid_cents ?? 0)) / 100)}`}
+        </p>
       </> : null}
     </div>
   </article>;
