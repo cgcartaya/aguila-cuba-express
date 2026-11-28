@@ -50,6 +50,8 @@ function renderShipmentForm(overrides = {}) {
   './RemittanceProductsEditor':{default:empty},'./PhysicalProductsEditor':{default:empty},'@/lib/shipping/remittance-delivery':delivery,
   '@/components/admin/shipping/ShipmentExtraFees':{default:empty},'@/lib/shipping/extra-fee-calculation':fees,
   '@/components/admin/shipping/PackageContentsEditor':{default:empty},'@/lib/shipping/package-label':load('lib/shipping/package-label.ts'),
+  '@/lib/shipping/product-weight':load('lib/shipping/product-weight.ts'),
+  '@/lib/shipping/xpress-checkout':load('lib/shipping/xpress-checkout.ts'),
   '@/lib/shipping/weight-rate':load('lib/shipping/weight-rate.ts'),'@/components/admin/shipping/CustomerRecipientPicker':{default:()=>require('react').createElement('button',{type:'button'},'Nuevo cliente')},
   '@/lib/shipping/types':load('lib/shipping/types.ts'),
   '@/lib/shipping/customs-charges':load('lib/shipping/customs-charges.ts'),
@@ -71,4 +73,24 @@ test('a shipment without a required trip disables saving, while contact controls
  assert.match(html,/<button type="submit" disabled=""/);
  const ready=renderShipmentForm({shipment:undefined,operationType:'package',saveBlocked:false});
  assert.doesNotMatch(ready,/<button type="submit" disabled=""/);
+});
+
+test('manual Xpress fresh fruit uses the checkout municipality rate and bills delivery once', () => {
+ const props = {
+  storeSlug: 'xpress',
+  operationType: 'package',
+  shipment: { service_type_id: 'fruit', province_id: 'habana', municipality_id: 'playa', weight_lb: 10 },
+  municipalities: [{ id: 'playa', province_id: 'habana', is_active: true }],
+  serviceTypes: [{ id: 'fruit', code: 'xpress-frutas', name: 'Frutas frescas', is_active: true }],
+  rates: [
+   { service_type_id: 'fruit', scope_type: 'municipality', transport_mode: 'express', municipality_id: 'playa', rate_per_lb: 3.99, minimum_weight_lb: 0, minimum_charge: 0, fixed_fee: 15, is_active: true },
+  ],
+ };
+ const html = renderShipmentForm(props);
+ assert.match(html, /Subtotal paquete<\/span><input[^>]+value="39\.90"/);
+ assert.match(html, /Delivery por municipio \(USD\)<\/span><input[^>]+value="15\.00"/);
+ assert.match(html, /Total final \(USD\)<\/span><input[^>]+value="54\.90"/);
+ assert.match(renderShipmentForm({ ...props, rates: [] }), /Este municipio no tiene tarifa de delivery/);
+ assert.match(renderShipmentForm({ ...props, shipment: { ...props.shipment, municipality_id: null } }), /Selecciona el municipio para calcular el delivery/);
+ assert.doesNotMatch(renderShipmentForm({ ...props, storeSlug: 'another-store' }), /Delivery por municipio/);
 });

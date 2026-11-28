@@ -10,6 +10,8 @@ import { customsChargesTotal, normalizeCustomsCharges } from "@/lib/shipping/cus
 import { calculateExtraFee, extraFeeQuantity } from "@/lib/shipping/extra-fee-calculation";
 import PackageContentsEditor from "@/components/admin/shipping/PackageContentsEditor";
 import { normalizePackageContents } from "@/lib/shipping/package-label";
+import { shippingCharge } from "@/lib/shipping/product-weight";
+import { XPRESS_FRESH_SERVICE } from "@/lib/shipping/xpress-checkout";
 import { weightRate } from "@/lib/shipping/weight-rate";
 
 import { useRef, useState } from "react";
@@ -30,6 +32,7 @@ type Props = {
   hasTrip?: boolean;
   operationType?: ShipmentOperationType;
   storeId: string;
+  storeSlug?: string;
   shipment?: Shipment | null;
   drivers: ShippingDriver[];
   settings: ShippingSettings | null;
@@ -121,13 +124,39 @@ export default function ShipmentForm(props: Props) {
   const fixedPackage = usesLuxuryRate && selectedService?.billing_mode === "fixed";
   const legacyLuxuryPackage = props.allowLuxuryPhysicalProducts && selectedService?.code === "packages"
     && shipment?.service_type_id === selectedService.id;
+  const usesXpressFruitRate = props.storeSlug === "xpress" && showCustomsCharges
+    && selectedService?.code === XPRESS_FRESH_SERVICE;
+  const fruitMunicipality = usesXpressFruitRate
+    ? municipalities.find(item => item.id === baseForm.municipality_id
+        && item.province_id === baseForm.province_id && item.is_active)
+    : undefined;
+  const fruitRate = fruitMunicipality && rates.find(item =>
+    item.is_active && item.service_type_id === selectedService?.id
+    && item.transport_mode === "express" && item.scope_type === "municipality"
+    && item.municipality_id === fruitMunicipality.id);
+  let fruitPricing: ReturnType<typeof shippingCharge> | undefined;
+  let fruitRateError = "";
+  if (usesXpressFruitRate) {
+    if (!baseForm.municipality_id) {
+      fruitRateError = "Selecciona el municipio para calcular el delivery de frutas frescas.";
+    } else if (!fruitRate) {
+      fruitRateError = "Este municipio no tiene tarifa de delivery para frutas frescas.";
+    } else if (baseForm.weight_lb > 0) {
+      try {
+        fruitPricing = shippingCharge(fruitRate, baseForm.weight_lb);
+      } catch (cause) {
+        fruitRateError = (cause as Error).message;
+      }
+    }
+  }
+  const packageDeliveryFee = fruitRate ? Number(fruitRate.fixed_fee || 0) : 0;
   const form: ShipmentInput = (() => {
     const location = locations.find(x => x.id === baseForm.shipping_location_id);
     const service = selectedService;
     const matchingRates = rates.filter(
       (item) => item.service_type_id === service?.id && item.is_active
     );
-    const rate =
+    const scopedRate =
       matchingRates.find(
         (item) =>
           item.scope_type === "location" &&
@@ -148,23 +177,26 @@ export default function ShipmentForm(props: Props) {
           item.scope_type === "country" &&
           item.country_id === baseForm.country_id
       );
+    const rate = usesXpressFruitRate ? fruitRate : scopedRate;
     const effectiveWeight = feesOnly || baseForm.products_only ? 0 : Math.max(Number(baseForm.weight_lb || 0), Number(rate?.minimum_weight_lb || 0));
     const specificRate = rate ? weightRate(rate, Number(baseForm.weight_lb || 0)) : 0;
     const fallbackRate = Number(settings?.default_rate_per_lb || 0);
     const ratePerLb = baseForm.contains_package && !baseForm.products_only && !feesOnly
       ? legacyLuxuryPackage ? shipment.rate_per_lb
         : fixedPackage ? 0
-        : usesLuxuryRate ? specificRate
+        : usesLuxuryRate || usesXpressFruitRate ? specificRate
         : specificRate > 0 ? specificRate : fallbackRate
       : 0;
-    const packageSubtotal = baseForm.contains_package && !baseForm.products_only && !feesOnly ? fixedPackage ? Number(rate?.fixed_fee ?? 0)
+    const packageSubtotal = usesXpressFruitRate
+      ? fruitPricing ? fruitPricing.amount - packageDeliveryFee : 0
+      : baseForm.contains_package && !baseForm.products_only && !feesOnly ? fixedPackage ? Number(rate?.fixed_fee ?? 0)
         : Math.max(effectiveWeight * ratePerLb, Number(rate?.minimum_charge || 0))
       : 0;
     const calculatedFees = baseForm.selected_fees.map(fee => calculateExtraFee(
       { ...fee, quantity: Number.isInteger(fee.quantity ?? 1) && (fee.quantity ?? 1) >= 1 && (fee.quantity ?? 1) <= 9999 ? fee.quantity ?? 1 : 1 },
       effectiveWeight, packageSubtotal,
     ));
-    const feesTotal = calculatedFees.reduce((sum, fee) => sum + fee.calculated_amount, 0) + (showCustomsCharges ? customsChargesTotal(customsCharges) : 0);
+    const feesTotal = packageDeliveryFee + calculatedFees.reduce((sum, fee) => sum + fee.calculated_amount, 0) + (showCustomsCharges ? customsChargesTotal(customsCharges) : 0);
     const money = settings ? calculateMoneyCommission(baseForm.money_amount, settings) : { rate: 0, commission: 0 };
     const maxDiscount = settings?.maximum_manual_discount;
     const requestedDiscount = settings?.allow_manual_discount ? Math.max(baseForm.money_discount, 0) : 0;
@@ -185,6 +217,7 @@ export default function ShipmentForm(props: Props) {
       weight_subtotal: Number(packageSubtotal.toFixed(2)),
       selected_fees: calculatedFees.map((fee, index) => ({ ...fee, quantity: baseForm.selected_fees[index].quantity ?? 1 })),
       extra_fees_total: Number(feesTotal.toFixed(2)),
+      package_delivery_fee: packageDeliveryFee,
       money_commission_rate: money.rate,
       money_commission: money.commission,
       money_discount: Number(moneyDiscount.toFixed(2)),
@@ -218,6 +251,7 @@ export default function ShipmentForm(props: Props) {
     setError("");
     if (!form.contains_package && !form.contains_money) return setError("Selecciona paquete, dinero o ambos.");
     if (form.contains_package && !form.products_only && !feesOnly && (!form.service_type_id || (!fixedPackage && form.weight_lb <= 0))) return setError("Selecciona el tipo de paquete y un peso mayor que cero.");
+    if (fruitRateError) return setError(fruitRateError);
     if (form.contains_package && !form.products_only && !feesOnly && usesLuxuryRate && form.weight_subtotal <= 0) {
       return setError("Selecciona Cuba para aplicar la tarifa de esta modalidad.");
     }
@@ -346,7 +380,10 @@ export default function ShipmentForm(props: Props) {
         <div className="grid gap-4 md:grid-cols-3"><NumberInput label={fixedPackage ? "Peso (lb, opcional)" : "Peso (lb)"} value={form.weight_lb} onChange={v=>set('weight_lb',v)} />{fixedPackage
           ? <Input label="Precio fijo por caja (USD)" value={form.weight_subtotal.toFixed(2)} readOnly />
           : <Input label="Tarifa por libra" value={form.rate_per_lb.toFixed(2)} readOnly />}<Input label="Subtotal paquete" value={form.weight_subtotal.toFixed(2)} readOnly /></div>
-        {(fixedPackage ? form.weight_subtotal <= 0 : form.rate_per_lb <= 0) && <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm font-bold text-amber-800">No existe una tarifa para este destino y tipo de paquete. Configúrala en Ajustes de envíos.</div>}
+        {usesXpressFruitRate && (fruitRateError
+          ? <p role="status" className="rounded-2xl bg-amber-50 p-4 text-sm font-bold text-amber-800">{fruitRateError}</p>
+          : <Input label="Delivery por municipio (USD)" value={packageDeliveryFee.toFixed(2)} readOnly />)}
+        {!usesXpressFruitRate && (fixedPackage ? form.weight_subtotal <= 0 : form.rate_per_lb <= 0) && <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm font-bold text-amber-800">No existe una tarifa para este destino y tipo de paquete. Configúrala en Ajustes de envíos.</div>}
       </>}
     </Section>}
 

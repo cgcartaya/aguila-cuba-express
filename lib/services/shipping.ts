@@ -159,6 +159,15 @@ async function replaceItems(storeId: string, shipmentId: string, input: Shipment
   const rows: Record<string, unknown>[] = [];
   let sort = 1;
   if (input.contains_package && !input.products_only && input.package_billing_mode !== "fees_only") rows.push({ store_id: storeId, shipment_id: shipmentId, item_type: "PACKAGE", description: input.service_type_name || "Paquete", ...packageInvoiceUnits(input), subtotal: input.weight_subtotal, discount_amount: 0, total: input.weight_subtotal, metadata: { legacy_location: input.location }, sort_order: sort++ });
+  if (input.package_delivery_fee) {
+    const amount = input.package_delivery_fee;
+    rows.push({
+      store_id: storeId, shipment_id: shipmentId, item_type: "EXTRA_FEE",
+      description: "Delivery por municipio", quantity: 1, unit: "servicio",
+      unit_price: amount, subtotal: amount, discount_amount: 0, total: amount,
+      metadata: { package_delivery: true }, sort_order: sort++,
+    });
+  }
   if (input.contains_money) rows.push({ store_id: storeId, shipment_id: shipmentId, item_type: "MONEY", description: input.money_total > Math.max(input.money_commission - input.money_discount, 0) + 0.005 ? "Remesa y comisión" : "Comisión por envío de dinero", quantity: 1, unit: "USD", unit_price: roundMoney(input.money_total + input.money_discount), subtotal: roundMoney(input.money_total + input.money_discount), discount_amount: input.money_discount, total: input.money_total, metadata: { discount_reason: input.money_discount_reason }, sort_order: sort++ });
   input.selected_fees.forEach((fee) => rows.push({ store_id: storeId, shipment_id: shipmentId, item_type: "EXTRA_FEE", description: fee.fee_name, quantity: extraFeeQuantity(fee.quantity), unit: "unidad", unit_price: fee.calculated_amount / extraFeeQuantity(fee.quantity), subtotal: fee.calculated_amount, discount_amount: 0, total: fee.calculated_amount, metadata: { fee_id: fee.fee_id }, sort_order: sort++ }));
   for (const charge of input.customs_charges || []) {
@@ -197,8 +206,12 @@ async function save(storeId: string, shipmentId: string | null, input: ShipmentI
   const customsCharges = input.contains_package && !input.products_only && input.package_billing_mode !== "fees_only"
     ? normalizeCustomsCharges(input.customs_charges)
     : [];
+  const deliveryFee = input.contains_package && !input.products_only && input.package_billing_mode !== "fees_only"
+    ? Number(input.package_delivery_fee ?? 0)
+    : 0;
+  if (!Number.isFinite(deliveryFee) || deliveryFee < 0) throw new Error("El cargo de delivery no es válido.");
   const configuredFeesTotal = selectedFees.reduce((sum, fee) => sum + fee.calculated_amount, 0);
-  input = { ...input, selected_fees: selectedFees, customs_charges: customsCharges, extra_fees_total: roundMoney(configuredFeesTotal + customsChargesTotal(customsCharges)) };
+  input = { ...input, selected_fees: selectedFees, customs_charges: customsCharges, package_delivery_fee: roundMoney(deliveryFee), extra_fees_total: roundMoney(configuredFeesTotal + customsChargesTotal(customsCharges) + deliveryFee) };
   const totals = shipmentInvoiceTotals(input);
   input = { ...input, discount_amount: totals.discount };
   const servicePrice = totals.total;

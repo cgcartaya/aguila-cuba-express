@@ -316,6 +316,7 @@ export type ShipmentInput = {
   rate_per_lb: number;
   weight_subtotal: number;
   extra_fees_total: number;
+  package_delivery_fee?: number;
   contains_package: boolean;
   products_only?: boolean;
   contains_money: boolean;
