@@ -36,7 +36,7 @@ export async function readBody(request:NextRequest){
   if(raw.length>8000)throw new RemittanceError('Solicitud demasiado grande.',413);
   try {const value=JSON.parse(raw);if(!value||typeof value!=='object'||Array.isArray(value))throw Error();return value as Record<string,unknown>;}catch{throw new RemittanceError('Solicitud inválida.');}
 }
-export async function adminAccess(request:NextRequest,storeId:string,write=false){
+export async function adminAccess(request:NextRequest,storeId:string,write=false,allowXpressCatalog=false){
   const token=(request.headers.get('authorization')??'').replace(/^Bearer\s+/i,'').trim();
   if(!token)throw new RemittanceError('Inicia sesión.',401);
   const {data:{user}}=await supabaseAdmin.auth.getUser(token);
@@ -47,7 +47,7 @@ export async function adminAccess(request:NextRequest,storeId:string,write=false
     const {data:membership}=await supabaseAdmin.from('store_users').select('*').eq('store_id',storeId).eq('user_id',user.id).eq('active',true).maybeSingle();
     if(!hasShippingPermission(membership as StoreMembership|null,write?'shipping.billing':'shipping.view'))throw new RemittanceError('No tienes permiso para esta operación.',403);
   }
-  const {data:store}=await supabaseAdmin.from('stores').select('id').eq('id',storeId).eq('subdomain','alvarez-travel').eq('is_active',true).eq('module_shipping_enabled',true).maybeSingle();
-  if(!store)throw new RemittanceError('Agencia no disponible.',404);
+  const {data:store}=await supabaseAdmin.from('stores').select('subdomain,slug').eq('id',storeId).eq('is_active',true).eq('module_shipping_enabled',true).maybeSingle();
+  if(!store || (store.subdomain !== 'alvarez-travel' && !(allowXpressCatalog && store.slug === 'xpress')))throw new RemittanceError('Agencia no disponible.',404);
   return user.id;
 }
