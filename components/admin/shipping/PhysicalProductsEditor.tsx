@@ -8,12 +8,13 @@ type Props = {
   storeId: string;
   tracksStock: boolean;
   luxuryStock?: boolean;
+  isXpress?: boolean;
   value: PhysicalProductLine[];
   onUseWeight?: (weight: number) => void;
   onChange: (value: PhysicalProductLine[]) => void;
 };
 
-export default function PhysicalProductsEditor({ storeId, tracksStock, luxuryStock = false, value, onChange, onUseWeight }: Props) {
+export default function PhysicalProductsEditor({ storeId, tracksStock, luxuryStock = false, isXpress = false, value, onChange, onUseWeight }: Props) {
   const [products, setProducts] = useState<PhysicalStoreProduct[]>([]);
   const [search, setSearch] = useState("");
   const [error, setError] = useState("");
@@ -38,8 +39,9 @@ export default function PhysicalProductsEditor({ storeId, tracksStock, luxurySto
 
   return <div className="space-y-3">
     <p className="text-sm text-slate-600">{luxuryStock ? "Las existencias se descuentan al guardar el folio. Si agregas los productos a un envío, registra el peso total del paquete."
+      : isXpress ? "Los productos se suman a la factura y las existencias se descuentan al guardar. Si el envío se cobra por libra, registra el peso total del paquete."
       : tracksStock ? "Productos que se compran en la agencia de Hialeah y se colocan dentro del paquete. Pesa el paquete completo y registra el peso arriba." : "El peso del catálogo es por unidad. Si envías un paquete, registra por separado el peso total del paquete."}</p>
-    <label className="block text-sm font-semibold">{tracksStock && !luxuryStock ? "Buscar producto de Hialeah" : "Buscar producto de la tienda física"}
+    <label className="block text-sm font-semibold">{tracksStock && !luxuryStock && !isXpress ? "Buscar producto de Hialeah" : "Buscar producto de la tienda física"}
       <input type="search" value={search} onChange={event => setSearch(event.target.value)} className="mt-1 w-full rounded-xl border p-3" />
     </label>
     {error && <p role="alert" className="text-red-700">{error}</p>}

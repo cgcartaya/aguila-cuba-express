@@ -235,7 +235,7 @@ export default function ShippingInvoicePage({
             </div>
           </div>
 
-          {useCompactInvoice ? <AlvarezInvoice shipment={shipment} items={items} name={brand.name} date={formatDate(shipment.created_at)} website={brand.website} logoUrl={printBrand.logoUrl} addressLines={printBrand.addressLines} /> : <article className="invoice-document overflow-hidden rounded-[26px] border border-slate-200 bg-white shadow-xl">
+          {useCompactInvoice ? <AlvarezInvoice shipment={shipment} items={items} name={brand.name} date={formatDate(shipment.created_at)} website={brand.website} logoUrl={printBrand.logoUrl} addressLines={printBrand.addressLines} physicalStoreLabel={brand.slug === "xpress" ? "Tienda física" : undefined} /> : <article className="invoice-document overflow-hidden rounded-[26px] border border-slate-200 bg-white shadow-xl">
             <header className="bg-[#061b3a] px-7 py-6 text-white">
               <div className="flex items-start justify-between gap-6">
                 <div>

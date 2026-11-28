@@ -277,7 +277,8 @@ export default function ShipmentForm(props: Props) {
   const phone = (value: string) => value.replace(/\D/g, "").slice(0, settings?.phone_digits_max || 15);
 
 
-  const canAddPhysicalProducts = props.allowLuxuryPhysicalProducts
+  const canAddPhysicalProducts = xpress ? form.contains_package && !form.products_only
+    : props.allowLuxuryPhysicalProducts
     ? form.products_only || (form.contains_package ? props.hasTrip : form.contains_money)
     : props.allowRemittanceExtras && props.hasTrip && form.contains_package && !form.products_only;
 
@@ -455,7 +456,7 @@ export default function ShipmentForm(props: Props) {
 
     {(canAddPhysicalProducts || !!form.physical_products?.length) &&
       <Section title="Productos tienda física">
-        <PhysicalProductsEditor key={storeId} storeId={storeId} tracksStock={!props.allowLuxuryPhysicalProducts} value={form.physical_products || []}
+        <PhysicalProductsEditor key={storeId} storeId={storeId} tracksStock={!props.allowLuxuryPhysicalProducts} isXpress={xpress} value={form.physical_products || []}
           onUseWeight={props.allowLuxuryPhysicalProducts && form.contains_package && !form.products_only && !feesOnly && !fixedPackage
             ? weight => set("weight_lb", weight) : undefined} onChange={value => set("physical_products", value)} />
       </Section>}
