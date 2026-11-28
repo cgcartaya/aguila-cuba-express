@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useEffect, useMemo, useState } from "react";
+import { use, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -29,6 +29,11 @@ import {
   deleteOrArchiveShippingRecipient,
   getShippingCustomerDetail,
   saveShippingRecipient,
+  getLuxuryCustomerDirectory,
+  updateLuxuryDirectoryRecipient,
+  setLuxuryDirectoryStatus,
+  type LuxuryDirectoryRecipient,
+  type ShippingCustomerRecentShipment,
 } from "@/lib/services/shipping-customers";
 import { getShippingConfiguration } from "@/lib/services/shipping-settings";
 import type {
@@ -64,9 +69,11 @@ export default function ShippingCustomerDetailPage({
     [accessStore, isSuperAdmin, selectedStore]
   );
 
+  const isLuxury = activeStore?.slug === "luxury-travel-point";
+  const [showInactive, setShowInactive] = useState(false);
   const [customer, setCustomer] = useState<ShippingCustomer | null>(null);
-  const [recipients, setRecipients] = useState<ShippingRecipient[]>([]);
-  const [shipments, setShipments] = useState<Array<Record<string, any>>>([]);
+  const [recipients, setRecipients] = useState<LuxuryDirectoryRecipient[]>([]);
+  const [shipments, setShipments] = useState<ShippingCustomerRecentShipment[]>([]);
   const [recipientSearch, setRecipientSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [showRecipientModal, setShowRecipientModal] = useState(false);
@@ -94,43 +101,51 @@ export default function ShippingCustomerDetailPage({
     notes: "",
   });
 
-  async function load() {
-    if (!activeStore?.id) {
+  const storeId = activeStore?.id;
+  const load = useCallback(async () => {
+    if (!storeId) {
       setLoading(false);
       return;
     }
 
     setLoading(true);
-    const [detail, config] = await Promise.all([
-      getShippingCustomerDetail(activeStore.id, id),
-      getShippingConfiguration(activeStore.id),
+    const [detail, config, directory] = await Promise.all([
+      getShippingCustomerDetail(storeId, id),
+      getShippingConfiguration(storeId),
+      isLuxury ? getLuxuryCustomerDirectory(storeId, id) : null,
     ]);
 
     setCustomer(detail.data?.customer || null);
-    setRecipients(detail.data?.recipients || []);
+    setRecipients(directory ? directory.data : detail.data?.recipients || []);
+    if (directory?.error) setMessage(directory.error.message);
     setShipments(detail.data?.shipments || []);
     setCountries(config.countries || []);
     setProvinces(config.provinces || []);
     setMunicipalities(config.municipalities || []);
     setLocations(config.locations || []);
     setLoading(false);
-  }
+  }, [storeId, id, isLuxury]);
 
   useEffect(() => {
-    if (!accessLoading && !storeLoading) void load();
-  }, [accessLoading, storeLoading, activeStore?.id, id]);
+    if (accessLoading || storeLoading) return;
+    const timer = window.setTimeout(() => void load(), 0);
+    return () => window.clearTimeout(timer);
+  }, [accessLoading, storeLoading, load]);
 
   const filteredRecipients = useMemo(() => {
     const query = recipientSearch.trim().toLowerCase();
     const phone = recipientSearch.replace(/\D/g, "");
     return recipients.filter(
       (recipient) =>
-        !query ||
+        (!isLuxury || showInactive || (recipient.is_active && recipient.link_active !== false)) &&
+        (!query ||
         recipient.name.toLowerCase().includes(query) ||
         recipient.phone.includes(phone || query) ||
-        recipient.address.toLowerCase().includes(query)
+        recipient.address.toLowerCase().includes(query))
     );
-  }, [recipientSearch, recipients]);
+  }, [recipientSearch, recipients, isLuxury, showInactive]);
+  const activeRecipientCount = isLuxury
+    ? recipients.filter(recipient => recipient.is_active && recipient.link_active !== false).length : recipients.length;
 
   const visibleProvinces = useMemo(
     () => provinces.filter((item) => !recipientForm.country_id || item.country_id === recipientForm.country_id),
@@ -204,7 +219,7 @@ export default function ShippingCustomerDetailPage({
     const selectedLocation = locations.find((item) => item.id === recipientForm.shipping_location_id);
     setSavingRecipient(true);
     setMessage("");
-    const { data, error } = await saveShippingRecipient({
+    const values = {
       id: editingRecipient?.id,
       store_id: activeStore.id,
       customer_id: customer.id,
@@ -217,10 +232,19 @@ export default function ShippingCustomerDetailPage({
       province_id: recipientForm.province_id || null,
       municipality_id: recipientForm.municipality_id || null,
       shipping_location_id: recipientForm.shipping_location_id || null,
-      legacy_location: selectedLocation?.legacy_code || editingRecipient?.legacy_location || "",
+      legacy_location: selectedLocation?.legacy_code || (
+        !isLuxury || (editingRecipient?.country_id === (recipientForm.country_id || null)
+          && editingRecipient?.province_id === (recipientForm.province_id || null)
+          && editingRecipient?.municipality_id === (recipientForm.municipality_id || null)
+          && editingRecipient?.shipping_location_id === (recipientForm.shipping_location_id || null))
+          ? editingRecipient?.legacy_location || "" : ""
+      ),
       notes: recipientForm.notes,
-      is_favorite: editingRecipient?.is_favorite ?? recipients.length === 0,
-    });
+      is_favorite: editingRecipient?.is_favorite ?? activeRecipientCount === 0,
+    };
+    const { data, error } = isLuxury && editingRecipient
+      ? await updateLuxuryDirectoryRecipient({ ...values, id: editingRecipient.id })
+      : await saveShippingRecipient(values);
     setSavingRecipient(false);
 
     if (error || !data) {
@@ -231,10 +255,11 @@ export default function ShippingCustomerDetailPage({
     setRecipients((current) =>
       editingRecipient
         ? current.map((recipient) => (recipient.id === data.id ? data : recipient))
-        : [...current, data]
+        : [...current.filter(item => item.id !== data.id), data]
     );
     const wasEditing = Boolean(editingRecipient);
     closeRecipientModal();
+    if (isLuxury) await load();
     setMessage(wasEditing ? "Destinatario actualizado correctamente." : "Destinatario guardado correctamente.");
   }
 
@@ -265,6 +290,31 @@ export default function ShippingCustomerDetailPage({
     );
   }
 
+  async function changeRecipientStatus(recipient: LuxuryDirectoryRecipient, scope: "recipient" | "link", active: boolean) {
+    if (!activeStore?.id || !customer?.id || deletingRecipientId) return;
+    const description = scope === "link"
+      ? `¿Quitar a ${recipient.name} de este cliente? Se conservarán sus demás vínculos y el historial.`
+      : `¿Archivar a ${recipient.name} en Luxury? Dejará de estar disponible para nuevas operaciones con cualquier cliente.`;
+    if (!active && !window.confirm(description)) return;
+    setOpenRecipientMenu(null);
+    setDeletingRecipientId(recipient.id);
+    setMessage("");
+    try {
+      const { error } = await setLuxuryDirectoryStatus(activeStore.id, customer.id, recipient.id, scope, active);
+      if (error) {
+        setMessage(error.message);
+        return;
+      }
+      setRecipients(current => current.map(item => item.id !== recipient.id ? item : {
+        ...item, ...(scope === "link" ? { link_active: active, is_favorite: active && item.is_favorite } : { is_active: active }),
+      }));
+      setMessage(scope === "link" ? active ? "Vínculo restaurado." : "Destinatario quitado de este cliente."
+        : active ? "Destinatario restaurado." : "Destinatario archivado en Luxury.");
+    } finally {
+      setDeletingRecipientId(null);
+    }
+  }
+
   if (loading || accessLoading || storeLoading) {
     return (
       <main className="min-h-screen bg-slate-50 p-10 text-center font-bold text-slate-500">
@@ -285,9 +335,12 @@ export default function ShippingCustomerDetailPage({
           <Link href="/admin/customers" className="inline-flex w-fit items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-black text-slate-700 shadow-sm">
             <ArrowLeft size={18} /> Volver a clientes
           </Link>
-          <Link href={`/admin/shipping/new?customerId=${customer.id}`} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[#061b3a] px-5 py-3 text-sm font-black text-white shadow-lg transition hover:-translate-y-0.5">
+          {isLuxury && <Link href={`/admin/customers?editar=${customer.id}`} className="inline-flex w-fit items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-black text-slate-700 shadow-sm">
+            <Pencil size={17} /> Editar cliente
+          </Link>}
+          {customer.is_active && <Link href={`/admin/shipping/new?customerId=${customer.id}`} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[#061b3a] px-5 py-3 text-sm font-black text-white shadow-lg transition hover:-translate-y-0.5">
             <PackagePlus size={19} /> Crear envío para {customer.name.split(" ")[0]}
-          </Link>
+          </Link>}
         </div>
 
         <header className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-[#061b3a] via-[#0b3d7c] to-[#0878c9] p-5 text-white shadow-xl sm:p-7 lg:p-9">
@@ -323,7 +376,7 @@ export default function ShippingCustomerDetailPage({
 
         <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Metric label="Operaciones" value={String(customer.operations_count || 0)} icon={<Package size={18} />} />
-          <Metric label="Destinatarios" value={String(recipients.length)} icon={<Contact size={18} />} accent />
+          <Metric label="Destinatarios" value={String(activeRecipientCount)} icon={<Contact size={18} />} accent />
           <Metric label="Facturado" value={money(customer.total_billed)} icon={<WalletCards size={18} />} />
           <Metric label="Saldo pendiente" value={money(customer.total_balance)} icon={<WalletCards size={18} />} alert={Number(customer.total_balance || 0) > 0} />
         </section>
@@ -333,7 +386,7 @@ export default function ShippingCustomerDetailPage({
             <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
               <div>
                 <p className="text-xs font-black uppercase tracking-[.14em] text-blue-700">Libreta del cliente</p>
-                <h2 className="mt-1 text-2xl font-black text-slate-950">{recipients.length} destinatarios</h2>
+                <h2 className="mt-1 text-2xl font-black text-slate-950">{activeRecipientCount} destinatarios</h2>
                 <p className="mt-1 text-sm font-semibold text-slate-500">Selecciona uno para comenzar un envío con sus datos cargados.</p>
               </div>
               <button type="button" onClick={openNewRecipient} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-blue-50 px-4 py-3 text-sm font-black text-blue-800">
@@ -341,6 +394,12 @@ export default function ShippingCustomerDetailPage({
               </button>
             </div>
 
+            {isLuxury && recipients.some(recipient => !recipient.is_active || recipient.link_active === false) && (
+              <label className="mt-3 flex items-center gap-2 text-sm font-semibold text-slate-700">
+                <input type="checkbox" checked={showInactive} onChange={event => setShowInactive(event.target.checked)} />
+                Mostrar archivados y desvinculados
+              </label>
+            )}
             {recipients.length > 4 && (
               <label className="relative mt-5 block">
                 <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
@@ -348,6 +407,7 @@ export default function ShippingCustomerDetailPage({
               </label>
             )}
 
+            {isLuxury && !filteredRecipients.length && <p className="mt-4 text-sm text-slate-600">No hay destinatarios que mostrar.</p>}
             <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
               {filteredRecipients.map((recipient) => (
                 <article key={recipient.id} className="group relative rounded-2xl border border-slate-200 bg-slate-50 p-4 transition hover:border-blue-200 hover:bg-white hover:shadow-md">
@@ -362,21 +422,30 @@ export default function ShippingCustomerDetailPage({
 
                   {openRecipientMenu === recipient.id && (
                     <div className="absolute right-3 top-12 z-20 w-48 overflow-hidden rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl">
-                      <button
+                      {!isLuxury && <button
                         type="button"
                         onClick={() => openEditRecipient(recipient)}
                         className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-black text-slate-700 hover:bg-blue-50 hover:text-blue-800"
                       >
                         <Pencil size={16} /> Editar datos
-                      </button>
-                      <button
+                      </button>}
+                      {isLuxury ? <>
+                        <button type="button" onClick={() => void changeRecipientStatus(recipient, "link", recipient.link_active === false)}
+                          disabled={Boolean(deletingRecipientId)} className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-bold hover:bg-slate-100">
+                          {recipient.link_active === false ? "Volver a vincular" : "Quitar de este cliente"}
+                        </button>
+                        <button type="button" onClick={() => void changeRecipientStatus(recipient, "recipient", !recipient.is_active)}
+                          disabled={Boolean(deletingRecipientId)} className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-bold text-red-700 hover:bg-red-50">
+                          {recipient.is_active ? "Archivar en Luxury" : "Restaurar destinatario"}
+                        </button>
+                      </> : <button
                         type="button"
                         onClick={() => void removeRecipient(recipient)}
                         disabled={deletingRecipientId === recipient.id}
                         className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-black text-red-700 hover:bg-red-50 disabled:opacity-50"
                       >
                         <Trash2 size={16} /> Eliminar
-                      </button>
+                      </button>}
                     </div>
                   )}
 
@@ -385,15 +454,22 @@ export default function ShippingCustomerDetailPage({
                     <div className="min-w-0 flex-1">
                       <p className="flex items-center gap-2 truncate font-black text-slate-950">
                         {recipient.name}
+                        {isLuxury && !recipient.is_active && <span className="text-xs font-medium text-slate-600">Archivado</span>}
+                        {isLuxury && recipient.link_active === false && <span className="text-xs font-medium text-slate-600">Desvinculado</span>}
                         {recipient.is_favorite && <Star size={14} className="shrink-0 fill-amber-400 text-amber-400" />}
                       </p>
                       <p className="mt-1 flex items-center gap-2 text-sm font-semibold text-slate-500"><Phone size={14} />{recipient.phone}</p>
                       <p className="mt-1 flex items-start gap-2 text-sm font-medium text-slate-500"><MapPin size={14} className="mt-0.5 shrink-0" /><span className="line-clamp-2">{recipient.address}</span></p>
                     </div>
                   </div>
-                  <Link href={`/admin/shipping/new?customerId=${customer.id}&recipientId=${recipient.id}`} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#061b3a] px-4 py-3 text-sm font-black text-white transition hover:bg-blue-900">
+                  {isLuxury && recipient.is_active && recipient.link_active !== false && <button type="button"
+                    onClick={() => openEditRecipient(recipient)}
+                    className="mt-3 inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm font-bold text-blue-800">
+                    <Pencil size={16} /> Editar datos
+                  </button>}
+                  {(!isLuxury || (customer.is_active && recipient.is_active && recipient.link_active !== false)) && <Link href={`/admin/shipping/new?customerId=${customer.id}&recipientId=${recipient.id}`} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#061b3a] px-4 py-3 text-sm font-black text-white transition hover:bg-blue-900">
                     <PackagePlus size={17} /> Crear envío a este destinatario
-                  </Link>
+                  </Link>}
                 </article>
               ))}
             </div>
@@ -420,8 +496,8 @@ export default function ShippingCustomerDetailPage({
                     <p className="mt-1 truncate text-sm font-semibold text-slate-500">{shipment.location || "Sin lugar"} · {shipment.status}</p>
                   </div>
                   <div className="text-right">
-                    <p className="font-black text-slate-950">{money(shipment.service_price)}</p>
-                    <p className="mt-1 text-xs font-bold text-amber-700">Saldo {money(shipment.balance_due)}</p>
+                    <p className="font-black text-slate-950">{money(shipment.service_price ?? undefined)}</p>
+                    <p className="mt-1 text-xs font-bold text-amber-700">Saldo {money(shipment.balance_due ?? undefined)}</p>
                   </div>
                 </Link>
               ))}
@@ -437,6 +513,7 @@ export default function ShippingCustomerDetailPage({
               <div>
                 <p className="text-xs font-black uppercase tracking-[.14em] text-blue-700">{customerCode(customer)}</p>
                 <h3 className="mt-1 text-2xl font-black text-slate-950">{editingRecipient ? "Editar destinatario" : "Nuevo destinatario"}</h3>
+                {isLuxury && editingRecipient && <p className="mt-1 text-sm text-slate-600">Los datos de contacto se actualizan para todos los clientes vinculados. El parentesco corresponde a este cliente.</p>}
               </div>
               <button type="button" onClick={closeRecipientModal} className="rounded-xl bg-slate-100 p-3 text-slate-600"><X size={20} /></button>
             </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CalendarDays,
@@ -204,10 +205,12 @@ export default function CustomerRecipientPicker({
     const term = search.trim();
     if (term.length < 2) {
       searchRequestRef.current += 1;
-      setLoading(false);
-      setResults([]);
-      setMessage(term.length ? "Escribe al menos 2 caracteres: código, nombre o teléfono." : "");
-      return;
+      const clear = window.setTimeout(() => {
+        setLoading(false);
+        setResults([]);
+        setMessage(term.length ? "Escribe al menos 2 caracteres: código, nombre o teléfono." : "");
+      }, 0);
+      return () => window.clearTimeout(clear);
     }
 
     const timer = window.setTimeout(() => {
@@ -481,9 +484,19 @@ export default function CustomerRecipientPicker({
                   <p className="text-sm font-medium text-emerald-800/70">{customer.phone}{customer.birth_date ? ` · ${formatDate(customer.birth_date)}` : ""}</p>
                 </div>
               </div>
+              <div className="flex flex-wrap items-center gap-2">
+              {inlineRecipientSelection && <Link href={`/admin/customers/${customer.id}`} target="_blank" rel="noopener noreferrer"
+                className="rounded-xl border border-emerald-200 bg-white px-4 py-2 text-sm font-bold text-emerald-800">
+                Gestionar cliente y destinatarios
+              </Link>}
+              {inlineRecipientSelection && <button type="button" disabled={loading} onClick={() => void selectCustomer(customer)}
+                className="rounded-xl border border-emerald-200 bg-white px-4 py-2 text-sm font-bold text-emerald-800">
+                Actualizar datos
+              </button>}
               <button type="button" disabled={loading} onClick={() => { setEditorError(""); setCreatingCustomer(false); setCreatingRecipient(true); }} className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2 text-sm font-bold text-emerald-700 shadow-sm">
                 <Plus size={16} /> Nuevo destinatario
               </button>
+              </div>
             </div>
           </div>
         )}

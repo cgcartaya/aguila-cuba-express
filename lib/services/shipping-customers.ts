@@ -128,6 +128,16 @@ export async function getShippingCustomers(storeId: string) {
   };
 }
 
+export type ShippingCustomerRecentShipment = {
+  id: string;
+  order_number: string | null;
+  recipient_name: string | null;
+  location: string | null;
+  status: string | null;
+  service_price: number | null;
+  balance_due: number | null;
+};
+
 export async function getShippingCustomerDetail(
   storeId: string,
   customerId: string
@@ -145,7 +155,7 @@ export async function getShippingCustomerDetail(
       | {
           customer: ShippingCustomer;
           recipients: ShippingRecipient[];
-          shipments: Array<Record<string, any>>;
+          shipments: ShippingCustomerRecentShipment[];
         }
       | null,
     error,
@@ -280,4 +290,35 @@ export async function deleteOrArchiveShippingRecipient(
     action: error ? null : "deleted",
     error: error ? new Error(error.message) : null,
   };
+}
+
+export type LuxuryDirectoryRecipient = ShippingRecipient & { link_active?: boolean };
+
+export async function getLuxuryCustomerDirectory(storeId: string, customerId: string) {
+  const { data, error } = await supabase.rpc("get_luxury_customer_directory", { p_store: storeId, p_customer: customerId });
+  return { data: (data ?? []) as LuxuryDirectoryRecipient[], error };
+}
+
+export async function updateLuxuryDirectoryCustomer(input: SaveShippingCustomerInput & { id: string }) {
+  const { store_id, id, ...values } = input;
+  const { data, error } = await supabase.rpc("update_luxury_directory_customer", {
+    p_store: store_id, p_customer: id, p_values: values,
+  }).single<ShippingCustomer>();
+  return { data, error };
+}
+
+export async function updateLuxuryDirectoryRecipient(input: SaveShippingRecipientInput & { id: string }) {
+  const { store_id, customer_id, id, ...values } = input;
+  const { data, error } = await supabase.rpc("update_luxury_directory_recipient", {
+    p_store: store_id, p_customer: customer_id, p_recipient: id, p_values: values,
+  });
+  return { data: data as LuxuryDirectoryRecipient | null, error };
+}
+
+export async function setLuxuryDirectoryStatus(
+  storeId: string, customerId: string, recipientId: string | null, scope: "customer" | "recipient" | "link", active: boolean,
+) {
+  return supabase.rpc("set_luxury_directory_status", {
+    p_store: storeId, p_customer: customerId, p_recipient: recipientId, p_scope: scope, p_active: active,
+  });
 }
