@@ -218,6 +218,7 @@ export default function PickupShipmentPage() {
             </div>
 
             <ShipmentForm
+              storeSlug={activeStore?.slug}
               storeId={activeStore?.id || ""}
               drivers={drivers}
               settings={settings}
