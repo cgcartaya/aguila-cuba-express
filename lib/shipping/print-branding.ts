@@ -7,5 +7,8 @@ export function shippingPrintBrand(slug: string, fallbackLogo?: string | null) {
   if (slug === "aguila") return {
     compact: true, logoUrl: "/aguila/invoice-logo.jpg", addressLines: [],
   };
+  if (slug === "xpress") return {
+    compact: true, logoUrl: fallbackLogo || null, addressLines: [],
+  };
   return { compact: false, logoUrl: fallbackLogo || null, addressLines: [] };
 }
