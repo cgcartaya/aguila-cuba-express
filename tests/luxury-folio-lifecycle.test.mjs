@@ -24,13 +24,14 @@ test('Luxury operational folios preserve their number, payments and audit throug
     await db.exec(`
       create role anon;
       create role authenticated;
+      create role service_role;
       create schema auth;
       create schema private;
       create function auth.uid() returns uuid language sql as $$
         select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
       $$;
       create table stores(id uuid primary key, slug text, is_active boolean, module_shipping_enabled boolean);
-      create table profiles(id uuid primary key, role text, active boolean);
+      create table profiles(id uuid primary key, role text, active boolean, full_name text);
       create table store_users(store_id uuid, user_id uuid, role text, active boolean);
       create table shipping_customers(id uuid, store_id uuid, name text, phone text, address text, is_active boolean);
       create table shipping_recipients(id uuid, store_id uuid, country_id uuid, name text, address text, phone text, is_active boolean);
@@ -41,7 +42,7 @@ test('Luxury operational folios preserve their number, payments and audit throug
         country_id uuid, priority int, fixed_fee numeric, rate_per_lb numeric);
       create table physical_store_products(id uuid, store_id uuid, name text, price numeric, is_active boolean);
       insert into stores values ('${store}', 'luxury-travel-point', true, true);
-      insert into profiles values ('${owner}','user',true), ('${operator}','user',true), ('${outsider}','user',true);
+      insert into profiles values ('${owner}','user',true,'Administrador'), ('${operator}','user',true,'Operador de Luxury'), ('${outsider}','user',true,null);
       insert into store_users values ('${store}','${owner}','OWNER',true), ('${store}','${operator}','OPERATIONS',true);
       insert into shipping_customers values ('${customer}','${store}','Cliente de prueba',null,null,true);
       insert into shipping_recipients values ('${recipient}','${store}','${cuba}','Destinatario de prueba','Dirección','555-1234',true);
@@ -72,6 +73,7 @@ test('Luxury operational folios preserve their number, payments and audit throug
     await db.exec(migration.replaceAll('now()', "current_setting('test.clock')::timestamptz"));
     await db.exec(readFileSync(new URL('../supabase/migrations/20261128170000_luxury_folio_service_pricing.sql', import.meta.url), 'utf8')
       .replaceAll('now()', "current_setting('test.clock')::timestamptz"));
+    await db.exec(readFileSync(new URL('../supabase/migrations/20261128180000_luxury_folio_documents.sql', import.meta.url), 'utf8'));
     const scalar = async (sql, params = []) => (await db.query(`select ${sql} as value`, params)).rows[0].value;
     const asUser = async user => {
       await db.exec(`reset role; select set_config('request.jwt.claim.sub','${user}',false); set role authenticated`);
@@ -98,9 +100,23 @@ test('Luxury operational folios preserve their number, payments and audit throug
     await configure(2601160);
     await asUser(operator);
     await assert.rejects(configure(2601166), /requiere un administrador/);
+    const getLink = id => scalar('get_luxury_folio_document_link($1,$2)', [store, id]);
+    const readDocument = token => scalar('read_luxury_folio_document($1)', [token]);
+    await assert.rejects(getLink(legacy), /operativo no existe/);
     const initial = payment(8000, '2026-11-28');
     let invoice = await write(invoiceId, [service], 20000, 2601165, null, [initial]);
     assert.equal(invoice.folio, 2601165);
+    assert.equal(invoice.document_details.attendedBy, 'Operador de Luxury');
+    const token = await getLink(invoiceId);
+    await assert.rejects(readDocument(token), /permission denied/);
+    await db.exec('reset role; set role service_role');
+    const firstPdf = await readDocument(token);
+    assert.equal(firstPdf.paid_cents, 8000);
+    assert.equal(firstPdf.payments[0].publicMethod, 'Cash');
+    assert.equal(firstPdf.payments[0].methodName, undefined);
+    assert.equal(firstPdf.lines[0].providerId, undefined);
+    assert.equal(await readDocument(randomUUID()), null);
+    await asUser(operator);
     assert.equal((await settings()).nextNumber, 2601166);
     assert.equal((await write(invoiceId, [service], 20000, 2601165)).revision, invoice.revision);
     await assert.rejects(write(randomUUID(), [service], 20000, 2601165), /ya está en uso/);
@@ -114,6 +130,12 @@ test('Luxury operational folios preserve their number, payments and audit throug
     assert.equal(invoice.payment_status, 'paid');
     assert.deepEqual(invoice.payments.map(row => row.receivedOn), ['2026-11-28', '2026-11-29']);
     assert.equal((await addPayment(second)).payments.length, 2);
+    assert.equal(await getLink(invoiceId), token);
+    await db.exec('reset role; set role service_role');
+    const updatedPdf = await readDocument(token);
+    assert.equal(updatedPdf.folio, firstPdf.folio);
+    assert.equal(updatedPdf.paid_cents, 20000);
+    await asUser(operator);
     await assert.rejects(addPayment({ ...second, cents: 11000 }), /otros datos/);
     await assert.rejects(write(invoiceId, [service], 20000, null, 0), /factura cambió/);
     invoice = await write(invoiceId, [{ existingIndex: 0 }], 20000, null, invoice.revision);
@@ -176,7 +198,16 @@ test('Luxury operational folios preserve their number, payments and audit throug
     const twoBultos = await write(randomUUID(), [promo, { ...promo, units: 40 }], 16990);
     assert.deepEqual(twoBultos.lines.map(line => line.handlingCents), [2000, 2000]);
 
+    const editDocument = revision => scalar('to_jsonb(update_luxury_folio_document($1,$2,$3,$4::jsonb))', [
+      store, travel.id, revision, JSON.stringify({ office: 'Lehigh Acres', attendedBy: 'Agente', terms: 'Condiciones acordadas', showSignature: true }),
+    ]);
+    const edited = await editDocument(travel.revision);
+    assert.equal(edited.document_details.terms, 'Condiciones acordadas');
+    assert.equal(edited.revision, travel.revision + 1);
+    await assert.rejects(editDocument(travel.revision), /factura cambió/);
+
     await asUser(outsider);
+    await assert.rejects(getLink(invoiceId), /No tienes acceso/);
     await assert.rejects(db.query('select * from search_luxury_folio_recipients($1,$2)', [store, 'destinatario']), /No tienes acceso/);
     await assert.rejects(addPayment(payment(1, '2026-12-01')), /No tienes acceso/);
     assert.equal(Number(await scalar('(select count(*) from luxury_folio_events)')), 0);

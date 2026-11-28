@@ -1,0 +1,150 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { supabase } from "@/lib/supabase";
+import {
+  folioDocumentInfo, folioDocumentNumber, folioDocumentPath, folioDocumentUrl, luxuryFolioLogo,
+  type FolioDocumentDetails,
+} from "@/lib/luxury/folio-document";
+import type { Folio } from "./LuxuryInvoicePreview";
+
+const field = "mt-1 w-full rounded-lg border border-slate-300 px-3 py-2";
+const action = "inline-flex min-h-11 items-center rounded-lg border border-slate-300 px-3 py-2 font-bold disabled:opacity-50";
+type Toggle = "showRates" | "showTracking" | "showTiming" | "showSignature";
+const toggles: [Toggle, string][] = [
+  ["showRates", "Tarifas de referencia"],
+  ["showTracking", "Instrucciones de rastreo"],
+  ["showTiming", "Plazos estimados"],
+  ["showSignature", "Espacio para la firma"],
+];
+
+export default function LuxuryFolioDocumentActions({ storeId, invoice, canEdit, onUpdate }: {
+  storeId: string; invoice: Folio; canEdit: boolean; onUpdate: (invoice: Folio) => void;
+}) {
+  const [token, setToken] = useState("");
+  const [details, setDetails] = useState<FolioDocumentDetails>(() => folioDocumentInfo(invoice).details);
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<{ error: boolean; text: string } | null>(null);
+  const dirty = JSON.stringify(details) !== JSON.stringify(folioDocumentInfo(invoice).details);
+
+  async function prepareDocument() {
+    if (busy) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      if (invoice.is_test) {
+        const { createLuxuryFolioPdf } = await import("@/lib/luxury/folio-pdf");
+        const response = await fetch(luxuryFolioLogo);
+        if (!response.ok) throw new Error("No se pudo cargar el logo de Luxury.");
+        const image = await createImageBitmap(await response.blob());
+        const canvas = document.createElement("canvas");
+        canvas.width = 480;
+        canvas.height = Math.round(480 * image.height / image.width);
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error("No se pudo preparar el logo.");
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        image.close();
+        const png = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/png"));
+        if (!png) throw new Error("No se pudo convertir el logo.");
+        const pdf = await createLuxuryFolioPdf(invoice, new Uint8Array(await png.arrayBuffer()));
+        const url = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `luxury-prueba-${folioDocumentNumber(invoice.folio)}.pdf`;
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+      } else {
+        const { data, error } = await supabase.rpc("get_luxury_folio_document_link", { p_store: storeId, p_id: invoice.id });
+        if (error || typeof data !== "string") throw new Error(error?.message || "No se pudo preparar el enlace privado.");
+        setToken(data);
+      }
+    } catch (cause) {
+      setFeedback({ error: true, text: cause instanceof Error ? cause.message : "No se pudo preparar el PDF." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (busy || !canEdit || !dirty) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const { data, error } = await supabase.rpc("update_luxury_folio_document", {
+        p_store: storeId, p_id: invoice.id, p_revision: invoice.revision, p_details: details,
+      }).single<Folio>();
+      if (error || !data) throw new Error(error?.message || "No se pudo guardar la presentación.");
+      setDetails(folioDocumentInfo(data).details);
+      onUpdate(data);
+      setFeedback({ error: false, text: "Presentación guardada." });
+    } catch (cause) {
+      setFeedback({ error: true, text: cause instanceof Error ? cause.message : "No se pudo guardar la presentación." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(folioDocumentUrl(token));
+      setFeedback({ error: false, text: "Enlace privado copiado." });
+    } catch {
+      setFeedback({ error: true, text: "Selecciona y copia el enlace que aparece abajo." });
+    }
+  }
+
+  return <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 print:hidden" aria-label="Documento de la factura">
+    <h2 className="font-black text-[#102743]">Factura y enlace privado</h2>
+    <div className="flex flex-wrap gap-2">
+      {!token && <button type="button" className={action} disabled={busy || dirty} onClick={() => void prepareDocument()}>
+        {busy ? "Preparando…" : invoice.is_test ? "Descargar PDF de prueba" : "Preparar PDF y QR"}
+      </button>}
+      {token && !dirty && <>
+        <a className={action} href={folioDocumentPath(token)} target="_blank" rel="noopener noreferrer">Abrir e imprimir PDF</a>
+        <a className={action} href={folioDocumentPath(token) + "?descargar=1"}>Descargar PDF</a>
+        <button type="button" className={action} onClick={() => void copyLink()}>Copiar enlace privado</button>
+      </>}
+    </div>
+    {token && !dirty && <details className="text-sm">
+      <summary className="cursor-pointer font-semibold">Ver enlace para compartir</summary>
+      <label className="block pt-2">Cualquier persona con el enlace puede consultar esta factura.
+        <input readOnly className={field} value={folioDocumentUrl(token)} onFocus={event => event.target.select()} />
+      </label>
+    </details>}
+    {canEdit && <details className="border-t border-slate-200 pt-3">
+      <summary className="cursor-pointer text-sm font-semibold">Editar presentación y condiciones</summary>
+      <form onSubmit={event => void save(event)} className="mt-3 grid gap-3 sm:grid-cols-2">
+        <label className="text-sm font-bold">Oficina
+          <input className={field} value={details.office ?? ""} maxLength={100}
+            onChange={event => setDetails(current => ({ ...current, office: event.target.value }))} />
+        </label>
+        <label className="text-sm font-bold">Atendido por
+          <input className={field} value={details.attendedBy ?? ""} maxLength={100}
+            onChange={event => setDetails(current => ({ ...current, attendedBy: event.target.value }))} />
+        </label>
+        <label className="text-sm font-bold sm:col-span-2">Observaciones para el cliente
+          <textarea className={field} rows={2} maxLength={3000} value={details.notes ?? ""}
+            onChange={event => setDetails(current => ({ ...current, notes: event.target.value }))} />
+        </label>
+        <label className="text-sm font-bold sm:col-span-2">Condiciones del servicio
+          <textarea className={field} rows={5} maxLength={12000} value={details.terms ?? ""}
+            onChange={event => setDetails(current => ({ ...current, terms: event.target.value }))} />
+        </label>
+        <fieldset className="grid gap-2 text-sm sm:col-span-2 sm:grid-cols-2">
+          <legend className="mb-2 font-bold">Incluir en el PDF</legend>
+          {toggles.map(([key, label]) => <label key={key} className="flex items-center gap-2">
+            <input type="checkbox" checked={Boolean(details[key])}
+              onChange={event => setDetails(current => ({ ...current, [key]: event.target.checked }))} />{label}
+          </label>)}
+        </fieldset>
+        <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
+          <button className={action} disabled={busy || !dirty}>Guardar presentación</button>
+          {dirty && <button type="button" className={action} disabled={busy}
+            onClick={() => setDetails(folioDocumentInfo(invoice).details)}>Descartar cambios</button>}
+        </div>
+      </form>
+    </details>}
+    {feedback && <p role={feedback.error ? "alert" : "status"} className={feedback.error ? "text-sm text-red-700" : "text-sm text-slate-600"}>{feedback.text}</p>}
+  </section>;
+}
