@@ -10,6 +10,7 @@ const operator = randomUUID();
 const outsider = randomUUID();
 const customer = randomUUID();
 const method = randomUUID();
+const supplier = randomUUID();
 const legacy = randomUUID();
 const recipient = randomUUID();
 const cuba = randomUUID();
@@ -72,7 +73,8 @@ test('Luxury operational folios preserve their number, payments and audit throug
       select set_config('test.clock','2026-11-28T16:00:00Z',false);
       insert into luxury_service_folios(id,store_id,customer_id,customer_name,lines,total_cents,created_by)
         values ('${legacy}','${store}','${customer}','Prueba','[]',12345,'${owner}');
-      insert into luxury_folio_options(id,store_id,kind,name) values ('${method}','${store}','method','Cuenta interna');
+      insert into luxury_folio_options(id,store_id,kind,name) values
+        ('${method}','${store}','method','Cuenta interna'), ('${supplier}','${store}','provider','Proveedor de prueba');
     `);
     const migration = readFileSync(new URL('../supabase/migrations/20261128160000_luxury_folio_lifecycle.sql', import.meta.url), 'utf8');
     await db.exec(migration.replaceAll('now()', "current_setting('test.clock')::timestamptz"));
@@ -85,6 +87,8 @@ test('Luxury operational folios preserve their number, payments and audit throug
           '[{"kind":"product","productId":"${physicalProduct}","units":1,"unitPrice":10,"cents":1000}]',1000,'${owner}',true);
     `);
     await db.exec(readFileSync(new URL('../supabase/migrations/20261128190000_luxury_folio_inventory.sql', import.meta.url), 'utf8')
+      .replaceAll('now()', "current_setting('test.clock')::timestamptz"));
+    await db.exec(readFileSync(new URL('../supabase/migrations/20261128200000_luxury_folio_finances.sql', import.meta.url), 'utf8')
       .replaceAll('now()', "current_setting('test.clock')::timestamptz"));
     const scalar = async (sql, params = []) => (await db.query(`select ${sql} as value`, params)).rows[0].value;
     const asUser = async user => {
@@ -127,6 +131,7 @@ test('Luxury operational folios preserve their number, payments and audit throug
     assert.equal(firstPdf.payments[0].publicMethod, 'Cash');
     assert.equal(firstPdf.payments[0].methodName, undefined);
     assert.equal(firstPdf.lines[0].providerId, undefined);
+    assert.equal(firstPdf.lines[0].financeKey, undefined);
     assert.equal(await readDocument(randomUUID()), null);
     await asUser(operator);
     assert.equal((await settings()).nextNumber, 2601166);
@@ -278,6 +283,59 @@ test('Luxury operational folios preserve their number, payments and audit throug
     assert.equal(await stock(), 20);
     await status(historical, 'cancelled');
     assert.equal(await stock(), 22);
+
+    const report = (from, until) => scalar('get_luxury_finance_report($1,$2,$3)', [store,from,until]);
+    await db.exec("select set_config('test.clock','2027-01-31T16:00:00Z',false)");
+    const supplierFolio = randomUUID();
+    const paidService = { ...service, providerId: supplier };
+    let supplierInvoice = await write(supplierFolio, [paidService], 20000);
+    const financeKey = supplierInvoice.lines[0].financeKey;
+    assert.ok(financeKey);
+    const setCost = (cents, expected = null) => scalar('set_luxury_supplier_cost($1,$2,$3,$4,$5)',
+      [store,supplierFolio,financeKey,cents,expected]);
+    await setCost(10000);
+    await setCost(10000);
+    await assert.rejects(setCost(11000), /costo cambió/);
+    await assert.rejects(write(supplierFolio, [service], 20000, null, supplierInvoice.revision), /Retira el costo/);
+    supplierInvoice = await write(supplierFolio, [{ existingIndex: 0, providerId: supplier }], 20000, null, supplierInvoice.revision);
+    assert.equal(supplierInvoice.lines[0].financeKey, financeKey);
+    await db.exec("select set_config('test.clock','2027-02-01T16:00:00Z',false)");
+    const payout = (id, cents, date = '2027-02-01') => scalar('add_luxury_supplier_payment($1,$2,$3,$4,$5,$6,$7,$8)',
+      [store,supplierFolio,financeKey,id,date,cents,'Zelle','Pago parcial']);
+    const expense = id => scalar('add_luxury_operating_expense($1,$2,$3,$4,$5,$6,$7,$8)',
+      [store,id,'Renta','Oficina','2027-02-01',1500,'Cash','FEB']);
+    await configure(null, '2027-01-01');
+    await assert.rejects(setCost(11000, 10000), /debe estar abierto/);
+    await assert.rejects(payout(randomUUID(), 3000, '2027-01-31'), /mes cerrado/);
+    const supplierPaymentId = randomUUID();
+    await payout(supplierPaymentId, 3000);
+    await payout(supplierPaymentId, 3000);
+    await assert.rejects(payout(supplierPaymentId, 4000), /otro pago/);
+    await assert.rejects(payout(randomUUID(), 7001), /saldo del proveedor/);
+    const expenseId = randomUUID();
+    await expense(expenseId);
+    await expense(expenseId);
+    await assert.rejects(scalar('to_jsonb(add_luxury_folio_payment($1,$2,$3::jsonb))',
+      [store,supplierFolio,JSON.stringify(payment(8000, '2027-02-01'))]), /folio debe estar abierto/i);
+    supplierInvoice = await status(supplierInvoice, 'reopened');
+    await scalar('to_jsonb(add_luxury_folio_payment($1,$2,$3::jsonb))',
+      [store,supplierFolio,JSON.stringify(payment(8000, '2027-02-01'))]);
+    await assert.rejects(setCost(2999,10000), /por debajo/);
+    const january = await report('2027-01-01','2027-01-31');
+    assert.equal(january.billed,20000);
+    assert.equal(january.received,0);
+    assert.equal(january.supplierCosts,10000);
+    const february = await report('2027-02-01','2027-02-28');
+    assert.equal(february.billed,0);
+    assert.equal(february.received,8000);
+    assert.equal(february.supplierPaid,3000);
+    assert.equal(february.supplierDue,7000);
+    assert.equal(february.expenses,1500);
+    assert.equal(february.providers[0].provider,'Proveedor de prueba');
+    await asUser(operator);
+    await assert.rejects(report(null,null), /requiere un administrador/);
+    assert.equal(Number(await scalar('(select count(*) from luxury_folio_supplier_costs)')), 0);
+    assert.equal(Number(await scalar("(select count(*) from luxury_folio_events where action='supplier_cost_changed')")), 0);
 
     await asUser(outsider);
     await assert.rejects(getLink(invoiceId), /No tienes acceso/);
