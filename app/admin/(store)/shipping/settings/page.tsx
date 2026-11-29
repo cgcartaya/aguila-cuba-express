@@ -2578,6 +2578,9 @@ function CollapsibleRateList({
                   {service?.billing_mode === "fixed"
                     ? `$${Number(rate.fixed_fee).toFixed(2)} fijo`
                     : `$${Number(rate.rate_per_lb).toFixed(2)}/lb`}
+                  {rate.luxury_offer_lb != null && <span className="block text-xs">
+                    Primeras {rate.luxury_offer_lb} lb · ${Number(rate.fixed_fee).toFixed(2)} por bulto · Extras a tarifa regular hasta {rate.maximum_weight_lb} lb en total
+                  </span>}
                   {service?.billing_mode !== "fixed" && rate.weight_threshold_lb != null && <span className="block text-xs">Desde {rate.weight_threshold_lb} lb: ${Number(rate.rate_at_or_above_threshold).toFixed(2)}/lb</span>}
                 </span>
                 <button type="button" onClick={() => onEdit(rate)}
@@ -2618,6 +2621,7 @@ function RatePriceEditor({ rate, service, saving, onCancel, onSave }: {
   onSave: (values: RatePricing) => Promise<void>;
 }) {
   const fixed = service?.billing_mode === "fixed";
+  const promotion = rate.luxury_offer_lb != null;
   const mainField = fixed ? "fixed_fee" : "rate_per_lb";
   const [error, setError] = useState("");
   const input = "block w-full rounded-xl border border-slate-300 px-3 py-2";
@@ -2634,12 +2638,19 @@ function RatePriceEditor({ rate, service, saving, onCancel, onSave }: {
       setError("Completa el peso y el precio alternativo o deja ambos vacíos.");
       return;
     }
+    const offerLimit = value("luxury_offer_lb");
+    const maximum = value("maximum_weight_lb");
+    if (promotion && (offerLimit === null || maximum === null || maximum < offerLimit)) {
+      setError("El peso máximo debe ser igual o mayor al tramo promocional.");
+      return;
+    }
     setError("");
     const values: RatePricing = {
       [mainField]: value(mainField) ?? 0,
-      minimum_weight_lb: value("minimum_weight_lb") ?? 0,
-      maximum_weight_lb: value("maximum_weight_lb"),
-      minimum_charge: value("minimum_charge") ?? 0,
+      minimum_weight_lb: promotion ? rate.minimum_weight_lb : value("minimum_weight_lb") ?? 0,
+      maximum_weight_lb: maximum,
+      ...(promotion && { luxury_offer_lb: offerLimit }),
+      minimum_charge: promotion ? rate.minimum_charge : value("minimum_charge") ?? 0,
       ...(!fixed && {
         fixed_fee: value("fixed_fee") ?? 0,
         weight_threshold_lb: threshold,
@@ -2657,9 +2668,21 @@ function RatePriceEditor({ rate, service, saving, onCancel, onSave }: {
     else onCancel();
   }}>
     <h3 className="font-black text-slate-900">Editar tarifa · {service?.name || "Modalidad"}</h3>
-    <Field label={fixed ? "Precio fijo (USD)" : "Precio por libra (USD)"}>
-      <input autoFocus name={mainField} type="number" min="0" step="0.01" required defaultValue={rate[mainField]} className={input} />
+    <Field label={fixed ? "Precio fijo (USD)" : promotion ? "Precio promocional por libra (USD)" : "Precio por libra (USD)"}>
+      <input autoFocus name={mainField} type="number" min={promotion ? "0.01" : "0"} step="0.01" required defaultValue={rate[mainField]} className={input} />
     </Field>
+    {promotion && <div className="grid gap-3 sm:grid-cols-3">
+      <Field label="Libras a precio promocional">
+        <input name="luxury_offer_lb" type="number" min="0.01" step="0.01" required defaultValue={rate.luxury_offer_lb ?? ""} className={input} />
+      </Field>
+      <Field label="Máximo total por bulto (lb)">
+        <input name="maximum_weight_lb" type="number" min="0.01" step="0.01" required defaultValue={rate.maximum_weight_lb ?? ""} className={input} />
+      </Field>
+      <Field label="Manejo por bulto (USD)">
+        <input name="fixed_fee" type="number" min="0" step="0.01" required defaultValue={rate.fixed_fee} className={input} />
+      </Field>
+      <p className="text-sm text-slate-600 sm:col-span-3">Las libras extras se calculan con la tarifa regular {rate.transport_mode === "sea" ? "marítima" : "aérea"} vigente en este destino.</p>
+    </div>}
     <details>
       <summary className="cursor-pointer text-sm font-bold text-slate-700">Peso, cargos y plazos</summary>
       <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -2675,7 +2698,8 @@ function RatePriceEditor({ rate, service, saving, onCancel, onSave }: {
           ["estimated_days_min", "Entrega mínima (días)", "1"],
           ["estimated_days_max", "Entrega máxima (días)", "1"],
           ["priority", "Prioridad", "1"],
-        ] as const).map(([name, label, step]) => <Field key={name} label={label}>
+        ] as const).filter(([name]) => !promotion || ["estimated_days_min", "estimated_days_max", "priority"].includes(name))
+          .map(([name, label, step]) => <Field key={name} label={label}>
           <input name={name} type="number" step={step} min={name === "weight_threshold_lb" ? "0.01" : "0"}
             defaultValue={rate[name] ?? ""} className={input} />
         </Field>)}

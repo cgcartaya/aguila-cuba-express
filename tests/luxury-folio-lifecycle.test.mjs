@@ -44,16 +44,22 @@ test('Luxury operational folios preserve their number, payments and audit throug
       create table shipping_recipients(id uuid, store_id uuid, country_id uuid, name text, address text, phone text, is_active boolean,
         normalized_phone text, identity_card text, province_id uuid, municipality_id uuid, shipping_location_id uuid,
         legacy_location text, notes text, updated_at timestamptz);
-      create table shipping_countries(id uuid, store_id uuid);
+      create table shipping_countries(id uuid, store_id uuid, code text);
+      insert into shipping_countries values ('${cuba}','${store}','CU');
       create table shipping_provinces(id uuid, store_id uuid, country_id uuid);
       create table shipping_municipalities(id uuid, store_id uuid, province_id uuid);
       create table shipping_locations(id uuid, store_id uuid, municipality_id uuid);
       create table shipping_customer_recipients(store_id uuid, customer_id uuid, recipient_id uuid, is_active boolean,
         is_favorite boolean, relationship text, updated_at timestamptz);
       create table shipping_trips(id uuid, store_id uuid, deleted_at timestamptz);
-      create table shipping_service_types(id uuid, store_id uuid, code text, name text, billing_mode text, is_active boolean);
-      create table shipping_rates(id uuid, store_id uuid, service_type_id uuid, is_active boolean, scope_type text,
-        country_id uuid, priority int, fixed_fee numeric, rate_per_lb numeric);
+      create table shipping_service_types(id uuid default gen_random_uuid(), store_id uuid, code text, name text, billing_mode text,
+        is_active boolean, sort_order int default 0, unique(store_id,code));
+      create table shipping_rates(id uuid default gen_random_uuid(), store_id uuid, service_type_id uuid, is_active boolean, scope_type text,
+        country_id uuid, priority int default 100, fixed_fee numeric, rate_per_lb numeric, transport_mode text,
+        maximum_weight_lb numeric, minimum_weight_lb numeric, minimum_charge numeric, weight_threshold_lb numeric, rate_at_or_above_threshold numeric);
+      create table shipments(id uuid default gen_random_uuid(), store_id uuid, service_type_id uuid, country_id uuid,
+        contains_package boolean, products_only boolean, package_billing_mode text, weight_lb numeric,
+        weight_subtotal numeric, rate_per_lb numeric, service_type_name text);
       create table physical_store_products(id uuid, store_id uuid, name text, price numeric, is_active boolean, stock integer not null default 0);
       grant select, insert, update on physical_store_products to authenticated;
       grant select on stores to authenticated;
@@ -68,9 +74,9 @@ test('Luxury operational folios preserve their number, payments and audit throug
         ('${air}','${store}','luxury-air','Aéreo','per_lb',true),
         ('${box}','${store}','luxury-gold-12','Caja dorada','fixed',true);
       insert into shipping_rates values
-        (gen_random_uuid(),'${store}','${sea}',true,'country','${cuba}',0,null,1.99),
-        (gen_random_uuid(),'${store}','${air}',true,'country','${cuba}',0,null,3.49),
-        (gen_random_uuid(),'${store}','${box}',true,'country','${cuba}',0,45,null);
+        (gen_random_uuid(),'${store}','${sea}',true,'country','${cuba}',0,0,1.99,'sea'),
+        (gen_random_uuid(),'${store}','${air}',true,'country','${cuba}',0,0,2.99,'air'),
+        (gen_random_uuid(),'${store}','${box}',true,'country','${cuba}',0,45,0,'sea');
     `);
     for (const name of [
       '20261125195000_luxury_service_folios', '20261125200000_luxury_folio_products_and_customs',
@@ -102,7 +108,15 @@ test('Luxury operational folios preserve their number, payments and audit throug
     await db.exec(readFileSync(new URL('../supabase/migrations/20261128200000_luxury_folio_finances.sql', import.meta.url), 'utf8')
       .replaceAll('now()', "current_setting('test.clock')::timestamptz"));
     await db.exec(readFileSync(new URL('../supabase/migrations/20261128210000_luxury_contact_directory.sql', import.meta.url), 'utf8'));
+    await db.exec(readFileSync(new URL('../supabase/migrations/20261129020000_luxury_configurable_shipping_tariffs.sql', import.meta.url), 'utf8')
+      .replaceAll('now()', "current_setting('test.clock')::timestamptz"));
     const scalar = async (sql, params = []) => (await db.query(`select ${sql} as value`, params)).rows[0].value;
+    const getService = code => scalar("(select id from shipping_service_types where store_id=$1 and code=$2)", [store,code]);
+    const seaPromo = await getService('luxury-offer-sea-55');
+    const airPromo = await getService('luxury-offer-air-special');
+    assert.equal(Number(await scalar("(select count(*) from shipping_service_types where store_id=$1 and is_active)", [store])),12);
+    assert.equal(await scalar("(select name from shipping_service_types where id=$1)",[box]),"CAJITA DORADA 12X12X12");
+    assert.equal(await scalar("(select rate_per_lb::text from shipping_rates where service_type_id=$1)",[air]),"3.49");
     const asUser = async user => {
       await db.exec(`reset role; select set_config('request.jwt.claim.sub','${user}',false); set role authenticated`);
     };
@@ -195,8 +209,8 @@ test('Luxury operational folios preserve their number, payments and audit throug
     assert.equal(nextInvoice.folio, 2601166);
 
     const remittance = { kind: 'remittance', recipientId: recipient, unitPrice: 75 };
-    const promo = { kind: 'shipment', serviceId: sea, recipientId: recipient, units: 80,
-      returningOffer: true, guide: 'GUIA-10', hbl: 'HBL-10' };
+    const promo = { kind: 'shipment', serviceId: seaPromo, recipientId: recipient, units: 80,
+      guide: 'GUIA-10', hbl: 'HBL-10' };
     const mixed = await write(randomUUID(), [remittance, promo, service], 39490);
     assert.deepEqual(mixed.lines.map(line => line.cents), [8500, 10990, 20000]);
     assert.equal(mixed.lines[0].remittanceFeeCents, 1000);
@@ -206,12 +220,24 @@ test('Luxury operational folios preserve their number, payments and audit throug
     assert.equal(mixed.lines[1].hbl, 'HBL-10');
     const cases = await write(randomUUID(), [
       { ...remittance, unitPrice: 99.99 }, { ...remittance, unitPrice: 100 }, { ...remittance, unitPrice: 150 },
-      { ...promo, units: 70 }, { ...promo, serviceId: air, units: 100 },
+      { ...promo, units: 70 }, { ...promo, serviceId: airPromo, units: 100 },
       { ...promo, serviceId: box, units: 1, returningOffer: false, boxWeightLb: 14.5 },
     ], 85399);
     assert.deepEqual(cases.lines.map(line => line.cents), [10999, 11000, 16500, 9000, 33400, 4500]);
     assert.equal(cases.lines[5].boxWeightLb, 14.5);
     await assert.rejects(write(randomUUID(), [{ ...promo, units: 100.01 }], 15000), /hasta 100 lb/);
+    await assert.rejects(write(randomUUID(), [{ ...promo, serviceId: sea, returningOffer: true }], 10990), /modalidad de oferta/);
+    await db.exec('reset role');
+    const applied = (await db.query(`insert into shipments(store_id,service_type_id,country_id,contains_package,products_only,
+      package_billing_mode,weight_lb,weight_subtotal,rate_per_lb)
+      values ($1,$2,$3,true,false,'weight',80,0,0) returning id,weight_subtotal::float8 as subtotal`,[store,seaPromo,cuba])).rows[0];
+    assert.equal(applied.subtotal,109.90);
+    await db.query("update shipping_rates set rate_per_lb=2.10 where service_type_id=$1",[sea]);
+    assert.equal(Number(await scalar("(select weight_subtotal from shipments where id=$1)",[applied.id])),109.90);
+    const recalculated = await db.query("update shipments set weight_lb=81 where id=$1 returning weight_subtotal::float8 as subtotal",[applied.id]);
+    assert.equal(recalculated.rows[0].subtotal,113.10);
+    await db.query("update shipping_rates set rate_per_lb=1.99 where service_type_id=$1",[sea]);
+    await asUser(owner);
     await assert.rejects(write(randomUUID(), [{ ...remittance, recipientId: null }], 7500), /destinatario/i);
     await assert.rejects(write(randomUUID(), [remittance], 7500), /total cambió/);
 

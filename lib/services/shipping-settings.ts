@@ -513,7 +513,7 @@ export async function updateShippingRatePricing(
   pricing: Partial<Pick<ShippingRate,
     "rate_per_lb" | "fixed_fee" | "minimum_weight_lb" | "maximum_weight_lb"
     | "minimum_charge" | "weight_threshold_lb" | "rate_at_or_above_threshold"
-    | "estimated_days_min" | "estimated_days_max" | "priority"
+    | "estimated_days_min" | "estimated_days_max" | "priority" | "luxury_offer_lb"
   >>,
 ) {
   return supabase.from("shipping_rates")

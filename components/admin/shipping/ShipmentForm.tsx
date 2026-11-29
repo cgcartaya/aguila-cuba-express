@@ -11,6 +11,7 @@ import { calculateExtraFee, extraFeeQuantity } from "@/lib/shipping/extra-fee-ca
 import PackageContentsEditor from "@/components/admin/shipping/PackageContentsEditor";
 import { normalizePackageContents } from "@/lib/shipping/package-label";
 import { xpressFixedDeliveryService, xpressShipmentPrice } from "@/lib/shipping/xpress-quote";
+import { luxuryCountryRate, luxuryOfferRegularRate, quoteLuxuryBulto } from "@/lib/luxury/folio-pricing";
 import { weightRate } from "@/lib/shipping/weight-rate";
 
 import { useRef, useState } from "react";
@@ -124,6 +125,14 @@ export default function ShipmentForm(props: Props) {
   const prepaidRemittance = canMarkRemittancePrepaid && paymentReceived;
   const moneyOnly = !!baseForm.products_only || baseForm.contains_money && !baseForm.contains_package;
   const selectedService = serviceTypes.find(item => item.id === baseForm.service_type_id);
+  const usesLuxuryPromotion = props.allowLuxuryPhysicalProducts && selectedService?.code.startsWith("luxury-offer-");
+  const luxuryPromotionRate = usesLuxuryPromotion ? luxuryCountryRate(rates, selectedService?.id, baseForm.country_id) : undefined;
+  const luxuryRegular = luxuryPromotionRate ? luxuryOfferRegularRate(luxuryPromotionRate, rates, serviceTypes) : undefined;
+  const luxuryQuote = luxuryPromotionRate ? quoteLuxuryBulto(luxuryPromotionRate, luxuryRegular, Number(baseForm.weight_lb)) : null;
+  const keepLuxuryQuote = Boolean(usesLuxuryPromotion && shipment
+    && shipment.service_type_id === baseForm.service_type_id
+    && shipment.country_id === baseForm.country_id && Number(shipment.weight_lb) === Number(baseForm.weight_lb)
+    && shipment.weight_subtotal > 0);
   const usesLuxuryRate = props.allowLuxuryPhysicalProducts && selectedService?.code.startsWith("luxury-");
   const xpress = props.storeSlug === "xpress";
   const xpressBaseRates = xpress ? rates.filter(rate => rate.is_active && rate.scope_type === "country"
@@ -217,13 +226,14 @@ export default function ShipmentForm(props: Props) {
     const fallbackRate = Number(settings?.default_rate_per_lb || 0);
     const ratePerLb = baseForm.contains_package && !baseForm.products_only && !feesOnly
       ? legacyLuxuryPackage ? shipment.rate_per_lb
-        : fixedPackage ? 0
+        : fixedPackage || usesLuxuryPromotion ? 0
         : usesLuxuryRate || usesXpressRate ? specificRate
         : specificRate > 0 ? specificRate : fallbackRate
       : 0;
     const packageSubtotal = usesXpressRate
       ? xpressPricing ? xpressPricing.transport : 0
       : baseForm.contains_package && !baseForm.products_only && !feesOnly ? fixedPackage ? Number(rate?.fixed_fee ?? 0)
+        : usesLuxuryPromotion ? keepLuxuryQuote ? Number(shipment?.weight_subtotal) : (luxuryQuote?.cents ?? 0) / 100
         : Math.max(effectiveWeight * ratePerLb, Number(rate?.minimum_charge || 0))
       : 0;
     const calculatedFees = baseForm.selected_fees.map(fee => calculateExtraFee(
@@ -293,6 +303,11 @@ export default function ShipmentForm(props: Props) {
       return setError("Selecciona la modalidad y el artículo o tamaño de caja.");
     }
     if (form.contains_package && !form.products_only && !feesOnly && (!form.service_type_id || (!fixedPackage && form.weight_lb <= 0))) return setError("Selecciona el tipo de paquete y un peso mayor que cero.");
+    if (form.contains_package && !form.products_only && !feesOnly && usesLuxuryPromotion && !keepLuxuryQuote && !luxuryQuote) {
+      return setError(luxuryPromotionRate && luxuryRegular
+        ? `La oferta admite de 0.01 a ${luxuryPromotionRate.maximum_weight_lb} lb por bulto.`
+        : "Selecciona el destino y configura las tarifas de oferta y regular en Ajustes de envíos.");
+    }
     if (form.contains_package && !form.products_only && !feesOnly && usesLuxuryRate && form.weight_subtotal <= 0) {
       return setError("Selecciona Cuba para aplicar la tarifa de esta modalidad.");
     }
@@ -435,11 +450,15 @@ export default function ShipmentForm(props: Props) {
           <Input label="Precio por unidad (USD)" value={unitPrice?.toFixed(2) ?? ""} readOnly />
         </> : <><NumberInput label={fixedPackage ? "Peso (lb, opcional)" : "Peso (lb)"} value={form.weight_lb} onChange={v=>set('weight_lb',v)} />{fixedPackage
           ? <Input label="Precio fijo por caja (USD)" value={form.weight_subtotal.toFixed(2)} readOnly />
-          : <Input label="Tarifa por libra" value={form.rate_per_lb.toFixed(2)} readOnly />}</>}<Input label="Subtotal paquete" value={form.weight_subtotal.toFixed(2)} readOnly /></div>
+          : !usesLuxuryPromotion && <Input label="Tarifa por libra" value={form.rate_per_lb.toFixed(2)} readOnly />}</>}<Input label="Subtotal paquete" value={form.weight_subtotal.toFixed(2)} readOnly /></div>
         {usesXpressRate && (xpressRateError
           ? <p role="status" className="rounded-2xl bg-amber-50 p-4 text-sm font-bold text-amber-800">{xpressRateError}</p>
           : <Input label={express ? "Delivery por municipio (USD)" : "Delivery por provincia (USD)"} value={packageDeliveryFee.toFixed(2)} readOnly />)}
-        {!xpress && (fixedPackage ? form.weight_subtotal <= 0 : form.rate_per_lb <= 0) && <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm font-bold text-amber-800">No existe una tarifa para este destino y tipo de paquete. Configúrala en Ajustes de envíos.</div>}
+        {usesLuxuryPromotion && luxuryPromotionRate && !keepLuxuryQuote && <p className="text-sm font-semibold text-slate-700">
+          Primeras {luxuryPromotionRate.luxury_offer_lb} lb a ${Number(luxuryPromotionRate.rate_per_lb).toFixed(2)}/lb,
+          manejo de ${Number(luxuryPromotionRate.fixed_fee).toFixed(2)} por bulto y libras extras a tarifa regular hasta {luxuryPromotionRate.maximum_weight_lb} lb en total.
+        </p>}
+        {!xpress && !usesLuxuryPromotion && (fixedPackage ? form.weight_subtotal <= 0 : form.rate_per_lb <= 0) && <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm font-bold text-amber-800">No existe una tarifa para este destino y tipo de paquete. Configúrala en Ajustes de envíos.</div>}
       </>}
     </Section>}
 
