@@ -14,3 +14,14 @@ export const luxuryFolioServices = {
 } as const;
 
 export type LuxuryFolioService = keyof typeof luxuryFolioServices;
+
+export const lineTypes = {
+  shipment: "Envío", product: "Tienda física", remittance: "Remesa", other: "Otro servicio",
+  pickup: "Recogida a domicilio", surcharge: "Suplemento", discount: "Descuento", tax: "Impuesto",
+} as const;
+export type LineType = keyof typeof lineTypes | LuxuryFolioService;
+export const lineChoices: [LineType, string][] = [
+  ...Object.entries(lineTypes) as [keyof typeof lineTypes, string][],
+  ...Object.entries(luxuryFolioServices).map(([kind, service]) => [kind as LuxuryFolioService, service.label] as const),
+].map(([kind, label]) => [kind, label]);
+

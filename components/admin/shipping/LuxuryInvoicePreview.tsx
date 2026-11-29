@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState, type ComponentProps } from "r
 import { supabase } from "@/lib/supabase";
 import LuxuryFolioControls, { easternToday, earliestFolioPaymentDate, publicPaymentMethods, type FolioSettings, folioIsClosed } from "./LuxuryFolioControls";
 import { luxuryCountryRate, luxuryOfferRegularRate, quoteLuxuryBulto, remittanceFeeCents } from "@/lib/luxury/folio-pricing";
-import { luxuryFolioServices, type LuxuryFolioService } from "@/lib/luxury/folio-services";
+import { lineChoices, lineTypes, luxuryFolioServices, type LineType, type LuxuryFolioService } from "@/lib/luxury/folio-services";
 import LuxuryFolioDocumentActions from "./LuxuryFolioDocumentActions";
 import { folioPaymentDate, folioDocumentInfo, folioShippingBlocks, type FolioDocumentDetails } from "@/lib/luxury/folio-document";
 import LuxuryFolioSupplierCosts from "./LuxuryFolioSupplierCosts";
@@ -24,16 +24,6 @@ type Props = Omit<ComponentProps<typeof CustomerRecipientPicker>, "onApply"> & {
   services: ShippingServiceType[];
   rates: ShippingRate[];
 };
-
-const lineTypes = {
-  shipment: "Envío", product: "Tienda física", remittance: "Remesa", other: "Otro servicio",
-  pickup: "Recogida a domicilio", surcharge: "Suplemento", discount: "Descuento", tax: "Impuesto",
-} as const;
-type LineType = keyof typeof lineTypes | LuxuryFolioService;
-const lineChoices: [LineType, string][] = [
-  ...Object.entries(lineTypes) as [keyof typeof lineTypes, string][],
-  ...Object.entries(luxuryFolioServices).map(([kind, service]) => [kind as LuxuryFolioService, service.label] as const),
-].map(([kind, label]) => [kind, label]);
 
 type Line = {
   id: string;
@@ -172,7 +162,6 @@ export default function LuxuryInvoicePreview({
   const [optionsError, setOptionsError] = useState("");
   const [providerRules, setProviderRules] = useState<Record<string, string[]>>({});
   const [providerRulesError, setProviderRulesError] = useState("");
-  const [providerRulesLoaded, setProviderRulesLoaded] = useState(false);
   const [payments, setPayments] = useState<PaymentDraft[]>([]);
   const providers = options.filter(option => option.kind === "provider");
   const activeProviders = providers.filter(option => option.active);
@@ -204,7 +193,6 @@ export default function LuxuryInvoicePreview({
       if (!active) return;
       setOptions(result.data ?? []);
       setProviderRules(rules.data ?? {});
-      setProviderRulesLoaded(!rules.error);
       setProviderRulesError(rules.error ? "No se pudo cargar la configuración de proveedores por servicio." : "");
       setOptionsError(result.error ? "No se pudieron cargar proveedores y formas de pago." : "");
     })();
@@ -451,14 +439,6 @@ export default function LuxuryInvoicePreview({
       {folioSettings && !saved && !editing && <LuxuryFolioControls storeId={picker.storeId}
         settings={folioSettings} onSettings={setFolioSettings} methods={methods} />}
       {providerRulesError && !saved && !history && <p role="alert" className="text-sm text-red-700">{providerRulesError}</p>}
-      {folioSettings?.canManage && providerRulesLoaded && !saved && !history && !editing &&
-        <FolioProviderSettings storeId={picker.storeId} providers={activeProviders}
-          rules={providerRules} onSave={(kind, ids) => setProviderRules(current => {
-            const next = { ...current };
-            if (ids.length) next[kind] = ids;
-            else delete next[kind];
-            return next;
-          })} />}
     </div>
     {error && (saved || history) && <p role="alert" className="text-sm font-bold text-red-700">{error}</p>}
     {saved ? <>
@@ -1057,70 +1037,4 @@ function InvoiceAdjustments({ lines }: { lines: (Pick<Line, "kind" | "units" | "
     {adjustments.discount !== 0 && <p>Descuentos {currency.format(adjustments.discount / 100)}</p>}
     {adjustments.tax !== 0 && <p>Impuestos {currency.format(adjustments.tax / 100)}</p>}
   </div>;
-}
-
-function FolioProviderSettings({ storeId, providers, rules, onSave }: {
-  storeId: string;
-  providers: FolioOption[];
-  rules: Record<string, string[]>;
-  onSave: (kind: LineType, ids: string[]) => void;
-}) {
-  const [kind, setKind] = useState<LineType>("shipment");
-  const [selection, setSelection] = useState<string[] | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(null);
-  const ids = (selection ?? rules[kind] ?? []).filter(id => providers.some(provider => provider.id === id));
-  const configurable = lineChoices.filter(([key]) => !["tax", "discount", "surcharge"].includes(key));
-
-  async function save() {
-    setBusy(true);
-    setFeedback(null);
-    const { error } = await supabase.rpc("set_luxury_folio_service_providers", {
-      p_store: storeId, p_kind: kind, p_ids: ids,
-    });
-    if (!error) {
-      onSave(kind, ids);
-      setSelection(null);
-    }
-    setFeedback({ ok: !error, message: error ? "No se pudo guardar la configuración." : "Proveedores guardados." });
-    setBusy(false);
-  }
-
-  return <details className="mt-3 space-y-3 rounded-xl border border-slate-200 bg-white p-4">
-    <summary className="cursor-pointer font-bold">Proveedores por servicio</summary>
-    <label className="block text-sm font-semibold">Servicio
-      <select className={field} value={kind} disabled={busy} onChange={event => {
-        setKind(event.target.value as LineType);
-        setSelection(null);
-        setFeedback(null);
-      }}>
-        {configurable.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-      </select>
-    </label>
-    <fieldset className="space-y-1" disabled={busy}>
-      <legend className="text-sm font-semibold">Proveedores del servicio</legend>
-      {!providers.length && <p className="text-sm text-slate-600">Agrega un proveedor activo en Folios → Proveedores.</p>}
-      {providers.map(provider => <label key={provider.id} className="flex min-h-9 items-center gap-2 text-sm">
-        <input type="checkbox" checked={ids.includes(provider.id)} onChange={event => {
-          setSelection(event.target.checked ? [...ids, provider.id] : ids.filter(id => id !== provider.id));
-          setFeedback(null);
-        }} />
-        {provider.name}
-      </label>)}
-    </fieldset>
-    {ids.length > 0 && <label className="block text-sm font-semibold">Proveedor predeterminado
-      <select className={field} value={ids[0]} disabled={busy} onChange={event => {
-        const first = event.target.value;
-        setSelection([first, ...ids.filter(id => id !== first)]);
-        setFeedback(null);
-      }}>
-        {providers.filter(provider => ids.includes(provider.id)).map(provider =>
-          <option key={provider.id} value={provider.id}>{provider.name}</option>)}
-      </select>
-    </label>}
-    <button type="button" className={button} disabled={busy || selection === null} onClick={() => void save()}>
-      Guardar proveedores
-    </button>
-    {feedback && <p role={feedback.ok ? "status" : "alert"} className="text-sm">{feedback.message}</p>}
-  </details>;
 }
