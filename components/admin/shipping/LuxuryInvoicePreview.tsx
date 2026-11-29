@@ -10,6 +10,7 @@ import { luxuryFolioServices, type LuxuryFolioService } from "@/lib/luxury/folio
 import LuxuryFolioDocumentActions from "./LuxuryFolioDocumentActions";
 import { folioPaymentDate, folioDocumentInfo, folioShippingBlocks, type FolioDocumentDetails } from "@/lib/luxury/folio-document";
 import LuxuryFolioSupplierCosts from "./LuxuryFolioSupplierCosts";
+import CustomsCatalog from "./CustomsCatalog";
 import PhysicalProductsEditor from "./PhysicalProductsEditor";
 import { normalizeCustomsCharges, type CustomsCharge } from "@/lib/shipping/customs-charges";
 import type { PhysicalProductLine } from "@/lib/shipping/remittance-delivery";
@@ -145,6 +146,7 @@ export default function LuxuryInvoicePreview({
   const [amount, setAmount] = useState("");
   const [notes, setNotes] = useState("");
   const [products, setProducts] = useState<PhysicalProductLine[]>([]);
+  const [showCustomsCatalog, setShowCustomsCatalog] = useState(false);
   const [customs, setCustoms] = useState<CustomsCharge[]>([]);
   const [lineError, setLineError] = useState("");
   const [issuedOn, setIssuedOn] = useState("");
@@ -235,6 +237,7 @@ export default function LuxuryInvoicePreview({
     setLineType("");
     setProducts([]);
     setCustoms([]);
+    setShowCustomsCatalog(false);
     setAmount("");
     setGuide("");
     setCargoType("general");
@@ -393,6 +396,7 @@ export default function LuxuryInvoicePreview({
     setLineError("");
     setProducts([]);
     setCustoms([]);
+    setShowCustomsCatalog(false);
     setRecipientId("");
     setUnits("1");
     setAmount("");
@@ -602,13 +606,13 @@ export default function LuxuryInvoicePreview({
     <section className={card}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-xl font-black text-slate-950">Agregar a la factura</h2>
-        {lineType && <button type="button" className="rounded-lg border px-3 py-2 text-sm font-bold" onClick={() => { setLineType(""); setProducts([]); setCustoms([]); setLineError(""); }}>Cerrar</button>}
+        {lineType && <button type="button" className="rounded-lg border px-3 py-2 text-sm font-bold" onClick={() => { setLineType(""); setProducts([]); setCustoms([]); setShowCustomsCatalog(false); setLineError(""); }}>Cerrar</button>}
       </div>
       {!contact?.customer_id && <p className="text-sm text-slate-600">Selecciona un cliente para agregar envíos o servicios.</p>}
       <div className="flex flex-wrap gap-2">
         {lineChoices.map(([type, label]) => (
           <button key={type} type="button" disabled={!contact?.customer_id || !sameCustomer}
-            aria-pressed={lineType === type} onClick={() => { if (type !== lineType) { setProducts([]); setCustoms([]); setLineError(""); setServiceDetails({}); setLocalPickup(true); setAmount(""); setNotes(""); setLineType(type); } }}
+            aria-pressed={lineType === type} onClick={() => { if (type !== lineType) { setProducts([]); setCustoms([]); setShowCustomsCatalog(false); setLineError(""); setServiceDetails({}); setLocalPickup(true); setAmount(""); setNotes(""); setLineType(type); } }}
             className={`rounded-xl border px-4 py-2.5 text-sm font-bold disabled:opacity-40 ${lineType === type ? "border-blue-700 bg-blue-50 text-blue-900" : "border-slate-300 text-slate-700"}`}>
             + {label}
           </button>
@@ -678,8 +682,28 @@ export default function LuxuryInvoicePreview({
             </label>
             <button type="button" className="rounded-lg border px-3 py-2" onClick={() => setCustoms(current => current.filter((_, i) => i !== index))}>Quitar</button>
           </div>)}
-          <button type="button" className="rounded-lg border px-3 py-2 font-bold" disabled={customs.length >= 99}
-            onClick={() => setCustoms(current => [...current, { description: "", amount: 0 }])}>Añadir cargo aduanal</button>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="rounded-lg border px-3 py-2 font-bold"
+              aria-expanded={showCustomsCatalog} disabled={customs.length >= 99 && !showCustomsCatalog}
+              onClick={() => setShowCustomsCatalog(open => !open)}>
+              {showCustomsCatalog ? "Cerrar catálogo" : "Buscar artículo en el catálogo"}
+            </button>
+            <button type="button" className="rounded-lg border px-3 py-2 font-bold" disabled={customs.length >= 99}
+              onClick={() => setCustoms(current => [...current, { description: "", amount: 0 }])}>Añadir cargo manual</button>
+          </div>
+          {showCustomsCatalog && customs.length < 99 && (
+            <CustomsCatalog key={picker.storeId} storeId={picker.storeId} onSelect={(article, amount) => {
+              const charge = { description: article.name.slice(0, 160), amount: amount ?? 0 };
+              setCustoms(current => {
+                const emptyIndex = current.findIndex(item => !item.description.trim() && item.amount === 0);
+                return emptyIndex === -1
+                  ? [...current, charge]
+                  : current.map((item, index) => index === emptyIndex ? charge : item);
+              });
+              setLineError("");
+              setShowCustomsCatalog(false);
+            }} />
+          )}
         </div>
         <button type="button" className={button}
           disabled={!sameCustomer
