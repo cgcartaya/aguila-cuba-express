@@ -95,6 +95,8 @@ export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint
     info.categories.length ? `Categoría · ${info.categories.join(", ")}` : null,
     `Oficina · ${info.details.office}`, info.details.attendedBy ? `Atendido por · ${info.details.attendedBy}` : null,
     `Estado · ${info.status}`,
+    invoice.customer_due_on && info.saldo > 0 && !invoice.cancelled_at
+      ? `Vencimiento · ${folioPaymentDate(invoice.customer_due_on)}` : null,
   ].filter((value): value is string => Boolean(value));
   font(9);
   const columns = [customer, summary].map(values => values.flatMap(value => wrap(value, 240)));

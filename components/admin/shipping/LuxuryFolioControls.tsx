@@ -27,6 +27,12 @@ export function easternToday(date = new Date()) {
   return ["year", "month", "day"].map(type => parts.find(part => part.type === type)?.value).join("-");
 }
 
+export function earliestFolioPaymentDate(issuedOn: string) {
+  const date = new Date(`${issuedOn}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() - 45);
+  return date.toISOString().slice(0, 10);
+}
+
 export function folioIsClosed(invoice: Folio, settings: FolioSettings) {
   const issuedOn = invoice.issued_on;
   const closedAt = settings.closedMonths[issuedOn.slice(0, 7) + "-01"];
@@ -229,7 +235,8 @@ export default function LuxuryFolioControls({
         </select>
       </label>
       <label className="text-sm font-bold">Fecha del pago
-        <input className={input} type="date" required min={issuedOn} max={easternToday()} value={receivedOn} onChange={event => setReceivedOn(event.target.value)} />
+        <span className="block text-xs font-normal text-slate-600">Hasta 45 días antes de la emisión.</span>
+        <input className={input} type="date" required min={earliestFolioPaymentDate(issuedOn)} max={easternToday()} value={receivedOn} onChange={event => setReceivedOn(event.target.value)} />
       </label>
       <label className="text-sm font-bold">Importe (USD)
         <input className={input} type="number" required min="0.01" max={balance / 100} step="0.01" value={amount} onChange={event => setAmount(event.target.value)} />

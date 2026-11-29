@@ -112,6 +112,8 @@ test('Luxury operational folios preserve their number, payments and audit throug
       .replaceAll('now()', "current_setting('test.clock')::timestamptz"));
     await db.exec(readFileSync(new URL('../supabase/migrations/20261129031000_luxury_folio_issue_dates.sql', import.meta.url), 'utf8')
       .replaceAll('now()', "current_setting('test.clock')::timestamptz"));
+    await db.exec(readFileSync(new URL('../supabase/migrations/20261129033000_luxury_folio_payment_backdating.sql', import.meta.url), 'utf8')
+      .replaceAll('now()', "current_setting('test.clock')::timestamptz"));
     const scalar = async (sql, params = []) => (await db.query(`select ${sql} as value`, params)).rows[0].value;
     const getService = code => scalar("(select id from shipping_service_types where store_id=$1 and code=$2)", [store,code]);
     const seaPromo = await getService('luxury-offer-sea-55');
@@ -240,7 +242,9 @@ test('Luxury operational folios preserve their number, payments and audit throug
     assert.equal(recalculated.rows[0].subtotal,113.10);
     await db.query("update shipping_rates set rate_per_lb=1.99 where service_type_id=$1",[sea]);
     await asUser(owner);
-    await assert.rejects(write(randomUUID(), [{ ...remittance, recipientId: null }], 7500), /destinatario/i);
+    const withoutRecipients = await write(randomUUID(), [{ ...remittance, recipientId: null }, { ...promo, recipientId: null }], 19490);
+    assert.deepEqual(withoutRecipients.lines.map(line => line.recipientId), [null, null]);
+    assert.deepEqual(withoutRecipients.lines.map(line => line.cents), [8500,10990]);
     await assert.rejects(write(randomUUID(), [remittance], 7500), /total cambió/);
 
     const directory = await db.query('select id from search_luxury_folio_recipients($1,$2)', [store, 'destinatario']);
@@ -424,28 +428,46 @@ test('Luxury operational folios preserve their number, payments and audit throug
       'to_jsonb(write_luxury_service_folio_dated($1,$2,$3,null,$4::jsonb,$5,$6::jsonb,null,$7,$8))',
       [backdated,store,customer,JSON.stringify(revision === null ? [service] : [{ existingIndex: 0 }]),20000,
         JSON.stringify(payments),revision,on]);
-    await db.exec("select set_config('test.clock','2027-03-05T16:00:00Z',false)");
+    await db.exec("select set_config('test.clock','2027-04-30T16:00:00Z',false)");
     await asUser(operator);
-    await assert.rejects(datedWrite('2027-02-23'), /administrador/);
+    await assert.rejects(datedWrite('2027-04-20'), /administrador/);
     await asUser(owner);
-    await assert.rejects(datedWrite('2027-03-06'), /futura/);
-    const receipt = await datedWrite('2027-02-23',null,[payment(5000,'2027-02-24')]);
-    assert.equal(receipt.issued_on,'2027-02-23');
-    assert.equal(receipt.created_at.slice(0,10),'2027-03-05');
-    const reportRange = await report('2027-02-23','2027-02-24');
+    await assert.rejects(datedWrite('2027-05-01'), /futura/);
+    await assert.rejects(datedWrite('2027-04-20',null,[payment(5000,'2027-03-05')]), /45 días/);
+    const receipt = await datedWrite('2027-04-20',null,[payment(5000,'2027-03-06')]);
+    const addDatedPayment = day => scalar('to_jsonb(add_luxury_folio_payment($1,$2,$3::jsonb))',
+      [store,backdated,JSON.stringify(payment(1000,day))]);
+    await assert.rejects(addDatedPayment('2027-03-05'), /45 días/);
+    const withAbono = await addDatedPayment('2027-03-06');
+    assert.deepEqual(withAbono.payments.map(row => row.receivedOn), ['2027-03-06','2027-03-06']);
+    assert.equal(receipt.issued_on,'2027-04-20');
+    assert.equal(receipt.created_at.slice(0,10),'2027-04-30');
+    const reportRange = await report('2027-03-06','2027-04-21');
     assert.equal(reportRange.billed,20000);
-    assert.equal(reportRange.received,5000);
-    await assert.rejects(datedWrite('2027-02-25',receipt.revision), /posterior a un pago/);
-    const correctedDate = await datedWrite('2027-02-22',receipt.revision);
-    assert.equal(correctedDate.issued_on,'2027-02-22');
+    assert.equal(reportRange.received,6000);
+    await assert.rejects(datedWrite('2027-04-21',withAbono.revision), /45 días/);
+    const correctedDate = await datedWrite('2027-04-19',withAbono.revision);
+    assert.equal(correctedDate.issued_on,'2027-04-19');
     assert.equal(correctedDate.created_at,receipt.created_at);
     const datedToken = await getLink(backdated);
     await db.exec('reset role; set role service_role');
-    assert.equal((await readDocument(datedToken)).issued_on,'2027-02-22');
+    assert.equal((await readDocument(datedToken)).issued_on,'2027-04-19');
     await asUser(owner);
     const cancelledBackdated = await status(correctedDate,'cancelled');
     assert.ok(cancelledBackdated.cancelled_at);
-    assert.equal((await report('2027-02-22','2027-02-24')).billed,0);
+    assert.equal((await report('2027-04-19','2027-04-21')).billed,0);
+
+    const scheduleId = randomUUID();
+    const scheduled = await scalar("to_jsonb(write_luxury_service_folio_schedule($1,$2,$3,null,$4::jsonb,20000,'[]'::jsonb,null,null,$5,$6))",
+      [scheduleId,store,customer,JSON.stringify([{ ...service, providerId: supplier, serviceOn: '2027-05-15' }]),'2027-04-20','2027-05-05']);
+    assert.equal(scheduled.customer_due_on,'2027-05-05');
+    assert.equal(scheduled.lines[0].serviceOn,'2027-05-15');
+    await scalar('set_luxury_supplier_cost_schedule($1,$2,$3,$4,$5,$6)',
+      [store,scheduleId,scheduled.lines[0].financeKey,7000,null,'2027-04-26']);
+    const calendar = await scalar('get_luxury_folio_schedule_report($1,$2,$3)',[store,'2027-05-01','2027-05-31']);
+    assert.deepEqual(calendar.revenue,[{ month:'2027-05',billed:20000 }]);
+    assert.ok(calendar.alerts.some(row => row.folio === scheduled.folio && row.party === 'customer' && row.status === 'soon'));
+    assert.ok(calendar.alerts.some(row => row.folio === scheduled.folio && row.party === 'supplier' && row.status === 'overdue'));
 
     await asUser(outsider);
     await assert.rejects(getLink(invoiceId), /No tienes acceso/);

@@ -5,7 +5,7 @@ import { supabase } from "@/lib/supabase";
 import type { Folio } from "./LuxuryInvoicePreview";
 import LuxuryOutflowFields, { emptyOutflow, financeButton, financeCents, financeField, financeMoney, financePanel } from "./LuxuryOutflowFields";
 
-type Cost = { line_key: string; cents: number };
+type Cost = { line_key: string; cents: number; due_on?: string | null };
 type SupplierPayment = { id: string; line_key: string; cents: number; paid_on: string; method: string; reference?: string };
 
 export default function LuxuryFolioSupplierCosts({ storeId, invoice, canEditCost }: {
@@ -16,6 +16,7 @@ export default function LuxuryFolioSupplierCosts({ storeId, invoice, canEditCost
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<{ key: string; mode: "cost" | "payment" } | null>(null);
   const [costInput, setCostInput] = useState("");
+  const [supplierDueOn, setSupplierDueOn] = useState("");
   const [outflow, setOutflow] = useState(emptyOutflow);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
@@ -25,7 +26,7 @@ export default function LuxuryFolioSupplierCosts({ storeId, invoice, canEditCost
   useEffect(() => {
     let active = true;
     void Promise.all([
-      supabase.from("luxury_folio_supplier_costs").select("line_key,cents")
+      supabase.from("luxury_folio_supplier_costs").select("line_key,cents,due_on")
         .eq("store_id", storeId).eq("folio_id", invoice.id).returns<Cost[]>(),
       supabase.from("luxury_folio_supplier_payments").select("id,line_key,cents,paid_on,method,reference")
         .eq("store_id", storeId).eq("folio_id", invoice.id).order("paid_on", { ascending: false }).returns<SupplierPayment[]>(),
@@ -58,8 +59,8 @@ export default function LuxuryFolioSupplierCosts({ storeId, invoice, canEditCost
     try {
       request.current ??= crypto.randomUUID();
       const result = editing.mode === "cost"
-        ? await supabase.rpc("set_luxury_supplier_cost", {
-          p_store: storeId, p_folio: invoice.id, p_line: editing.key, p_expected: previous, p_cents: remove ? null : cents,
+        ? await supabase.rpc("set_luxury_supplier_cost_schedule", {
+          p_store: storeId, p_folio: invoice.id, p_line: editing.key, p_expected: previous, p_cents: remove ? null : cents, p_due_on: supplierDueOn || null,
         })
         : await supabase.rpc("add_luxury_supplier_payment", {
           p_store: storeId, p_folio: invoice.id, p_line: editing.key, p_id: request.current,
@@ -101,11 +102,12 @@ export default function LuxuryFolioSupplierCosts({ storeId, invoice, canEditCost
         return <div key={key} className="space-y-2 border-t pt-3 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div><p className="font-bold">{line.description}</p><p>{line.providerName || "Proveedor"} · {cost ? financeMoney(cost.cents) : "Costo pendiente de registrar"}</p>
-              {cost && !invoice.cancelled_at && <p className="text-slate-600">Saldo · {financeMoney(due)}</p>}
+              {cost && !invoice.cancelled_at && <p className="text-slate-600">Saldo · {financeMoney(due)}
+                {cost.due_on && ` · Vence ${cost.due_on}`}</p>}
             </div>
             <div className="flex flex-wrap gap-2">
               {canEditCost && <button type="button" className={financeButton} disabled={busy}
-                onClick={() => { setEditing({ key, mode: "cost" }); setCostInput(cost ? (cost.cents / 100).toFixed(2) : ""); setError(""); }}>
+                onClick={() => { setEditing({ key, mode: "cost" }); setCostInput(cost ? (cost.cents / 100).toFixed(2) : ""); setSupplierDueOn(cost?.due_on ?? ""); setError(""); }}>
                 {cost ? "Editar costo" : "Registrar costo"}
               </button>}
               {!invoice.cancelled_at && due > 0 && <button type="button" className={financeButton} disabled={busy}
@@ -119,10 +121,13 @@ export default function LuxuryFolioSupplierCosts({ storeId, invoice, canEditCost
           </li>)}</ul>}
           {editing?.key === key && <form className="rounded-lg bg-slate-50 p-3" onSubmit={event => { event.preventDefault(); void save(); }}>
             <fieldset className="grid gap-2 sm:grid-cols-2" disabled={busy}>
-              {editing.mode === "cost" ? <label className="font-bold">Costo total de este concepto (USD)
+              {editing.mode === "cost" ? <><label className="font-bold">Costo total de este concepto (USD)
                 <input required className={financeField} type="number" min="0.01" max="1000000" step="0.01" value={costInput}
                   onChange={event => setCostInput(event.target.value)} />
-              </label> : <LuxuryOutflowFields value={outflow} max={Math.min(due / 100, 1000000)}
+              </label><label className="font-bold">Fecha límite de pago al proveedor (opcional)
+                <input className={financeField} type="date" min={invoice.issued_on} value={supplierDueOn}
+                  onChange={event => setSupplierDueOn(event.target.value)} />
+              </label></> : <LuxuryOutflowFields value={outflow} max={Math.min(due / 100, 1000000)}
                 onChange={value => { request.current = null; setOutflow(value); }} />}
               <div className="flex flex-wrap items-end gap-2">
                 <button className={financeButton}>Guardar</button>
