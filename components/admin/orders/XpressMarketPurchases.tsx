@@ -27,6 +27,7 @@ type Adjustment = {
 type MarketOrder = {
   id: string;
   number: string;
+  payment_status: string | null;
   customer_name: string | null;
   customer_phone: string | null;
   editable: boolean;
@@ -114,7 +115,7 @@ export default function XpressMarketPurchases({
   }, [storeId, selectedId, load]);
 
   const totals = new Map<string, { name: string; units: number; pounds: number; orders: { order: MarketOrder; pending: number }[] }>();
-  for (const order of orders.filter((order) => order.editable)) {
+  for (const order of orders.filter((order) => order.editable && order.payment_status === "paid")) {
     for (const item of order.items) {
       const pending = item.quantity - item.purchased;
       if (pending <= 0) continue;
@@ -215,7 +216,7 @@ export default function XpressMarketPurchases({
           <ShoppingBasket aria-hidden size={22} className="mt-1 shrink-0 text-emerald-700" />
           <div>
             <h2 className="text-xl font-black">Compras de frutas</h2>
-            <p className="mt-1 text-sm text-slate-600">Lista para el mercado con lo que falta por comprar para los pedidos de Xpress.</p>
+            <p className="mt-1 text-sm text-slate-600">Lista para el mercado con lo que falta por comprar para los pedidos pagados de Xpress.</p>
           </div>
         </div>
         <button className={`${button} inline-flex items-center gap-2`} type="button" disabled={busy || !loaded} onClick={() => {
@@ -232,6 +233,7 @@ export default function XpressMarketPurchases({
           <ChevronDown aria-hidden size={17} className="ml-auto shrink-0 group-open:rotate-180" />
         </summary>
         <ol className="list-decimal space-y-2 pb-4 pl-9 pr-4 text-sm leading-relaxed">
+          <li><strong>Confirma el pago.</strong> Usa <strong>Marcar como pagada</strong> en la orden cuando recibas un pago manual. Los pagos con tarjeta se confirman automáticamente.</li>
           <li><strong>Antes de ir al mercado.</strong> Usa las libras pendientes para saber cuánto comprar. Una unidad es una presentación del catálogo. Por ejemplo, 3 unidades de fresas de 2.5 lb suman 7.5 lb.</li>
           <li><strong>Al regresar.</strong> Abre el producto y elige un pedido. En <strong>Unidades compradas</strong>, registra el total que conseguiste para ese pedido. Los cambios guardados se descuentan de la lista.</li>
           <li><strong>Si faltó producto.</strong> Reduce las <strong>Unidades del pedido</strong> o pulsa <strong>Retirar del pedido</strong>. Revisa el nuevo envío y total antes de confirmar. Luego puedes avisar al cliente por WhatsApp desde el historial.</li>
@@ -240,7 +242,7 @@ export default function XpressMarketPurchases({
 
       {!selectedId && error && <p role="alert" className="mx-4 mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-800 sm:mx-6">{error}</p>}
       {!loaded && <p role="status" className="px-4 pb-5 text-sm text-slate-600 sm:px-6">Cargando compras…</p>}
-      {loaded && totals.size === 0 && !error && <p className="px-4 pb-5 text-sm text-slate-600 sm:px-6">No hay frutas pendientes de comprar.</p>}
+      {loaded && totals.size === 0 && !error && <p className="px-4 pb-5 text-sm text-slate-600 sm:px-6">No hay frutas pendientes de comprar de pedidos pagados.</p>}
       {totals.size > 0 && (
         <div className="mx-4 mb-5 overflow-hidden rounded-2xl border border-slate-200 sm:mx-6">
           <div aria-hidden className="hidden grid-cols-[minmax(0,1fr)_9rem_8rem_9rem] gap-4 bg-slate-50 px-4 py-3 text-xs font-bold text-slate-600 md:grid">

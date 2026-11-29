@@ -407,6 +407,27 @@ export default function OrdersManager({
     }
   }
 
+  async function confirmXpressOrderPayment(order: { id: string }) {
+    if (!confirm("¿Confirmas que ya recibiste el pago de esta orden?")) return;
+
+    try {
+      setActionLoadingId(order.id);
+      assertOrderBelongsToActiveStore(order);
+      const { error } = await supabase.rpc("confirm_xpress_order_payment", {
+        p_store: storeId,
+        p_order: order.id,
+      });
+      if (error) throw new Error(error.message);
+      setOrders((previous) => previous.map((item) =>
+        item.id === order.id ? { ...item, payment_status: "paid" } : item
+      ));
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "No se pudo confirmar el pago.");
+    } finally {
+      setActionLoadingId(null);
+    }
+  }
+
   function isXpressMarketOrder(order: any) {
     return storeSlug === "xpress" && (order.xpress_market_revision > 0 ||
       order.order_items?.some((item: { xpress_fruit_unit_lb?: number }) => Number(item.xpress_fruit_unit_lb) > 0));
@@ -792,6 +813,10 @@ export default function OrdersManager({
             const customer = getCustomer(order);
             const orderNumber = getOrderNumber(order);
             const isActionLoading = actionLoadingId === order.id;
+            const canConfirmPayment = storeSlug === "xpress" && view === "active" &&
+              order.payment_method === "whatsapp" && order.payment_status === "pending" &&
+              !order.source_shipment_id && !order.stock_restored &&
+              order.status !== "cancelled" && order.status !== "canceled";
             const lineCommission = (order.order_items || []).reduce(
               (sum: number, item: any) => sum + Math.round(Number(item.platform_fee_amount || 0) * 100),
               0
@@ -856,6 +881,16 @@ export default function OrdersManager({
                         </span>
                       )}
 
+                      {storeSlug === "xpress" && !order.source_shipment_id && order.payment_method === "whatsapp" && order.payment_status === "paid" && (
+                        <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-black text-emerald-700">Pagada</span>
+                      )}
+                      {canConfirmPayment && (
+                        <button type="button" disabled={isActionLoading}
+                          onClick={() => void confirmXpressOrderPayment(order)}
+                          className="min-h-10 rounded-xl bg-emerald-700 px-3 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-50">
+                          Marcar como pagada
+                        </button>
+                      )}
                       {order.source_shipment_id && <a href={order.deleted_at ? "/admin/shipping/shipments/trash" : `/admin/shipping/${encodeURIComponent(order.source_shipment_id)}/edit`} className="rounded-xl bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800">Incluida en envío · Gestionar envío</a>}
                       {view === "active" && (
                         <select

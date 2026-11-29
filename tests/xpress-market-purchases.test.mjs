@@ -74,6 +74,8 @@ test("Xpress market purchases preserve fees, inventory, eligibility, and refund 
     `);
     await db.exec(await migration("20261127170000_xpress_market_purchases.sql"));
 
+    await db.exec(await migration("20261129200000_xpress_paid_market_orders.sql"));
+
     async function call(sql, params) {
       return (await db.query(sql, params)).rows[0].result;
     }
@@ -87,6 +89,18 @@ test("Xpress market purchases preserve fees, inventory, eligibility, and refund 
     await db.exec(`set role authenticated; set request.jwt.claim.sub = '${ids.user}'`);
     await assert.rejects(call("select xpress_market_orders($1) result", [ids.other]), /No tienes acceso/);
 
+    const confirmPayment = (order, store = ids.store) =>
+      db.query("select confirm_xpress_order_payment($1,$2)", [store, order]);
+
+    assert.deepEqual((await list()).map((order) => order.number), ["XP-1"]);
+    assert.equal((await list(ids.second))[0].editable, false);
+    await assert.rejects(save(ids.second, 0, [{ id: ids.secondLine, quantity: 1, purchased: 1 }]), /Revisa su estado y el pago/);
+    await assert.rejects(confirmPayment(ids.second, ids.other), /No tienes acceso/);
+    await assert.rejects(confirmPayment(ids.card), /pago manual/);
+    await confirmPayment(ids.second);
+    await confirmPayment(ids.second);
+    assert.equal((await list(ids.second))[0].payment_status, "paid");
+    assert.equal((await list(ids.second))[0].status, "pending");
     assert.deepEqual((await list()).map((order) => order.number).sort(), ["XP-1", "XP-2"]);
     await assert.rejects(save(ids.card, 0, [{ id: ids.cardLine, quantity: 0, purchased: 0 }]), /Revisa su estado y el pago/);
 
@@ -121,8 +135,12 @@ test("Xpress market purchases preserve fees, inventory, eligibility, and refund 
     assert.equal(cancelPreview.cancelled, true);
     assert.equal(cancelPreview.after_total, 0);
     await save(ids.second, 0, cancellation, cancelPreview);
+    const [cancelled] = await list(ids.second);
+    assert.equal(cancelled.status, "cancelled");
+    assert.equal(cancelled.editable, false);
+    assert.equal(cancelled.adjustments[0].refund_due, 38.46);
+    await db.query("select confirm_xpress_market_refund($1,$2)", [ids.store, cancelled.adjustments[0].id]);
     assert.deepEqual(await list(), []);
-    assert.equal((await list(ids.second))[0].status, "cancelled");
 
     assert.ok(await archive(ids.order));
     await assert.rejects(archive(ids.order), /ya no está disponible/);
