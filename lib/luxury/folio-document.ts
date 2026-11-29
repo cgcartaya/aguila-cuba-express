@@ -45,6 +45,7 @@ export type FolioDocument = {
   recipient_contacts?: Record<string, FolioPrintContact>;
   document_details?: FolioDocumentDetails | null;
   created_at: string;
+  issued_on?: string;
   is_test?: boolean;
   cancelled_at?: string | null;
   total_cents: number;
