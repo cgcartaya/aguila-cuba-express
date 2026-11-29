@@ -112,6 +112,8 @@ test('Luxury operational folios preserve their number, payments and audit throug
       .replaceAll('now()', "current_setting('test.clock')::timestamptz"));
     await db.exec(readFileSync(new URL('../supabase/migrations/20261129031000_luxury_folio_issue_dates.sql', import.meta.url), 'utf8')
       .replaceAll('now()', "current_setting('test.clock')::timestamptz"));
+    await db.exec(readFileSync(new URL('../supabase/migrations/20261129033000_luxury_folio_payment_backdating.sql', import.meta.url), 'utf8')
+      .replaceAll('now()', "current_setting('test.clock')::timestamptz"));
     const scalar = async (sql, params = []) => (await db.query(`select ${sql} as value`, params)).rows[0].value;
     const getService = code => scalar("(select id from shipping_service_types where store_id=$1 and code=$2)", [store,code]);
     const seaPromo = await getService('luxury-offer-sea-55');
@@ -429,14 +431,20 @@ test('Luxury operational folios preserve their number, payments and audit throug
     await assert.rejects(datedWrite('2027-02-23'), /administrador/);
     await asUser(owner);
     await assert.rejects(datedWrite('2027-03-06'), /futura/);
-    const receipt = await datedWrite('2027-02-23',null,[payment(5000,'2027-02-24')]);
+    await assert.rejects(datedWrite('2027-02-23',null,[payment(5000,'2027-02-18')]), /cuatro días/);
+    const receipt = await datedWrite('2027-02-23',null,[payment(5000,'2027-02-19')]);
+    const addDatedPayment = day => scalar('to_jsonb(add_luxury_folio_payment($1,$2,$3::jsonb))',
+      [store,backdated,JSON.stringify(payment(1000,day))]);
+    await assert.rejects(addDatedPayment('2027-02-18'), /cuatro días/);
+    const withAbono = await addDatedPayment('2027-02-19');
+    assert.deepEqual(withAbono.payments.map(row => row.receivedOn), ['2027-02-19','2027-02-19']);
     assert.equal(receipt.issued_on,'2027-02-23');
     assert.equal(receipt.created_at.slice(0,10),'2027-03-05');
-    const reportRange = await report('2027-02-23','2027-02-24');
+    const reportRange = await report('2027-02-19','2027-02-24');
     assert.equal(reportRange.billed,20000);
-    assert.equal(reportRange.received,5000);
-    await assert.rejects(datedWrite('2027-02-25',receipt.revision), /posterior a un pago/);
-    const correctedDate = await datedWrite('2027-02-22',receipt.revision);
+    assert.equal(reportRange.received,6000);
+    await assert.rejects(datedWrite('2027-02-24',withAbono.revision), /cuatro días/);
+    const correctedDate = await datedWrite('2027-02-22',withAbono.revision);
     assert.equal(correctedDate.issued_on,'2027-02-22');
     assert.equal(correctedDate.created_at,receipt.created_at);
     const datedToken = await getLink(backdated);

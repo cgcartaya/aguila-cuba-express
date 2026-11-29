@@ -4,7 +4,7 @@ import Image from "next/image";
 import { Plus, Search } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
 import { supabase } from "@/lib/supabase";
-import LuxuryFolioControls, { easternToday, publicPaymentMethods, type FolioSettings, folioIsClosed } from "./LuxuryFolioControls";
+import LuxuryFolioControls, { easternToday, earliestFolioPaymentDate, publicPaymentMethods, type FolioSettings, folioIsClosed } from "./LuxuryFolioControls";
 import { luxuryCountryRate, luxuryOfferRegularRate, quoteLuxuryBulto, remittanceFeeCents } from "@/lib/luxury/folio-pricing";
 import { luxuryFolioServices, type LuxuryFolioService } from "@/lib/luxury/folio-services";
 import LuxuryFolioDocumentActions from "./LuxuryFolioDocumentActions";
@@ -250,6 +250,11 @@ export default function LuxuryInvoicePreview({
     if (payments.some((payment, index) => !payment.methodId || !payment.publicMethod || !payment.receivedOn || !/^\d+(?:\.\d{1,2})?$/.test(payment.amount)
       || !Number.isSafeInteger(paymentCents[index]) || paymentCents[index] <= 0) || paid > total) {
       setError("Completa cada pago con una forma y un importe válido. La suma no puede superar el total.");
+      return;
+    }
+    if (payments.some(payment => payment.receivedOn < earliestFolioPaymentDate(issuedOn || easternToday())
+      || payment.receivedOn > easternToday())) {
+      setError("La fecha del pago puede ser hasta cuatro días antes de la emisión y no puede ser futura.");
       return;
     }
     savingRef.current = true;
@@ -786,7 +791,8 @@ export default function LuxuryInvoicePreview({
             </select>
           </label>
           <label className="text-sm font-bold">Fecha del pago
-            <input className={field} type="date" value={payment.receivedOn} min={issuedOn || easternToday()} max={easternToday()}
+            <span className="block text-xs font-normal text-slate-600">Hasta 4 días antes de la emisión.</span>
+            <input className={field} type="date" value={payment.receivedOn} min={earliestFolioPaymentDate(issuedOn || easternToday())} max={easternToday()}
               onChange={event => editPayment(payment.id, { receivedOn: event.target.value })} />
           </label>
           <label className="text-sm font-bold">Importe (USD)
