@@ -30,6 +30,7 @@ export type FolioDocumentLine = {
   cargoType?: "general" | "durable";
   returningOffer?: boolean;
   offerRate?: number;
+  offerLimitLb?: number;
   offerCents?: number;
   additionalCents?: number;
   handlingCents?: number;
@@ -101,7 +102,7 @@ export function folioShippingBlocks(invoice: FolioDocument) {
   const blocks: [string, string][] = [];
   if (details.showRates) {
     const offer = invoice.lines.some(line => line.returningOffer)
-      ? " Oferta aplicada: tarifa promocional hasta 70 lb por bulto, hasta 30 lb adicionales a tarifa regular y $20 de manejo por bulto. Consulta el desglose del envío."
+      ? " Consulta el desglose de la oferta aplicada, las libras extra a tarifa regular y el manejo por bulto."
       : "";
     blocks.push(["Tarifas de referencia", "Marítimo regular $1.99/lb · Aéreo regular $3.49/lb · Cajas doradas de 12, 15 y 22 pulgadas: $45, $70 y $160." + offer]);
   }
@@ -114,8 +115,8 @@ export function folioLineDetails(line: FolioDocumentLine) {
   const details: string[] = [];
   if (line.remittanceFeeCents !== undefined) details.push(`Cargo de remesa · ${folioMoney(line.remittanceFeeCents)}`);
   if (line.returningOffer) {
-    details.push(`${Math.min(line.units, 70)} lb × ${folioMoney(Math.round((line.offerRate ?? 0) * 100))} · ${folioMoney(line.offerCents ?? 0)}`);
-    if (line.units > 70) details.push(`${Number((line.units - 70).toFixed(2))} lb × ${folioMoney(Math.round(line.unitPrice * 100))} · ${folioMoney(line.additionalCents ?? 0)}`);
+    details.push(`${Math.min(line.units, line.offerLimitLb ?? 70)} lb × ${folioMoney(Math.round((line.offerRate ?? 0) * 100))} · ${folioMoney(line.offerCents ?? 0)}`);
+    if (line.units > (line.offerLimitLb ?? 70)) details.push(`${Number((line.units - (line.offerLimitLb ?? 70)).toFixed(2))} lb × ${folioMoney(Math.round(line.unitPrice * 100))} · ${folioMoney(line.additionalCents ?? 0)}`);
     details.push(`Manejo del bulto · ${folioMoney(line.handlingCents ?? 0)}`);
     const savings = Math.round(line.units * Math.round(line.unitPrice * 100)) - line.cents;
     if (savings > 0) details.push(`Ahorro frente a tarifa regular · ${folioMoney(savings)}`);
