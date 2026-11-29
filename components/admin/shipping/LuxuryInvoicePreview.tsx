@@ -170,19 +170,42 @@ export default function LuxuryInvoicePreview({
 
   const [options, setOptions] = useState<FolioOption[]>([]);
   const [optionsError, setOptionsError] = useState("");
+  const [providerRules, setProviderRules] = useState<Record<string, string[]>>({});
+  const [providerRulesError, setProviderRulesError] = useState("");
+  const [providerRulesLoaded, setProviderRulesLoaded] = useState(false);
   const [payments, setPayments] = useState<PaymentDraft[]>([]);
   const providers = options.filter(option => option.kind === "provider");
+  const activeProviders = providers.filter(option => option.active);
   const methods = options.filter(option => option.kind === "method");
+
+  function providerFor(line: Line) {
+    if (line.providerId !== undefined || line.existingIndex !== undefined) return line.providerId || "";
+    if (["customs", "tax", "discount", "surcharge"].includes(line.kind)) return "";
+    const configured = providerRules[line.kind];
+    if (configured) return configured.find(id => activeProviders.some(option => option.id === id)) ?? "";
+    const definition = luxuryFolioServices[line.kind as LuxuryFolioService];
+    const preferred = definition && "provider" in definition ? definition.provider
+      : preferredProvider[line.kind as LineType];
+    const normalize = (value: string) => value.trim().toLocaleLowerCase("es").normalize("NFD").replace(/\p{Diacritic}/gu, "");
+    const match = preferred ? activeProviders.find(option => normalize(option.name) === normalize(preferred)) : undefined;
+    return match?.id ?? (activeProviders.length === 1 ? activeProviders[0].id : "");
+  }
   const paymentCents = payments.map(payment => Math.round(Number(payment.amount) * 100));
   const paid = paymentCents.reduce((sum, cents) => sum + cents, 0);
 
   useEffect(() => {
     let active = true;
     void (async () => {
-      const result = await supabase.from("luxury_folio_options").select("id,name,kind,active")
-        .eq("store_id", picker.storeId).order("name").returns<FolioOption[]>();
+      const [result, rules] = await Promise.all([
+        supabase.from("luxury_folio_options").select("id,name,kind,active")
+          .eq("store_id", picker.storeId).order("name").returns<FolioOption[]>(),
+        supabase.rpc("get_luxury_folio_service_providers", { p_store: picker.storeId }),
+      ]);
       if (!active) return;
       setOptions(result.data ?? []);
+      setProviderRules(rules.data ?? {});
+      setProviderRulesLoaded(!rules.error);
+      setProviderRulesError(rules.error ? "No se pudo cargar la configuración de proveedores por servicio." : "");
       setOptionsError(result.error ? "No se pudieron cargar proveedores y formas de pago." : "");
     })();
     return () => { active = false; };
@@ -277,7 +300,7 @@ export default function LuxuryInvoicePreview({
       const { data, error: cause } = await supabase.rpc("write_luxury_service_folio_schedule", {
         p_id: request.current, p_store: picker.storeId, p_customer: customer.id,
         p_trip: lines.some(line => line.kind === "shipment") ? tripId || null : null,
-        p_lines: lines, p_total_cents: total,
+        p_lines: lines.map(line => ({ ...line, providerId: providerFor(line) })), p_total_cents: total,
         p_number: editing || !folioNumber ? null : Number(folioNumber),
         p_revision: editing?.revision ?? null,
         p_issued_on: issuedOn || null,
@@ -384,15 +407,7 @@ export default function LuxuryInvoicePreview({
     }
     const groupId = entries[0]?.kind === "shipment" ? crypto.randomUUID() : undefined;
     setCustomer({ id: contact.customer_id, name: contact.sender_name });
-    setLines(current => [...current, ...entries.map(line => {
-      const definition = Object.hasOwn(luxuryFolioServices, line.kind)
-        ? luxuryFolioServices[line.kind as LuxuryFolioService] : undefined;
-      const preferred = definition && "provider" in definition ? definition.provider
-        : line.kind === "customs" ? undefined : preferredProvider[line.kind];
-      const normalize = (value: string) => value.trim().toLocaleLowerCase("es").normalize("NFD").replace(/\p{Diacritic}/gu, "");
-      const providerId = preferred ? providers.find(option => option.active && normalize(option.name) === normalize(preferred))?.id : undefined;
-      return { ...line, providerId, groupId, id: crypto.randomUUID() };
-    })]);
+    setLines(current => [...current, ...entries.map(line => ({ ...line, groupId, id: crypto.randomUUID() }))]);
     setLineError("");
     setProducts([]);
     setCustoms([]);
@@ -435,6 +450,15 @@ export default function LuxuryInvoicePreview({
       {settingsError && <p role="alert" className="text-sm text-red-700">{settingsError}</p>}
       {folioSettings && !saved && !editing && <LuxuryFolioControls storeId={picker.storeId}
         settings={folioSettings} onSettings={setFolioSettings} methods={methods} />}
+      {providerRulesError && !saved && !history && <p role="alert" className="text-sm text-red-700">{providerRulesError}</p>}
+      {folioSettings?.canManage && providerRulesLoaded && !saved && !history && !editing &&
+        <FolioProviderSettings storeId={picker.storeId} providers={activeProviders}
+          rules={providerRules} onSave={(kind, ids) => setProviderRules(current => {
+            const next = { ...current };
+            if (ids.length) next[kind] = ids;
+            else delete next[kind];
+            return next;
+          })} />}
     </div>
     {error && (saved || history) && <p role="alert" className="text-sm font-bold text-red-700">{error}</p>}
     {saved ? <>
@@ -785,11 +809,14 @@ export default function LuxuryInvoicePreview({
           <div className="min-w-0 break-words">
             <p className="font-bold">{line.description}</p>
             <label className="mt-1 block text-sm text-slate-600">Proveedor (opcional)
-              <select className={field} value={line.providerId || ""} onChange={event => {
+              <select className={field} value={providerFor(line)} onChange={event => {
                 const providerId = event.target.value;
                 setLines(current => current.map(item => item.id === line.id ? { ...item, providerId } : item));
               }}>
-                <option value="">Sin proveedor</option>{providers.filter(option => option.active).map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
+                <option value="">Sin proveedor</option>
+                {line.providerId && !activeProviders.some(option => option.id === line.providerId) &&
+                  <option value={line.providerId}>{line.providerName || "Proveedor registrado"}</option>}
+                {activeProviders.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
               </select>
             </label>
             <label className="mt-2 block max-w-xs text-sm font-semibold">Fecha del servicio (opcional)
@@ -1030,4 +1057,70 @@ function InvoiceAdjustments({ lines }: { lines: (Pick<Line, "kind" | "units" | "
     {adjustments.discount !== 0 && <p>Descuentos {currency.format(adjustments.discount / 100)}</p>}
     {adjustments.tax !== 0 && <p>Impuestos {currency.format(adjustments.tax / 100)}</p>}
   </div>;
+}
+
+function FolioProviderSettings({ storeId, providers, rules, onSave }: {
+  storeId: string;
+  providers: FolioOption[];
+  rules: Record<string, string[]>;
+  onSave: (kind: LineType, ids: string[]) => void;
+}) {
+  const [kind, setKind] = useState<LineType>("shipment");
+  const [selection, setSelection] = useState<string[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(null);
+  const ids = (selection ?? rules[kind] ?? []).filter(id => providers.some(provider => provider.id === id));
+  const configurable = lineChoices.filter(([key]) => !["tax", "discount", "surcharge"].includes(key));
+
+  async function save() {
+    setBusy(true);
+    setFeedback(null);
+    const { error } = await supabase.rpc("set_luxury_folio_service_providers", {
+      p_store: storeId, p_kind: kind, p_ids: ids,
+    });
+    if (!error) {
+      onSave(kind, ids);
+      setSelection(null);
+    }
+    setFeedback({ ok: !error, message: error ? "No se pudo guardar la configuración." : "Proveedores guardados." });
+    setBusy(false);
+  }
+
+  return <details className="mt-3 space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+    <summary className="cursor-pointer font-bold">Proveedores por servicio</summary>
+    <label className="block text-sm font-semibold">Servicio
+      <select className={field} value={kind} disabled={busy} onChange={event => {
+        setKind(event.target.value as LineType);
+        setSelection(null);
+        setFeedback(null);
+      }}>
+        {configurable.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      </select>
+    </label>
+    <fieldset className="space-y-1" disabled={busy}>
+      <legend className="text-sm font-semibold">Proveedores del servicio</legend>
+      {!providers.length && <p className="text-sm text-slate-600">Agrega un proveedor activo en Folios → Proveedores.</p>}
+      {providers.map(provider => <label key={provider.id} className="flex min-h-9 items-center gap-2 text-sm">
+        <input type="checkbox" checked={ids.includes(provider.id)} onChange={event => {
+          setSelection(event.target.checked ? [...ids, provider.id] : ids.filter(id => id !== provider.id));
+          setFeedback(null);
+        }} />
+        {provider.name}
+      </label>)}
+    </fieldset>
+    {ids.length > 0 && <label className="block text-sm font-semibold">Proveedor predeterminado
+      <select className={field} value={ids[0]} disabled={busy} onChange={event => {
+        const first = event.target.value;
+        setSelection([first, ...ids.filter(id => id !== first)]);
+        setFeedback(null);
+      }}>
+        {providers.filter(provider => ids.includes(provider.id)).map(provider =>
+          <option key={provider.id} value={provider.id}>{provider.name}</option>)}
+      </select>
+    </label>}
+    <button type="button" className={button} disabled={busy || selection === null} onClick={() => void save()}>
+      Guardar proveedores
+    </button>
+    {feedback && <p role={feedback.ok ? "status" : "alert"} className="text-sm">{feedback.message}</p>}
+  </details>;
 }
