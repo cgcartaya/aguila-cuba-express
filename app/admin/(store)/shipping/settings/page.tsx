@@ -25,6 +25,7 @@ import {
 
 import { ALVAREZ_STORE_ID, isAlvarezShippingService } from "@/lib/shipping/alvarez-policy";
 import { useAdminAccess } from "@/hooks/useAdminAccess";
+import CustomsCatalog from "@/components/admin/shipping/CustomsCatalog";
 import { useStore } from "@/hooks/useStore";
 import { invalidatePublicConfig } from "@/lib/cache/invalidate-public-config";
 import {
@@ -80,6 +81,7 @@ const settingsSections = [
   ["destinations", "Destinos"],
   ["general", "General y remesas"],
   ["fees", "Cargos adicionales"],
+  ["customs", "Aranceles"],
   ["operations", "Estado de envíos"],
 ] as const;
 
@@ -766,6 +768,8 @@ function AgencyShippingSettings({ activeStore }: { activeStore: { id: string; na
             </button>
           ))}
         </nav>
+
+        {section === "customs" && <CustomsCatalog storeId={activeStore.id} />}
 
         {message && (
           <div role={isError ? "alert" : "status"}

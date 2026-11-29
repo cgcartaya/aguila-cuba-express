@@ -2,6 +2,7 @@
 import { operationContent, MONEY_DELIVERY_STATUSES, type ShipmentOperationType } from "@/lib/shipping/operation-mode";
 import { normalizePackageBilling } from "@/lib/shipping/package-billing";
 import { shipmentInvoiceTotals } from "@/lib/shipping/invoice-totals";
+import CustomsCatalog from "./CustomsCatalog";
 import PhysicalProductsEditor from "./PhysicalProductsEditor";
 import RemittanceProductsEditor from "./RemittanceProductsEditor";
 import { deliveryParts, productsTotal } from "@/lib/shipping/remittance-delivery";
@@ -54,6 +55,7 @@ type Props = {
 
 export default function ShipmentForm(props: Props) {
   const { storeId, shipment, drivers, settings, countries, provinces, municipalities, locations, serviceTypes, rates, extraFees, initialSelectedFees = [], initialCustomerId = "", initialRecipientId = "", submitting, onSubmit } = props;
+  const [showCustomsCatalog, setShowCustomsCatalog] = useState(false);
   const [error, setError] = useState("");
   const errorRef = useRef<HTMLDivElement>(null);
   const [confirmNoCustomer, setConfirmNoCustomer] = useState(false);
@@ -470,7 +472,18 @@ export default function ShipmentForm(props: Props) {
           <button type="button" aria-label={`Quitar cargo ${index + 1}`} className="rounded-xl border px-3 py-2 text-sm font-bold" onClick={() => set("customs_charges", customsCharges.filter((_, i) => i !== index))}>Quitar</button>
         </div>
       ))}
-      <button type="button" disabled={customsCharges.length >= 100} className="rounded-xl border px-3 py-2 text-sm font-bold" onClick={() => set("customs_charges", [...customsCharges, { description: "", amount: 0 }])}>Añadir cargo aduanal</button>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" disabled={customsCharges.length >= 100} aria-expanded={showCustomsCatalog}
+          className="rounded-xl border px-3 py-2 text-sm font-bold" onClick={() => setShowCustomsCatalog(!showCustomsCatalog)}>
+          {showCustomsCatalog ? "Cerrar catálogo" : "Buscar artículo en el catálogo"}
+        </button>
+        <button type="button" disabled={customsCharges.length >= 100} className="rounded-xl border px-3 py-2 text-sm font-bold" onClick={() => set("customs_charges", [...customsCharges, { description: "", amount: 0 }])}>Añadir cargo manual</button>
+      </div>
+      {showCustomsCatalog && customsCharges.length < 100 && <CustomsCatalog key={storeId} storeId={storeId}
+        onSelect={(article, amount) => {
+          set("customs_charges", [...customsCharges, { description: article.name.slice(0, 160), amount: amount ?? 0 }]);
+          setShowCustomsCatalog(false);
+        }} />}
     </Section>}
 
     {form.contains_package && !form.products_only && <Section title="Contenido del paquete"><PackageContentsEditor value={form.package_contents || []} onChange={value => set("package_contents", value)} /></Section>}
