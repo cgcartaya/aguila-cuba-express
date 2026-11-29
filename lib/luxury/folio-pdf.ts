@@ -49,7 +49,7 @@ export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint
     pdf.text(`Folio #${number}`, right, 63, { align: "right" });
     if (firstPage) {
       font(9, false, slate);
-      pdf.text(folioIssueDate(invoice.created_at), right, 78, { align: "right" });
+      pdf.text((folioPaymentDate(invoice.issued_on) || folioIssueDate(invoice.created_at)), right, 78, { align: "right" });
       if (invoice.is_test) pdf.text("Folio de prueba", right, 92, { align: "right" });
       if (info.travel) {
         font(8, true);
@@ -205,7 +205,7 @@ export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint
     pdf.text("FIRMA DEL CLIENTE", left, y + 5);
     font(9, false, slate);
     pdf.text(wrap(invoice.customer_name, 340), left, y + 20);
-    pdf.text(folioIssueDate(invoice.created_at), right, y + 20, { align: "right" });
+    pdf.text((folioPaymentDate(invoice.issued_on) || folioIssueDate(invoice.created_at)), right, y + 20, { align: "right" });
     pdf.setDrawColor(slate).line(left, y + 48, left + 252, y + 48);
   }
 

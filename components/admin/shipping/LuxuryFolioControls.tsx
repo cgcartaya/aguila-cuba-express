@@ -28,7 +28,7 @@ export function easternToday(date = new Date()) {
 }
 
 export function folioIsClosed(invoice: Folio, settings: FolioSettings) {
-  const issuedOn = easternToday(new Date(invoice.created_at));
+  const issuedOn = invoice.issued_on;
   const closedAt = settings.closedMonths[issuedOn.slice(0, 7) + "-01"];
   return Boolean(closedAt && (!invoice.reopened_at || Date.parse(invoice.reopened_at) <= Date.parse(closedAt)));
 }
@@ -58,19 +58,20 @@ type Props = {
   onSettings: (settings: FolioSettings) => void;
   methods: { id: string; name: string; active: boolean }[];
   invoice?: Folio;
+  initialStatusAction?: "cancelled" | "reopened" | null;
   onEdit?: (invoice: Folio) => void;
   onUpdate?: (invoice: Folio) => void;
 };
 
 export default function LuxuryFolioControls({
-  storeId, settings, onSettings, methods, invoice, onEdit, onUpdate,
+  storeId, settings, onSettings, methods, invoice, onEdit, onUpdate, initialStatusAction,
 }: Props) {
   const [next, setNext] = useState("");
   const [month, setMonth] = useState("");
   const [confirmClose, setConfirmClose] = useState(false);
   const [events, setEvents] = useState<FolioEvent[] | null>(null);
   const [eventsError, setEventsError] = useState("");
-  const [statusAction, setStatusAction] = useState<"cancelled" | "reopened" | null>(null);
+  const [statusAction, setStatusAction] = useState<"cancelled" | "reopened" | null>(initialStatusAction ?? null);
   const [reason, setReason] = useState("");
   const [amount, setAmount] = useState("");
   const [methodId, setMethodId] = useState("");
@@ -84,7 +85,7 @@ export default function LuxuryFolioControls({
   const paymentId = useRef<string | null>(null);
   const invoiceId = invoice?.id;
   const revision = invoice?.revision;
-  const issuedOn = invoice ? easternToday(new Date(invoice.created_at)) : "";
+  const issuedOn = invoice?.issued_on ?? "";
   const closed = invoice ? folioIsClosed(invoice, settings) : false;
   const months = Object.keys(settings.closedMonths).sort().reverse();
   const open = invoice && !invoice.is_test && !invoice.cancelled_at && !closed;

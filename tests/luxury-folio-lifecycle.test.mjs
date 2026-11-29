@@ -110,6 +110,8 @@ test('Luxury operational folios preserve their number, payments and audit throug
     await db.exec(readFileSync(new URL('../supabase/migrations/20261128210000_luxury_contact_directory.sql', import.meta.url), 'utf8'));
     await db.exec(readFileSync(new URL('../supabase/migrations/20261129020000_luxury_configurable_shipping_tariffs.sql', import.meta.url), 'utf8')
       .replaceAll('now()', "current_setting('test.clock')::timestamptz"));
+    await db.exec(readFileSync(new URL('../supabase/migrations/20261129031000_luxury_folio_issue_dates.sql', import.meta.url), 'utf8')
+      .replaceAll('now()', "current_setting('test.clock')::timestamptz"));
     const scalar = async (sql, params = []) => (await db.query(`select ${sql} as value`, params)).rows[0].value;
     const getService = code => scalar("(select id from shipping_service_types where store_id=$1 and code=$2)", [store,code]);
     const seaPromo = await getService('luxury-offer-sea-55');
@@ -315,7 +317,7 @@ test('Luxury operational folios preserve their number, payments and audit throug
     assert.equal(await stock(), 22);
 
     await db.exec(`reset role; update luxury_service_folios set is_test = false,
-      created_at = current_setting('test.clock')::timestamptz where id = '${historicalProductFolio}'`);
+      created_at = current_setting('test.clock')::timestamptz, issued_on = current_setting('test.clock')::date where id = '${historicalProductFolio}'`);
     await asUser(owner);
     const historical = await write(historicalProductFolio, [{ existingIndex: 0, units: 3 }], 3000, null, 0);
     assert.equal(await stock(), 20);
@@ -416,6 +418,34 @@ test('Luxury operational folios preserve their number, payments and audit throug
     await asUser(outsider);
     await assert.rejects(directoryFor(customer), /No tienes acceso/);
     await assert.rejects(updateRecipient(customer), /No tienes acceso/);
+
+    const backdated = randomUUID();
+    const datedWrite = (on, revision = null, payments = []) => scalar(
+      'to_jsonb(write_luxury_service_folio_dated($1,$2,$3,null,$4::jsonb,$5,$6::jsonb,null,$7,$8))',
+      [backdated,store,customer,JSON.stringify(revision === null ? [service] : [{ existingIndex: 0 }]),20000,
+        JSON.stringify(payments),revision,on]);
+    await db.exec("select set_config('test.clock','2027-03-05T16:00:00Z',false)");
+    await asUser(operator);
+    await assert.rejects(datedWrite('2027-02-23'), /administrador/);
+    await asUser(owner);
+    await assert.rejects(datedWrite('2027-03-06'), /futura/);
+    const receipt = await datedWrite('2027-02-23',null,[payment(5000,'2027-02-24')]);
+    assert.equal(receipt.issued_on,'2027-02-23');
+    assert.equal(receipt.created_at.slice(0,10),'2027-03-05');
+    const reportRange = await report('2027-02-23','2027-02-24');
+    assert.equal(reportRange.billed,20000);
+    assert.equal(reportRange.received,5000);
+    await assert.rejects(datedWrite('2027-02-25',receipt.revision), /posterior a un pago/);
+    const correctedDate = await datedWrite('2027-02-22',receipt.revision);
+    assert.equal(correctedDate.issued_on,'2027-02-22');
+    assert.equal(correctedDate.created_at,receipt.created_at);
+    const datedToken = await getLink(backdated);
+    await db.exec('reset role; set role service_role');
+    assert.equal((await readDocument(datedToken)).issued_on,'2027-02-22');
+    await asUser(owner);
+    const cancelledBackdated = await status(correctedDate,'cancelled');
+    assert.ok(cancelledBackdated.cancelled_at);
+    assert.equal((await report('2027-02-22','2027-02-24')).billed,0);
 
     await asUser(outsider);
     await assert.rejects(getLink(invoiceId), /No tienes acceso/);

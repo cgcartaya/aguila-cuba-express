@@ -1,14 +1,14 @@
 "use client";
 
 import Image from "next/image";
-import { Eye, Plus, Search } from "lucide-react";
+import { Plus, Search } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
 import { supabase } from "@/lib/supabase";
 import LuxuryFolioControls, { easternToday, publicPaymentMethods, type FolioSettings, folioIsClosed } from "./LuxuryFolioControls";
 import { luxuryCountryRate, luxuryOfferRegularRate, quoteLuxuryBulto, remittanceFeeCents } from "@/lib/luxury/folio-pricing";
 import { luxuryFolioServices, type LuxuryFolioService } from "@/lib/luxury/folio-services";
 import LuxuryFolioDocumentActions from "./LuxuryFolioDocumentActions";
-import { folioDocumentInfo, folioShippingBlocks, type FolioDocumentDetails } from "@/lib/luxury/folio-document";
+import { folioPaymentDate, folioDocumentInfo, folioShippingBlocks, type FolioDocumentDetails } from "@/lib/luxury/folio-document";
 import LuxuryFolioSupplierCosts from "./LuxuryFolioSupplierCosts";
 import PhysicalProductsEditor from "./PhysicalProductsEditor";
 import { normalizeCustomsCharges, type CustomsCharge } from "@/lib/shipping/customs-charges";
@@ -87,6 +87,7 @@ export type Folio = {
   sender_contact?: PrintContact | null;
   recipient_contacts?: Record<string, PrintContact>;
   created_at: string;
+  issued_on: string;
   total_cents: number;
   lines: (Omit<Line, "id"> & { cents: number })[];
 };
@@ -108,20 +109,6 @@ type HistoryFilters = {
   serviceKind?: string; paymentStatus?: string; scope?: "test" | "all";
 };
 const emptyFilters: HistoryFilters = { search: "", from: "", to: "" };
-const easternOffset = new Intl.DateTimeFormat("en-US", {
-  timeZone: "America/New_York", timeZoneName: "longOffset",
-});
-
-// Eastern midnight uses the offset in effect before the early-morning DST transition.
-function easternMidnight(date: string, nextDay = false) {
-  const midnightUtc = new Date(date + "T00:00:00Z");
-  if (nextDay) midnightUtc.setUTCDate(midnightUtc.getUTCDate() + 1);
-  const day = midnightUtc.toISOString().slice(0, 10);
-  midnightUtc.setUTCHours(5);
-  const offset = easternOffset.formatToParts(midnightUtc).find(part => part.type === "timeZoneName")?.value.slice(3);
-  return day + "T00:00:00" + offset;
-}
-
 const historyPageSize = 15;
 const dateFormat = new Intl.DateTimeFormat("es-US", { dateStyle: "medium", timeZone: "America/New_York" });
 const folioLabel = (number: number) => String(number).padStart(6, "0");
@@ -158,6 +145,8 @@ export default function LuxuryInvoicePreview({
   const [products, setProducts] = useState<PhysicalProductLine[]>([]);
   const [customs, setCustoms] = useState<CustomsCharge[]>([]);
   const [lineError, setLineError] = useState("");
+  const [issuedOn, setIssuedOn] = useState("");
+  const [quickStatusAction, setQuickStatusAction] = useState<"cancelled" | "reopened" | null>(null);
   const [editing, setEditing] = useState<Folio | null>(null);
   const [folioNumber, setFolioNumber] = useState("");
   const [folioSettings, setFolioSettings] = useState<FolioSettings | null>(null);
@@ -209,6 +198,7 @@ export default function LuxuryInvoicePreview({
   }, [loadSettings]);
 
   function startEdit(invoice: Folio) {
+    setIssuedOn(invoice.issued_on);
     setEditing(invoice);
     setCustomer({ id: invoice.customer_id, name: invoice.customer_name });
     setContact(null);
@@ -220,6 +210,7 @@ export default function LuxuryInvoicePreview({
     setLines(invoice.lines.map((line, existingIndex) => ({ ...line, existingIndex, id: crypto.randomUUID() })));
     setPayments([]);
     setSaved(null);
+    setQuickStatusAction(null);
     setHistory(null);
     setError("");
   }
@@ -227,6 +218,7 @@ export default function LuxuryInvoicePreview({
   function clearDraft() {
     request.current = null;
     setEditing(null);
+    setIssuedOn("");
     setFolioNumber("");
     setLines([]);
     setPayments([]);
@@ -265,12 +257,13 @@ export default function LuxuryInvoicePreview({
     setError("");
     request.current ??= editing?.id ?? crypto.randomUUID();
     try {
-      const { data, error: cause } = await supabase.rpc("write_luxury_service_folio", {
+      const { data, error: cause } = await supabase.rpc("write_luxury_service_folio_dated", {
         p_id: request.current, p_store: picker.storeId, p_customer: customer.id,
         p_trip: lines.some(line => line.kind === "shipment") ? tripId || null : null,
         p_lines: lines, p_total_cents: total,
         p_number: editing || !folioNumber ? null : Number(folioNumber),
         p_revision: editing?.revision ?? null,
+        p_issued_on: issuedOn || null,
         p_payments: payments.map((payment, index) => ({
           id: payment.id, methodId: payment.methodId, publicMethod: payment.publicMethod,
           receivedOn: payment.receivedOn, cents: paymentCents[index], reference: payment.reference,
@@ -294,7 +287,7 @@ export default function LuxuryInvoicePreview({
     setError("");
     try {
       const start = nextPage * historyPageSize;
-      let query = supabase.from("luxury_service_folios").select("id,folio,customer_id,customer_name,created_at,total_cents,lines,sender_contact,recipient_contacts,payments,paid_cents,payment_control,is_test,revision,cancelled_at,reopened_at,trip_id,document_details")
+      let query = supabase.from("luxury_service_folios").select("id,folio,customer_id,customer_name,created_at,issued_on,total_cents,lines,sender_contact,recipient_contacts,payments,paid_cents,payment_control,is_test,revision,cancelled_at,reopened_at,trip_id,document_details")
         .eq("store_id", picker.storeId);
       if (criteria.scope !== "all") query = query.eq("is_test", criteria.scope === "test");
       const search = criteria.search.trim();
@@ -308,8 +301,8 @@ export default function LuxuryInvoicePreview({
       if (criteria.methodId) query = query.contains("payments", JSON.stringify([{ methodId: criteria.methodId }]));
       if (criteria.serviceKind) query = query.contains("lines", JSON.stringify([{ kind: criteria.serviceKind }]));
       if (criteria.paymentStatus) query = query.eq("payment_status", criteria.paymentStatus).is("cancelled_at", null);
-      if (criteria.from) query = query.gte("created_at", easternMidnight(criteria.from));
-      if (criteria.to) query = query.lt("created_at", easternMidnight(criteria.to, true));
+      if (criteria.from) query = query.gte("issued_on", criteria.from);
+      if (criteria.to) query = query.lte("issued_on", criteria.to);
       const { data, error: cause } = await query.order("folio", { ascending: false })
         .range(start, start + historyPageSize).returns<Folio[]>();
       if (cause) throw new Error(cause.message);
@@ -432,7 +425,7 @@ export default function LuxuryInvoicePreview({
         </ul>
       </section>}
       {folioSettings && <LuxuryFolioControls key={saved.id} storeId={picker.storeId} settings={folioSettings}
-        invoice={saved} methods={methods} onSettings={setFolioSettings} onUpdate={setSaved}
+        invoice={saved} initialStatusAction={quickStatusAction} methods={methods} onSettings={setFolioSettings} onUpdate={setSaved}
         onEdit={!editing && !lines.length ? startEdit : undefined} />}
       <LuxuryFolioDocumentActions key={saved.id} storeId={picker.storeId} invoice={saved} onUpdate={setSaved}
         canEdit={Boolean(folioSettings && !saved.is_test && !saved.cancelled_at && !folioIsClosed(saved, folioSettings))} />
@@ -501,23 +494,37 @@ export default function LuxuryInvoicePreview({
             <thead className="bg-slate-100 text-slate-900"><tr>
               <th scope="col" className="px-5 py-3.5">Folio</th>
               <th scope="col" className="px-5 py-3.5">Cliente</th>
-              <th scope="col" className="px-5 py-3.5">Fecha</th>
+              <th scope="col" className="px-5 py-3.5">Emisión</th>
               <th scope="col" className="px-3 py-3.5">Conceptos</th>
               <th scope="col" className="px-3 py-3.5">Proveedores</th>
               <th scope="col" className="px-3 py-3.5">Formas de pago</th>
               <th scope="col" className="px-5 py-3.5 text-right">Total (USD)</th>
               <th scope="col" className="px-5 py-3.5 text-right">Pagado</th>
               <th scope="col" className="px-5 py-3.5 text-right">Saldo registrado</th>
-              <th scope="col" className="px-5 py-3.5"><span className="sr-only">Acciones</span></th>
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
               {history.map(invoice => <tr key={invoice.id} className="hover:bg-amber-50/40">
                 <th scope="row" className="px-5 py-4 font-black tabular-nums text-[#061b3a]">{folioLabel(invoice.folio)}
                   {invoice.is_test && <span className="block text-xs text-slate-600">De prueba</span>}
                   {invoice.cancelled_at && <span className="block text-xs text-red-700">Cancelado</span>}
+                  <div className="mt-2 flex flex-wrap gap-x-3 gap-y-2 text-xs">
+                    <button type="button" className="text-blue-800 underline" onClick={() => {
+                      setQuickStatusAction(null);
+                      setSaved(invoice);
+                    }} aria-label={`Ver folio ${folioLabel(invoice.folio)}`}>Ver</button>
+                    {folioSettings && !invoice.is_test && !invoice.cancelled_at && <>
+                      {!folioIsClosed(invoice, folioSettings) && !editing && !lines.length && (
+                        <button type="button" className="text-blue-800 underline" onClick={() => startEdit(invoice)}>Editar</button>
+                      )}
+                      {folioSettings.canManage && <button type="button" className="text-red-800 underline" onClick={() => {
+                        setQuickStatusAction(folioIsClosed(invoice, folioSettings) ? "reopened" : "cancelled");
+                        setSaved(invoice);
+                      }}>{folioIsClosed(invoice, folioSettings) ? "Reabrir" : "Cancelar"}</button>}
+                    </>}
+                  </div>
                 </th>
                 <td className="px-5 py-4 font-medium text-slate-900">{invoice.customer_name}</td>
-                <td className="whitespace-nowrap px-5 py-4 text-slate-600">{dateFormat.format(new Date(invoice.created_at))}</td>
+                <td className="whitespace-nowrap px-5 py-4 text-slate-600">{folioPaymentDate(invoice.issued_on)}</td>
                 <td className="px-3 py-4"><HistoryValues values={invoice.lines.map(line => line.description)} /></td>
                 <td className="px-3 py-4"><HistoryValues values={invoice.lines.map(line => line.providerName)} /></td>
                 <td className="px-3 py-4"><HistoryValues preserveRepeated values={(invoice.payments ?? []).map(payment =>
@@ -525,12 +532,6 @@ export default function LuxuryInvoicePreview({
                 <td className="whitespace-nowrap px-5 py-4 text-right font-black tabular-nums text-[#061b3a]">{currency.format(invoice.total_cents / 100)}</td>
                 <td className="whitespace-nowrap px-5 py-4 text-right">{invoice.payment_control ? currency.format((invoice.paid_cents ?? 0) / 100) : "—"}</td>
                 <td className="whitespace-nowrap px-5 py-4 text-right">{invoice.payment_control && !invoice.cancelled_at ? currency.format((invoice.total_cents - (invoice.paid_cents ?? 0)) / 100) : "—"}</td>
-                <td className="px-5 py-4 text-right">
-                  <button type="button" className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg border border-amber-700 px-3 py-2 font-bold text-slate-900 hover:bg-amber-50"
-                    aria-label={"Ver factura " + folioLabel(invoice.folio)} onClick={() => setSaved(invoice)}>
-                    <Eye size={17} className="text-amber-800" aria-hidden="true" /> Ver factura
-                  </button>
-                </td>
               </tr>)}
             </tbody>
           </table>
@@ -562,6 +563,15 @@ export default function LuxuryInvoicePreview({
         ? "Deja el campo vacío para usar el siguiente consecutivo o escribe el número para esta factura."
         : "Un administrador debe configurar el próximo folio antes de emitir."}</p>
     </div>}
+    <div className={card}>
+      <label className="block max-w-xs text-sm font-bold">Fecha de emisión
+        <input className={field} type="date" value={issuedOn || easternToday()} max={easternToday()} required
+          readOnly={!folioSettings?.canManage} onChange={event => setIssuedOn(event.target.value)} />
+      </label>
+      <p className="text-sm text-slate-600">{editing
+        ? `Registro en Perla · ${dateFormat.format(new Date(editing.created_at))}`
+        : "Usa la fecha de la factura original si estás cargando un folio atrasado."}</p>
+    </div>
     <div id="luxury-invoice-customer" className="scroll-mt-24"><CustomerRecipientPicker {...picker} inlineRecipientSelection onApply={applyContact} /></div>
     {customer && !sameCustomer && <p role="alert" className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
       Vuelve a seleccionar a {customer.name} para añadir renglones a esta factura.
@@ -776,7 +786,7 @@ export default function LuxuryInvoicePreview({
             </select>
           </label>
           <label className="text-sm font-bold">Fecha del pago
-            <input className={field} type="date" value={payment.receivedOn} min={easternToday()} max={easternToday()}
+            <input className={field} type="date" value={payment.receivedOn} min={issuedOn || easternToday()} max={easternToday()}
               onChange={event => editPayment(payment.id, { receivedOn: event.target.value })} />
           </label>
           <label className="text-sm font-bold">Importe (USD)
@@ -788,7 +798,7 @@ export default function LuxuryInvoicePreview({
           <button type="button" className="rounded-lg border px-3 py-2" onClick={() => setPayments(current => current.filter(item => item.id !== payment.id))}>Quitar pago</button>
         </div>)}
         <button type="button" disabled={!methods.some(option => option.active) || payments.length >= 30} className="rounded-lg border px-3 py-2 font-bold disabled:opacity-50"
-          onClick={() => setPayments(current => [...current, { id: crypto.randomUUID(), methodId: "", publicMethod: "", receivedOn: easternToday(),
+          onClick={() => setPayments(current => [...current, { id: crypto.randomUUID(), methodId: "", publicMethod: "", receivedOn: issuedOn || easternToday(),
             amount: (Math.max(0, total - paid) / 100).toFixed(2), reference: "" }])}>Agregar pago</button>
         {!methods.some(option => option.active) && !optionsError && <p className="text-sm text-slate-600">Agrega una opción en Folios → Formas de pago.</p>}
         {payments.length > 0 && <p className="text-sm font-bold">Pagado {currency.format(paid / 100)} · Saldo {currency.format((total - paid) / 100)}</p>}
@@ -838,7 +848,7 @@ function CompactInvoice({ invoice }: { invoice: Folio }) {
       </div>
       <div className="shrink-0 sm:text-right">
         <p className="font-black">Factura · Folio {folioLabel(invoice.folio)}</p>
-        <p>{dateFormat.format(new Date(invoice.created_at))}</p>
+        <p>{folioPaymentDate(invoice.issued_on)}</p>
         {invoice.is_test && <p className="font-bold">Folio de prueba</p>}
         {invoice.cancelled_at && <p className="font-bold text-red-700">Factura cancelada</p>}
       </div>
