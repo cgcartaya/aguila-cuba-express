@@ -17,6 +17,7 @@ export type FolioDocumentDetails = {
 
 export type FolioDocumentLine = {
   kind: string;
+  serviceOn?: string;
   description: string;
   units: number;
   unit: string;
@@ -46,6 +47,7 @@ export type FolioDocument = {
   document_details?: FolioDocumentDetails | null;
   created_at: string;
   issued_on?: string;
+  customer_due_on?: string | null;
   is_test?: boolean;
   cancelled_at?: string | null;
   total_cents: number;
@@ -114,6 +116,7 @@ export function folioShippingBlocks(invoice: FolioDocument) {
 
 export function folioLineDetails(line: FolioDocumentLine) {
   const details: string[] = [];
+  if (line.serviceOn) details.push(`Fecha del servicio · ${folioPaymentDate(line.serviceOn)}`);
   if (line.remittanceFeeCents !== undefined) details.push(`Cargo de remesa · ${folioMoney(line.remittanceFeeCents)}`);
   if (line.returningOffer) {
     details.push(`${Math.min(line.units, line.offerLimitLb ?? 70)} lb × ${folioMoney(Math.round((line.offerRate ?? 0) * 100))} · ${folioMoney(line.offerCents ?? 0)}`);

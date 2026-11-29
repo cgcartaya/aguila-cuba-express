@@ -29,7 +29,7 @@ export function easternToday(date = new Date()) {
 
 export function earliestFolioPaymentDate(issuedOn: string) {
   const date = new Date(`${issuedOn}T00:00:00Z`);
-  date.setUTCDate(date.getUTCDate() - 4);
+  date.setUTCDate(date.getUTCDate() - 45);
   return date.toISOString().slice(0, 10);
 }
 
@@ -235,7 +235,7 @@ export default function LuxuryFolioControls({
         </select>
       </label>
       <label className="text-sm font-bold">Fecha del pago
-        <span className="block text-xs font-normal text-slate-600">Hasta 4 días antes de la emisión.</span>
+        <span className="block text-xs font-normal text-slate-600">Hasta 45 días antes de la emisión.</span>
         <input className={input} type="date" required min={earliestFolioPaymentDate(issuedOn)} max={easternToday()} value={receivedOn} onChange={event => setReceivedOn(event.target.value)} />
       </label>
       <label className="text-sm font-bold">Importe (USD)

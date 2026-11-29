@@ -18,6 +18,12 @@ type MoneyReport = {
   services: { service: string; billed: number; costs: number }[];
   expenseCategories: { category: string; count: number; cents: number }[];
 };
+type Schedule = {
+  revenue: { month: string; billed: number }[];
+  alerts: { party: "customer" | "supplier"; folio: number; name: string; due_on: string | null; balance: number;
+    status: "overdue" | "soon" | "pending" }[];
+};
+const dueStatus = { overdue: "Vencido", soon: "Vence en 7 días o menos", pending: "Pendiente" } as const;
 type Expense = { id: string; description: string; category: string; cents: number; paid_on: string; method: string; reference?: string };
 const serviceNames: Record<string, string> = {
   remittance: "Remesas", product: "Tienda física", customs: "Aduana", pickup: "Recogida",
@@ -41,6 +47,7 @@ const expensePageSize = 20;
 function FinanceReport({ storeId }: { storeId: string }) {
   const [filters, setFilters] = useState({ from: "", until: "" });
   const [range, setRange] = useState(filters);
+  const [schedule, setSchedule] = useState<Schedule | null>(null);
   const [report, setReport] = useState<MoneyReport | null>(null);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [expensePage, setExpensePage] = useState(0);
@@ -61,10 +68,12 @@ function FinanceReport({ storeId }: { storeId: string }) {
       const offset = expensePage * expensePageSize;
       void Promise.all([
         supabase.rpc("get_luxury_finance_report", { p_store: storeId, p_from: range.from || null, p_until: range.until || null }),
+        supabase.rpc("get_luxury_folio_schedule_report", { p_store: storeId, p_from: range.from || null, p_until: range.until || null }),
         query.order("paid_on", { ascending: false }).order("id").range(offset, offset + expensePageSize).returns<Expense[]>(),
-      ]).then(([stats, expenseRows]) => {
+      ]).then(([stats, dates, expenseRows]) => {
         if (!active) return;
-        setError(stats.error?.message || expenseRows.error?.message || "");
+        setError(stats.error?.message || dates.error?.message || expenseRows.error?.message || "");
+        setSchedule(dates.error ? null : dates.data as Schedule);
         setReport(stats.error ? null : stats.data as MoneyReport);
         setExpenses((expenseRows.data ?? []).slice(0, expensePageSize));
         setExpenseMore((expenseRows.data?.length ?? 0) > expensePageSize);
@@ -117,6 +126,16 @@ function FinanceReport({ storeId }: { storeId: string }) {
       {report.undatedReceipts > 0 && <p className="text-sm text-amber-900">
         Cobros históricos sin fecha registrada · {financeMoney(report.undatedReceipts)}. Se muestran por separado del flujo por período.
       </p>}
+      {schedule && <>
+        <FinanceTable title="Vencimientos pendientes" headers={["Cuenta", "Folio", "Cliente o proveedor", "Vence", "Estado", "Saldo"]}
+          rows={schedule.alerts.map(row => [row.party === "customer" ? "Por cobrar" : "Por pagar",
+            String(row.folio).padStart(6, "0"), row.name, row.due_on ?? "Sin fecha",
+            <span key="status" className={row.status === "overdue" ? "font-bold text-red-700" : row.status === "soon" ? "font-bold text-amber-800" : ""}>
+              {dueStatus[row.status]}
+            </span>, financeMoney(row.balance)])} />
+        <FinanceTable title="Ingresos por fecha del servicio" headers={["Mes del servicio", "Importe de los conceptos"]}
+          rows={schedule.revenue.map(row => [row.month, financeMoney(row.billed)])} />
+      </>}
       <FinanceTable title="Comparación mensual" headers={["Mes", "Facturado", "Cobrado", "Pagado a proveedores", "Gastos", "Clientes nuevos", "Clientes recurrentes"]}
         rows={report.monthly.map(row => [row.month, financeMoney(row.billed), financeMoney(row.received), financeMoney(row.supplier_paid),
           financeMoney(row.expenses), row.new_customers, row.returning_customers])} />

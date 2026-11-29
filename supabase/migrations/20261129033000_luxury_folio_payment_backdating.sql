@@ -1,3 +1,6 @@
+alter table public.luxury_service_folios add column customer_due_on date;
+alter table public.luxury_folio_supplier_costs add column due_on date;
+
 create or replace function private.luxury_folio_payment(p_store uuid, p_payment jsonb, p_issue_date date)
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare
@@ -9,8 +12,8 @@ declare
 begin
   if payment_id is null or amount is null or amount not between 1 and 10000000000 or amount <> trunc(amount)
     then raise exception 'El importe del pago no es válido.'; end if;
-  if received_on is null or received_on < p_issue_date - 4 or received_on > (now() at time zone 'America/New_York')::date
-    then raise exception 'La fecha del pago puede ser hasta cuatro días antes de la emisión y no puede ser futura.'; end if;
+  if received_on is null or received_on < p_issue_date - 45 or received_on > (now() at time zone 'America/New_York')::date
+    then raise exception 'La fecha del pago puede ser hasta 45 días antes de la emisión y no puede ser futura.'; end if;
   if exists (select 1 from private.luxury_folio_months
     where store_id = p_store and month = date_trunc('month', received_on)::date)
     then raise exception 'La fecha del pago pertenece a un mes cerrado.'; end if;
@@ -26,8 +29,8 @@ begin
 end;
 $$;
 
-create or replace function public.write_luxury_service_folio_dated(
-  p_id uuid, p_store uuid, p_customer uuid, p_trip uuid, p_lines jsonb, p_total_cents bigint, p_payments jsonb, p_number bigint, p_revision integer, p_issued_on date
+create function public.write_luxury_service_folio_schedule(
+  p_id uuid, p_store uuid, p_customer uuid, p_trip uuid, p_lines jsonb, p_total_cents bigint, p_payments jsonb, p_number bigint, p_revision integer, p_issued_on date, p_customer_due_on date
 )
 returns public.luxury_service_folios language plpgsql security definer set search_path='' as $$
 declare
@@ -45,6 +48,8 @@ declare
   paid bigint := 0;
   today date := (now() at time zone 'America/New_York')::date;
   issue_date date;
+  service_on date;
+  country uuid;
   suggested_number bigint;
   folio_number bigint;
   existing_index integer;
@@ -73,6 +78,8 @@ begin
   select * into saved from public.luxury_service_folios where id = p_id and store_id = p_store for update;
   if p_revision is null and found then return saved; end if;
   issue_date := coalesce(p_issued_on, case when p_revision is not null then saved.issued_on end, today);
+  if p_customer_due_on is not null and (not isfinite(p_customer_due_on) or p_customer_due_on < issue_date)
+    then raise exception 'El vencimiento del cliente debe ser igual o posterior a la emisión.'; end if;
   if not isfinite(issue_date) or issue_date > today then raise exception 'La fecha de emisión no puede ser futura.'; end if;
   if issue_date is distinct from coalesce(saved.issued_on,today) and not private.can_manage_luxury_folios(p_store)
     then raise exception 'Solo un administrador puede cambiar la fecha de emisión.'; end if;
@@ -101,12 +108,12 @@ begin
         and month=date_trunc('month',issue_date)::date)
         then raise exception 'El mes de la nueva fecha de emisión está cerrado.'; end if;
       if exists (select 1 from jsonb_array_elements(saved.payments) payment_row
-        where (payment_row->>'receivedOn')::date < issue_date - 4)
-        then raise exception 'La fecha de emisión no puede quedar más de cuatro días después de un pago registrado.'; end if;
+        where (payment_row->>'receivedOn')::date < issue_date - 45)
+        then raise exception 'La fecha de emisión no puede quedar más de 45 días después de un pago registrado.'; end if;
     end if;
     customer_name := saved.customer_name;
     paid := saved.paid_cents;
-    previous_detail := jsonb_build_object('lines', saved.lines, 'totalCents', saved.total_cents, 'tripId', saved.trip_id, 'issuedOn', saved.issued_on);
+    previous_detail := jsonb_build_object('lines', saved.lines, 'totalCents', saved.total_cents, 'tripId', saved.trip_id, 'issuedOn', saved.issued_on, 'customerDueOn', saved.customer_due_on);
   end if;
   if p_trip is not null and (p_revision is null or p_trip is distinct from saved.trip_id) and not exists (select 1 from public.shipping_trips t
     where t.id = p_trip and t.store_id = p_store and t.deleted_at is null) then
@@ -117,6 +124,9 @@ begin
 
   for line in select value from jsonb_array_elements(p_lines) loop
     destination := null;
+    recipient := null;
+    service_on := nullif(line->>'serviceOn','')::date;
+    if service_on is not null and not isfinite(service_on) then raise exception 'Fecha del servicio inválida.'; end if;
     detail := '{}';
     provider_name := null;
     existing_index := (line->>'existingIndex')::integer;
@@ -144,12 +154,16 @@ begin
         previous_line := previous_line || jsonb_build_object('units', units,
           'cents', round(units * (previous_line->>'unitPrice')::numeric * 100)::bigint);
       end if;
+      if line ? 'serviceOn' then
+        previous_line := previous_line - 'serviceOn';
+        if service_on is not null then previous_line := previous_line || jsonb_build_object('serviceOn',service_on); end if;
+      end if;
       total := total + (previous_line->>'cents')::bigint;
       canonical := canonical || jsonb_build_array(previous_line || jsonb_build_object(
         'providerId', nullif(line->>'providerId',''), 'providerName', provider_name));
       continue;
     end if;
-    if line->>'recipientId' is not null or line->>'kind' in ('shipment','customs','remittance') then
+    if nullif(line->>'recipientId','') is not null then
       select r.* into recipient from public.shipping_recipients r
       where r.id = (line->>'recipientId')::uuid and r.store_id = p_store and r.is_active;
       if not found then raise exception 'Selecciona un destinatario activo del directorio de Luxury.'; end if;
@@ -159,9 +173,11 @@ begin
       select * into service from public.shipping_service_types
         where id = (line->>'serviceId')::uuid and store_id = p_store and is_active and code like 'luxury-%';
       if not found then raise exception 'La modalidad ya no está disponible.'; end if;
+      country := coalesce(recipient.country_id, (select id from public.shipping_countries
+        where store_id=p_store and code='CU' order by id limit 1));
       select * into rate from public.shipping_rates
         where store_id = p_store and service_type_id = service.id and is_active
-          and scope_type = 'country' and country_id = recipient.country_id
+          and scope_type = 'country' and country_id = country
         order by priority, id limit 1;
       if not found then raise exception 'No hay tarifa para este destino.'; end if;
       units := (line->>'units')::numeric;
@@ -285,8 +301,8 @@ begin
       'kind', line->>'kind', 'description', description, 'destination', destination,
       'providerId', nullif(line->>'providerId',''), 'providerName', provider_name,
       'productId', line->>'productId', 'groupId', line->>'groupId',
-      'recipientId', line->>'recipientId', 'serviceId', line->>'serviceId',
-      'units', units, 'unit', unit, 'unitPrice', price, 'cents', cents) || detail);
+      'recipientId', nullif(line->>'recipientId',''), 'serviceId', line->>'serviceId',
+      'units', units, 'unit', unit, 'unitPrice', price, 'cents', cents) || detail || jsonb_strip_nulls(jsonb_build_object('serviceOn',service_on)));
   end loop;
   if total <= 0 then raise exception 'El total de la factura debe ser mayor que cero.'; end if;
   if total is distinct from p_total_cents then raise exception 'El total cambió. Revisa los precios antes de guardar.'; end if;
@@ -302,20 +318,116 @@ begin
   if paid > total then raise exception 'Los pagos superan el total de la factura.'; end if;
   if p_revision is null then
     insert into public.luxury_service_folios
-      (id, store_id, folio, customer_id, customer_name, trip_id, lines, total_cents, created_by, payments, paid_cents, payment_control, issued_on)
-      values (p_id, p_store, folio_number, p_customer, customer_name, p_trip, canonical, total, auth.uid(), payment_snapshot, paid, true, issue_date)
+      (id, store_id, folio, customer_id, customer_name, trip_id, lines, total_cents, created_by, payments, paid_cents, payment_control, issued_on, customer_due_on)
+      values (p_id, p_store, folio_number, p_customer, customer_name, p_trip, canonical, total, auth.uid(), payment_snapshot, paid, true, issue_date, p_customer_due_on)
       returning * into saved;
     update private.luxury_folio_sequences set next_number = greatest(next_number, folio_number + 1) where store_id = p_store;
     insert into public.luxury_folio_events(store_id, folio_id, action, actor, detail)
-      values (p_store, p_id, 'issued', auth.uid(), jsonb_build_object('totalCents', total, 'issuedOn', issue_date, 'payments', payment_snapshot));
+      values (p_store, p_id, 'issued', auth.uid(), jsonb_build_object('totalCents', total, 'issuedOn', issue_date, 'customerDueOn', p_customer_due_on, 'payments', payment_snapshot));
   else
     update public.luxury_service_folios set
-      trip_id = p_trip, lines = canonical, total_cents = total, issued_on = issue_date, revision = revision + 1
+      trip_id = p_trip, lines = canonical, total_cents = total, issued_on = issue_date, customer_due_on = p_customer_due_on, revision = revision + 1
       where store_id = p_store and id = p_id returning * into saved;
     insert into public.luxury_folio_events(store_id, folio_id, action, actor, detail)
       values (p_store, p_id, 'edited', auth.uid(), jsonb_build_object('before', previous_detail, 'after',
-        jsonb_build_object('lines', canonical, 'totalCents', total, 'tripId', p_trip, 'issuedOn', issue_date)));
+        jsonb_build_object('lines', canonical, 'totalCents', total, 'tripId', p_trip, 'issuedOn', issue_date, 'customerDueOn', p_customer_due_on)));
   end if;
   return saved;
 end;
+$$;
+
+revoke all on function public.write_luxury_service_folio_schedule(uuid,uuid,uuid,uuid,jsonb,bigint,jsonb,bigint,integer,date,date) from public, anon;
+grant execute on function public.write_luxury_service_folio_schedule(uuid,uuid,uuid,uuid,jsonb,bigint,jsonb,bigint,integer,date,date) to authenticated;
+
+create or replace function public.write_luxury_service_folio_dated(
+  p_id uuid,p_store uuid,p_customer uuid,p_trip uuid,p_lines jsonb,p_total_cents bigint,p_payments jsonb,p_number bigint,p_revision integer,p_issued_on date
+)
+returns public.luxury_service_folios language sql set search_path='' as $$
+  select public.write_luxury_service_folio_schedule(p_id,p_store,p_customer,p_trip,p_lines,p_total_cents,p_payments,p_number,p_revision,p_issued_on,
+    (select customer_due_on from public.luxury_service_folios where id=p_id and store_id=p_store));
+$$;
+
+create function public.set_luxury_supplier_cost_schedule(p_store uuid,p_folio uuid,p_line uuid,p_cents bigint,p_expected bigint,p_due_on date)
+returns void language plpgsql security definer set search_path='' as $$
+declare previous_due date;
+begin
+  perform public.set_luxury_supplier_cost(p_store,p_folio,p_line,p_cents,p_expected);
+  if p_cents is null then return; end if;
+  if p_due_on is not null and (not isfinite(p_due_on) or p_due_on < (
+    select issued_on from public.luxury_service_folios where id=p_folio and store_id=p_store
+  )) then raise exception 'El vencimiento del proveedor debe ser igual o posterior a la emisión.'; end if;
+  select due_on into previous_due from public.luxury_folio_supplier_costs
+    where folio_id=p_folio and line_key=p_line and store_id=p_store;
+  if previous_due is not distinct from p_due_on then return; end if;
+  update public.luxury_folio_supplier_costs set due_on=p_due_on
+    where folio_id=p_folio and line_key=p_line and store_id=p_store;
+  insert into public.luxury_folio_events(store_id,folio_id,action,actor,detail)
+    values(p_store,p_folio,'supplier_cost_changed',auth.uid(),
+      jsonb_build_object('lineKey',p_line,'beforeDueOn',previous_due,'afterDueOn',p_due_on));
+end;
+$$;
+revoke all on function public.set_luxury_supplier_cost_schedule(uuid,uuid,uuid,bigint,bigint,date) from public, anon;
+grant execute on function public.set_luxury_supplier_cost_schedule(uuid,uuid,uuid,bigint,bigint,date) to authenticated;
+
+create function public.get_luxury_folio_schedule_report(p_store uuid,p_from date,p_until date)
+returns jsonb language plpgsql stable security definer set search_path='' as $$
+declare
+  today date := (now() at time zone 'America/New_York')::date;
+  result jsonb;
+begin
+  if not private.can_manage_luxury_folios(p_store) then raise exception 'Se requiere un administrador de Luxury.'; end if;
+  with active as materialized (
+    select * from public.luxury_service_folios where store_id=p_store and not is_test and cancelled_at is null
+  ), revenue as (
+    select to_char(day,'YYYY-MM') as month,sum(cents) as billed
+    from (select coalesce((line->>'serviceOn')::date,f.issued_on) as day,(line->>'cents')::bigint as cents
+      from active f cross join lateral jsonb_array_elements(f.lines) line) movement
+    where (p_from is null or day>=p_from) and (p_until is null or day<=p_until)
+    group by 1
+  ), supplier_paid as (
+    select folio_id,line_key,sum(cents) as cents from public.luxury_folio_supplier_payments
+    where store_id=p_store group by folio_id,line_key
+  ), items as (
+    select 'customer' as party,f.folio,f.customer_name as name,f.customer_due_on as due_on,f.total_cents-f.paid_cents as balance
+      from active f where f.payment_control and f.total_cents>f.paid_cents
+    union all
+    select 'supplier',f.folio,c.provider_name,c.due_on,c.cents-coalesce(p.cents,0)
+      from public.luxury_folio_supplier_costs c join active f on f.id=c.folio_id
+      left join supplier_paid p on p.folio_id=c.folio_id and p.line_key=c.line_key
+      where c.store_id=p_store and c.cents>coalesce(p.cents,0)
+  ), alerts as (
+    select items.*, case when due_on<today then 'overdue' when due_on<=today+7 then 'soon' else 'pending' end as status
+    from items
+  )
+  select jsonb_build_object(
+    'revenue',coalesce((select jsonb_agg(to_jsonb(r) order by month desc) from revenue r),'[]'),
+    'alerts',coalesce((select jsonb_agg(to_jsonb(a) order by due_on nulls last,folio,party,name) from alerts a),'[]')
+  ) into result;
+  return result;
+end;
+$$;
+revoke all on function public.get_luxury_folio_schedule_report(uuid,date,date) from public, anon;
+grant execute on function public.get_luxury_folio_schedule_report(uuid,date,date) to authenticated;
+
+create or replace function public.read_luxury_folio_document(p_token uuid)
+returns jsonb language sql stable security definer set search_path='' as $$
+  select jsonb_build_object(
+    'folio', f.folio, 'created_at', f.created_at, 'issued_on', f.issued_on, 'customer_due_on', f.customer_due_on, 'customer_name', f.customer_name,
+    'sender_contact', f.sender_contact, 'recipient_contacts', f.recipient_contacts,
+    'total_cents', f.total_cents, 'paid_cents', f.paid_cents, 'payment_control', f.payment_control,
+    'cancelled_at', f.cancelled_at, 'document_details', f.document_details,
+    'lines', coalesce((
+      select jsonb_agg(line - array['providerId','providerName','productId','serviceId','groupId','financeKey'] order by position)
+      from jsonb_array_elements(f.lines) with ordinality as item(line, position)
+    ), '[]'),
+    'payments', coalesce((
+      select jsonb_agg(jsonb_build_object('publicMethod', payment->>'publicMethod',
+        'receivedOn', payment->>'receivedOn', 'reference', payment->>'reference', 'cents', payment->'cents') order by position)
+      from jsonb_array_elements(f.payments) with ordinality as item(payment, position)
+    ), '[]')
+  )
+  from private.luxury_folio_document_links link
+  join public.luxury_service_folios f on f.id = link.folio_id
+  join public.stores s on s.id = f.store_id
+  where link.token = p_token and not f.is_test and s.slug = 'luxury-travel-point' and s.is_active;
 $$;
