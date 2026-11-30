@@ -17,14 +17,13 @@ export function luxuryOfferRegularRate(rate: ShippingRate, rates: ShippingRate[]
   return luxuryCountryRate(rates.filter(item => item.transport_mode === rate.transport_mode), service?.id, rate.country_id);
 }
 
-export function quoteLuxuryBulto(rate: ShippingRate, regular: ShippingRate | undefined, weightLb: number, isDurable = false) {
+export function quoteLuxuryBulto(rate: ShippingRate, regular: ShippingRate | undefined, weightLb: number) {
   const limit = Number(rate.luxury_offer_lb);
-  const cap = isDurable ? 100_000 : Number(rate.maximum_weight_lb);
   const regularRate = Number(regular?.rate_per_lb);
   const offerRate = Number(rate.rate_per_lb);
   const hundredths = Math.round(weightLb * 100);
-  if (!Number.isFinite(regularRate) || regularRate <= 0 || limit <= 0 || cap < limit
-    || !Number.isFinite(weightLb) || hundredths < 1 || hundredths > Math.round(cap * 100)
+  if (!Number.isFinite(regularRate) || regularRate <= 0 || limit <= 0
+    || !Number.isFinite(weightLb) || hundredths < 1 || hundredths > 10_000_000
     || Math.abs(weightLb * 100 - hundredths) > 0.000001) return null;
 
   const limitHundredths = Math.round(limit * 100);

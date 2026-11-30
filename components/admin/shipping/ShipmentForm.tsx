@@ -307,7 +307,7 @@ export default function ShipmentForm(props: Props) {
     if (form.contains_package && !form.products_only && !feesOnly && (!form.service_type_id || (!fixedPackage && form.weight_lb <= 0))) return setError("Selecciona el tipo de paquete y un peso mayor que cero.");
     if (form.contains_package && !form.products_only && !feesOnly && usesLuxuryPromotion && !keepLuxuryQuote && !luxuryQuote) {
       return setError(luxuryPromotionRate && luxuryRegular
-        ? `La oferta admite de 0.01 a ${luxuryPromotionRate.maximum_weight_lb} lb por bulto.`
+        ? "Indica un peso válido con hasta dos decimales."
         : "Selecciona el destino y configura las tarifas de oferta y regular en Ajustes de envíos.");
     }
     if (form.contains_package && !form.products_only && !feesOnly && usesLuxuryRate && form.weight_subtotal <= 0) {
@@ -458,7 +458,7 @@ export default function ShipmentForm(props: Props) {
           : <Input label={express ? "Delivery por municipio (USD)" : "Delivery por provincia (USD)"} value={packageDeliveryFee.toFixed(2)} readOnly />)}
         {usesLuxuryPromotion && luxuryPromotionRate && !keepLuxuryQuote && <p className="text-sm font-semibold text-slate-700">
           Primeras {luxuryPromotionRate.luxury_offer_lb} lb a ${Number(luxuryPromotionRate.rate_per_lb).toFixed(2)}/lb,
-          manejo de ${Number(luxuryPromotionRate.fixed_fee).toFixed(2)} por bulto y libras extras a tarifa regular hasta {luxuryPromotionRate.maximum_weight_lb} lb en total.
+          manejo de ${Number(luxuryPromotionRate.fixed_fee).toFixed(2)} por bulto y libras adicionales a tarifa regular. Peso de referencia por bulto: hasta {luxuryPromotionRate.maximum_weight_lb} lb.
         </p>}
         {!xpress && !usesLuxuryPromotion && (fixedPackage ? form.weight_subtotal <= 0 : form.rate_per_lb <= 0) && <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm font-bold text-amber-800">No existe una tarifa para este destino y tipo de paquete. Configúrala en Ajustes de envíos.</div>}
       </>}

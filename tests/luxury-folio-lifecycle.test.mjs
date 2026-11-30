@@ -114,12 +114,13 @@ test('Luxury operational folios preserve their number, payments and audit throug
       .replaceAll('now()', "current_setting('test.clock')::timestamptz"));
     await db.exec(readFileSync(new URL('../supabase/migrations/20261129033000_luxury_folio_payment_backdating.sql', import.meta.url), 'utf8')
       .replaceAll('now()', "current_setting('test.clock')::timestamptz"));
-    await db.exec(readFileSync(new URL('../supabase/migrations/20261130030000_luxury_folio_heavy_durable_shipments.sql', import.meta.url), 'utf8')
+    await db.exec(readFileSync(new URL('../supabase/migrations/20261130030000_luxury_shipping_offer_weight_reference.sql', import.meta.url), 'utf8')
       .replaceAll('now()', "current_setting('test.clock')::timestamptz"));
     const scalar = async (sql, params = []) => (await db.query(`select ${sql} as value`, params)).rows[0].value;
     const getService = code => scalar("(select id from shipping_service_types where store_id=$1 and code=$2)", [store,code]);
     const seaPromo = await getService('luxury-offer-sea-55');
     const airPromo = await getService('luxury-offer-air-special');
+    const gold22 = await getService('luxury-gold-22');
     const seaLuxury = await getService('luxury-offer-sea-luxury');
     const airLuxury = await getService('luxury-offer-air-luxury');
     assert.equal(Number(await scalar("(select count(*) from shipping_service_types where store_id=$1 and is_active)", [store])),12);
@@ -229,11 +230,10 @@ test('Luxury operational folios preserve their number, payments and audit throug
     const cases = await write(randomUUID(), [
       { ...remittance, unitPrice: 99.99 }, { ...remittance, unitPrice: 100 }, { ...remittance, unitPrice: 150 },
       { ...promo, units: 70 }, { ...promo, serviceId: airPromo, units: 100 },
-      { ...promo, serviceId: box, units: 1, returningOffer: false, boxWeightLb: 14.5 },
-    ], 85399);
-    assert.deepEqual(cases.lines.map(line => line.cents), [10999, 11000, 16500, 9000, 33400, 4500]);
-    assert.equal(cases.lines[5].boxWeightLb, 14.5);
-    await assert.rejects(write(randomUUID(), [{ ...promo, units: 100.01 }], 15000), /hasta 100 lb/);
+      { ...promo, serviceId: gold22, units: 1, returningOffer: false, boxWeightLb: 110 },
+    ], 96899);
+    assert.deepEqual(cases.lines.map(line => line.cents), [10999, 11000, 16500, 9000, 33400, 16000]);
+    assert.equal(cases.lines[5].boxWeightLb, 110);
     const heavy = { ...promo, units: 150, cargoType: 'durable' };
     const heavyFolio = await write(randomUUID(), [
       { ...heavy, serviceId: seaLuxury },
@@ -245,8 +245,13 @@ test('Luxury operational folios preserve their number, payments and audit throug
       ['durable', 7000, 15920, 2000, 24920],
       ['durable', 20930, 27920, 2000, 50850],
     ]);
-    await assert.rejects(write(randomUUID(), [{ ...heavy, serviceId: seaLuxury, cargoType: 'general' }], 24920), /hasta 100 lb/);
-    await assert.rejects(write(randomUUID(), [{ ...heavy, serviceId: seaPromo }], 24920), /hasta 100 lb/);
+    const heavyGeneral = await write(randomUUID(), [
+      { ...promo, serviceId: seaLuxury, units: 110, cargoType: 'general' },
+      { ...promo, units: 150 },
+    ], 41880);
+    assert.deepEqual(heavyGeneral.lines.map(line => [line.cargoType, line.cents]), [
+      ['general', 16960], ['general', 24920],
+    ]);
     await assert.rejects(write(randomUUID(), [{ ...promo, serviceId: sea, returningOffer: true }], 10990), /modalidad de oferta/);
     await db.exec('reset role');
     const applied = (await db.query(`insert into shipments(store_id,service_type_id,country_id,contains_package,products_only,
@@ -258,6 +263,8 @@ test('Luxury operational folios preserve their number, payments and audit throug
     const recalculated = await db.query("update shipments set weight_lb=81 where id=$1 returning weight_subtotal::float8 as subtotal",[applied.id]);
     assert.equal(recalculated.rows[0].subtotal,113.10);
     await db.query("update shipping_rates set rate_per_lb=1.99 where service_type_id=$1",[sea]);
+    const heavyShipment = await db.query("update shipments set weight_lb=110 where id=$1 returning weight_subtotal::float8 as subtotal",[applied.id]);
+    assert.equal(heavyShipment.rows[0].subtotal,169.60);
     await asUser(owner);
     const withoutRecipients = await write(randomUUID(), [{ ...remittance, recipientId: null }, { ...promo, recipientId: null }], 19490);
     assert.deepEqual(withoutRecipients.lines.map(line => line.recipientId), [null, null]);
