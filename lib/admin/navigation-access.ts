@@ -1,4 +1,4 @@
-import { isAssignmentOnlyPath, type StoreMembership } from "@/lib/admin/access";
+import { isAssignmentOnlyPath, type AccessStore, type StoreMembership } from "@/lib/admin/access";
 import {
   hasShippingPermission,
   type ShippingPermission,
@@ -49,4 +49,26 @@ export function canAccessAdminPath(
   else if (path === "/admin/shipping" || path.startsWith("/admin/shipping/"))
     permission = "shipping.view";
   return !permission || hasShippingPermission(membership, permission);
+}
+
+export const providersHref = "/admin/settings/providers";
+export const folioProvidersHref = providersHref + "?uso=folios";
+export const shippingProvidersHref = providersHref + "?uso=envios";
+
+export function providerAccess(
+  store: Pick<AccessStore, "id" | "slug" | "module_shipping_enabled"> | null | undefined,
+  membership: StoreMembership | null | undefined,
+  isSuperAdmin: boolean,
+) {
+  const manager = Boolean(store?.module_shipping_enabled && (
+    isSuperAdmin || (membership?.active && membership.store_id === store.id && ["OWNER", "ADMIN"].includes(membership.role))
+  ));
+  return {
+    folios: manager && store?.slug === "luxury-travel-point",
+    shipping: manager && (isSuperAdmin || (
+      membership?.permissions?.["shipping.view"] !== false &&
+      membership?.permissions?.["shipping.settings"] !== false &&
+      membership?.permissions?.["shipping.provider_costs"] !== false
+    )),
+  };
 }

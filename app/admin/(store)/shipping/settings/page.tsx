@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import {
   CheckCircle2,
@@ -26,7 +27,7 @@ import {
 import { ALVAREZ_STORE_ID, isAlvarezShippingService } from "@/lib/shipping/alvarez-policy";
 import { useAdminAccess } from "@/hooks/useAdminAccess";
 import CustomsCatalog from "@/components/admin/shipping/CustomsCatalog";
-import LogisticsProviders from "@/components/admin/shipping/LogisticsProviders";
+import { providerAccess, shippingProvidersHref } from "@/lib/admin/navigation-access";
 import { useStore } from "@/hooks/useStore";
 import { invalidatePublicConfig } from "@/lib/cache/invalidate-public-config";
 import {
@@ -74,16 +75,7 @@ export default function ShippingSettingsPage() {
 
   if (accessLoading || storeLoading) return <p className="p-6" role="status">Cargando ajustes de envíos…</p>;
   if (!activeStore) return <p className="p-6">Selecciona una empresa.</p>;
-  const membership = access?.storeMembership;
-  const canManageProviders = Boolean(activeStore.module_shipping_enabled) && (
-    isSuperAdmin || Boolean(
-      membership?.active && membership.store_id === activeStore.id &&
-      (membership.role === "OWNER" || membership.role === "ADMIN") &&
-      membership.permissions?.["shipping.view"] !== false &&
-      membership.permissions?.["shipping.settings"] !== false &&
-      membership.permissions?.["shipping.provider_costs"] !== false
-    )
-  );
+  const canManageProviders = providerAccess(activeStore, access?.storeMembership, isSuperAdmin).shipping;
   return <AgencyShippingSettings key={activeStore.id} activeStore={activeStore} canManageProviders={canManageProviders} />;
 }
 
@@ -94,7 +86,6 @@ const settingsSections = [
   ["general", "General y remesas"],
   ["fees", "Cargos adicionales"],
   ["customs", "Aranceles"],
-  ["providers", "Proveedores"],
   ["operations", "Estado de envíos"],
 ] as const;
 
@@ -776,17 +767,20 @@ function AgencyShippingSettings({ activeStore, canManageProviders }: {
         </header>
 
         <nav aria-label="Secciones de ajustes de envíos" className="mb-5 flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-2">
-          {settingsSections.filter(([key]) => key !== "providers" || canManageProviders).map(([key, label]) => (
+          {settingsSections.map(([key, label]) => (
             <button key={key} type="button" aria-current={section === key ? "page" : undefined}
               onClick={() => setSection(key)}
               className={`rounded-xl px-4 py-2.5 text-sm font-bold focus-visible:outline-2 focus-visible:outline-blue-600 ${section === key ? "bg-[#061b3a] text-white" : "text-slate-700 hover:bg-slate-100"}`}>
               {label}
             </button>
           ))}
+          {canManageProviders && <Link href={shippingProvidersHref}
+            className="rounded-xl px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-600">
+            Proveedores
+          </Link>}
         </nav>
 
         {section === "customs" && <CustomsCatalog storeId={activeStore.id} />}
-        {section === "providers" && canManageProviders && <LogisticsProviders storeId={activeStore.id} />}
 
         {message && (
           <div role={isError ? "alert" : "status"}
