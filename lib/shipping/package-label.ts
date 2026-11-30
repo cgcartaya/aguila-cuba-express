@@ -29,7 +29,7 @@ export function packageNumber(value?: number | string | null) {
   return `PKG-${String(value).padStart(8, '0')}`;
 }
 
-export function packageInvoiceUrl(store: { domain?: string | null; subdomain?: string | null }, trackingCode: string, fallbackOrigin: string) {
+export function packageTrackingUrl(store: { domain?: string | null; subdomain?: string | null }, trackingCode: string, fallbackOrigin: string) {
   let origin = new URL(fallbackOrigin).origin;
   if (store.domain?.trim()) {
     const domain = store.domain.trim();
@@ -39,6 +39,6 @@ export function packageInvoiceUrl(store: { domain?: string | null; subdomain?: s
   } else if (store.subdomain && /^[a-z0-9-]+$/i.test(store.subdomain)) {
     origin = `https://${store.subdomain.toLowerCase()}.perlamarketplace.com`;
   }
-  if (!trackingCode.trim()) throw new Error('Este envío no tiene código de rastreo para enlazar la factura.');
-  return `${origin}/factura/${encodeURIComponent(trackingCode.trim())}`;
+  if (!trackingCode.trim()) throw new Error('Este envío no tiene código de rastreo para enlazar el seguimiento.');
+  return `${origin}/rastrear/${encodeURIComponent(trackingCode.trim())}`;
 }

@@ -1,7 +1,6 @@
 "use client";
 
 import { Suspense, useState } from "react";
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { FileText, Loader2, Package, Search, CreditCard } from "lucide-react";
 
@@ -44,6 +43,30 @@ function MisEnviosContent() {
   const [customer, setCustomer] = useState<{ name: string; customerCode: string } | null>(null);
   const [shipments, setShipments] = useState<ShipmentRow[]>([]);
   const [payingId, setPayingId] = useState<string | null>(null);
+
+  const [openingInvoice, setOpeningInvoice] = useState<string | null>(null);
+
+  async function openInvoice(shipmentId: string) {
+    setOpeningInvoice(shipmentId);
+    setError("");
+    try {
+      const response = await fetch("/api/public/customer-portal/lookup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone, customerCode, slug, invoiceShipmentId: shipmentId }),
+      });
+      const body = await response.json();
+      if (!response.ok || typeof body.path !== "string") {
+        setError("No se pudo abrir la factura. Verifica tus datos e inténtalo de nuevo.");
+        return;
+      }
+      window.location.assign(body.path);
+    } catch {
+      setError("No se pudo abrir la factura. Intenta de nuevo.");
+    } finally {
+      setOpeningInvoice(null);
+    }
+  }
 
   async function payBalance(shipmentId: string) {
     setPayingId(shipmentId);
@@ -176,14 +199,15 @@ function MisEnviosContent() {
                       </div>
 
                       {shipment.tracking_code && (
-                        <Link
-                          href={`/factura/${shipment.tracking_code}`}
-                          target="_blank"
+                        <button
+                          type="button"
+                          onClick={() => void openInvoice(shipment.id)}
+                          disabled={openingInvoice !== null}
                           className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
                         >
                           <FileText size={14} />
-                          Factura
-                        </Link>
+                          {openingInvoice === shipment.id ? "Abriendo…" : "Factura"}
+                        </button>
                       )}
 
                       {shipment.payment_status !== "paid" && shipment.balance_due > 0 && (

@@ -7,7 +7,7 @@ import { useAdminAccess } from '@/hooks/useAdminAccess';
 import { useStore } from '@/hooks/useStore';
 import { getShipmentById } from '@/lib/services/shipping';
 import { getShippingConfiguration } from '@/lib/services/shipping-settings';
-import { packageInvoiceUrl, normalizePackageContents } from '@/lib/shipping/package-label';
+import { packageTrackingUrl, normalizePackageContents } from '@/lib/shipping/package-label';
 import PackageLabelDocument, { type PackageLabelData } from '@/components/shipping/PackageLabelDocument';
 import './label.css';
 
@@ -38,7 +38,7 @@ export default function PackageLabelPage({ params }: { params: Promise<{ id: str
         let message = '';
         if (!shipment.public_tracking_enabled) message = 'La factura pública está desactivada. Activa el acceso público al editar el envío para poder imprimir su etiqueta con QR.';
         else {
-          try { code = await QRCode.toDataURL(packageInvoiceUrl(store!, label.trackingCode, window.location.origin), { errorCorrectionLevel: 'M', margin: 4, width: 384, color: { dark: '#000000', light: '#ffffff' } }); }
+          try { code = await QRCode.toDataURL(packageTrackingUrl(store!, label.trackingCode, window.location.origin), { errorCorrectionLevel: 'M', margin: 4, width: 384, color: { dark: '#000000', light: '#ffffff' } }); }
           catch { message = 'No se pudo preparar el QR de la factura. Revisa el código de rastreo y vuelve a abrir esta página.'; }
         }
         if (!cancelled) { setData(label); setQr(code); setWarning(message); }

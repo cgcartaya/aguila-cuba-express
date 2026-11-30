@@ -41,7 +41,7 @@ function RestaurantForm({ storeId }: { storeId: string }) {
     if (!file) return; setUploading(true); setError('');
     try {
       const optimized = await optimizeImageFile(file, 'product');
-      const path = `restaurant/${storeId}/${crypto.randomUUID()}.${optimized.name.split('.').pop() || 'webp'}`;
+      const path = `tenants/${storeId}/restaurant/${crypto.randomUUID()}.${optimized.name.split('.').pop() || 'webp'}`;
       const { error } = await supabase.storage.from('product-images').upload(path, optimized, { upsert: false, contentType: optimized.type, cacheControl: '31536000' });
       if (error) throw error;
       const { data } = supabase.storage.from('product-images').getPublicUrl(path); setConfig(prev => ({ ...prev, logo_url: data.publicUrl }));

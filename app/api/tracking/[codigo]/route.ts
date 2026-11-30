@@ -7,9 +7,6 @@ import {
   type TrackingStatus,
 } from "@/lib/tracking/types";
 
-const EVIDENCE_BUCKET = "delivery-photos";
-const SIGNED_URL_SECONDS = 10 * 60;
-
 type ShipmentRow = {
   store_id: string;
   contains_money: boolean;
@@ -24,7 +21,6 @@ type ShipmentRow = {
   updated_at: string | null;
   deleted_at: string | null;
   public_tracking_enabled: boolean | null;
-  delivery_photo_url: string | null;
 };
 
 type TrackingEventRow = {
@@ -85,7 +81,6 @@ export async function GET(
         "updated_at",
         "deleted_at",
         "public_tracking_enabled",
-        "delivery_photo_url",
       ].join(",")
     )
     .ilike("tracking_code", trackingCode)
@@ -132,28 +127,6 @@ export async function GET(
   const events =
     (eventsQuery.data as unknown as TrackingEventRow[] | null) ?? [];
 
-  let deliveryPhotoUrl: string | null = null;
-
-  const storagePath =
-    typeof shipment.delivery_photo_url === "string"
-      ? shipment.delivery_photo_url.trim()
-      : "";
-
-  if (storagePath) {
-    const signedResult = await supabaseAdmin.storage
-      .from(EVIDENCE_BUCKET)
-      .createSignedUrl(storagePath, SIGNED_URL_SECONDS);
-
-    if (signedResult.error) {
-      console.error(
-        "Tracking evidence signed URL error",
-        signedResult.error
-      );
-    } else {
-      deliveryPhotoUrl = signedResult.data.signedUrl;
-    }
-  }
-
   const moneyOnly = shipment.contains_money && !shipment.contains_package;
   const status =
     (shipment.status || "received_miami") as TrackingStatus;
@@ -177,8 +150,8 @@ export async function GET(
         description: event.description,
         eventDate: event.event_date,
       })),
-      deliveryPhotoUrl,
-      hasDeliveryPhoto: Boolean(storagePath),
+      deliveryPhotoUrl: null,
+      hasDeliveryPhoto: false,
     },
     {
       headers: {

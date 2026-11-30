@@ -11,6 +11,7 @@
    si prefieren pegar un link ya alojado en otro lado.
 ========================================================= */
 
+import { useStore } from "@/hooks/useStore";
 import { useState } from "react";
 import Image from "next/image";
 import { ImageIcon, Upload, X } from "lucide-react";
@@ -24,6 +25,7 @@ type Props = {
 };
 
 export default function SpaceImageUploader({ value, onChange }: Props) {
+  const { store } = useStore();
   const [uploading, setUploading] = useState(false);
 
   const handleUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -36,7 +38,8 @@ export default function SpaceImageUploader({ value, onChange }: Props) {
       const optimizedFile = await optimizeImageFile(file, "combo");
       const fileExt = optimizedFile.name.split(".").pop() || "webp";
       const fileName = `espacio-${crypto.randomUUID()}.${fileExt}`;
-      const filePath = `reservas/${fileName}`;
+      if (!store?.id) throw new Error("Selecciona una tienda antes de subir una imagen.");
+      const filePath = `tenants/${store.id}/reservas/${fileName}`;
 
       const { error } = await supabase.storage
         .from("product-images")

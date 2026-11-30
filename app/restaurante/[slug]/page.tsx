@@ -4,7 +4,7 @@ import type { CSSProperties } from 'react';
 import type { Metadata } from 'next';
 import MenuPageClientHybrid from '@/components/menu/MenuPageClientHybrid';
 import { getPublicMenu } from '@/lib/services/menu';
-import { getStoreSettings } from '@/lib/services/settings';
+import { getPublicStoreSettings } from '@/lib/services/settings';
 import { getRestaurantSection } from '@/lib/restaurant/server';
 export const dynamic = 'force-dynamic';
 type Props = { params: Promise<{ slug: string }> };
@@ -25,7 +25,7 @@ export default async function RestaurantPage({ params }: Props) {
   if (!menu?.store?.is_active || !menu.store.module_menu_enabled) notFound();
   const { config } = await getRestaurantSection(menu.store.id);
   if (!config.enabled) notFound();
-  const { data: settings } = await getStoreSettings(menu.store.id);
+  const { data: settings } = await getPublicStoreSettings(menu.store.id);
   const themeStyle: ThemeStyle = { '--restaurant-primary': config.accent, '--restaurant-secondary': config.secondary_color, '--restaurant-background': config.background_color };
   return <div className="restaurant-theme" style={themeStyle}>
     <style>{`

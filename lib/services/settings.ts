@@ -588,8 +588,10 @@ export async function deleteBanner(
 }
 
 // Explicit public reads: admin getters and writes retain their authenticated client.
-export function getPublicStoreSettings(storeId: string) {
-  return getStoreSettings(storeId, publicSupabase);
+export async function getPublicStoreSettings(storeId: string) {
+  const resolvedStoreId = await resolveStoreId(storeId);
+  if (!resolvedStoreId) return { data: null, error: null };
+  return publicSupabase.from("storefront_settings").select("*").eq("store_id", resolvedStoreId).maybeSingle<StoreSettings>();
 }
 export function getPublicActiveCategoriesByStoreId(storeId: string) {
   return getActiveCategoriesByStoreId(storeId, publicSupabase);

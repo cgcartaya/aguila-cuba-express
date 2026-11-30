@@ -1,5 +1,6 @@
 "use client";
 
+import { useStore } from "@/hooks/useStore";
 import { useState } from "react";
 import { Upload, Loader2, Image as ImageIcon } from "lucide-react";
 import { supabase } from "@/lib/supabase";
@@ -14,6 +15,7 @@ export default function ImageUpload({
   value,
   onChange,
 }: Props) {
+  const { store } = useStore();
   const [loading, setLoading] = useState(false);
 
   const uploadImage = async (
@@ -21,14 +23,14 @@ export default function ImageUpload({
   ) => {
     const file = e.target.files?.[0];
 
-    if (!file) return;
+    if (!file || !store?.id) return;
 
     try {
       setLoading(true);
 
       const optimizedFile = await optimizeImageFile(file, "product");
       const extension = optimizedFile.name.split(".").pop() || "webp";
-      const fileName = `${crypto.randomUUID()}.${extension}`;
+      const fileName = `${store.id}/${crypto.randomUUID()}.${extension}`;
 
       const { error } = await supabase.storage
         .from("products")
