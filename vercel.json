@@ -1,4 +1,9 @@
 {
+  "git": {
+    "deploymentEnabled": {
+      "feat/agency-provider-directory": false
+    }
+  },
   "crons": [
     {
       "path": "/api/cron/square-checkout",

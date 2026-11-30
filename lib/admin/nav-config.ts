@@ -30,7 +30,7 @@ import {
   CircleDollarSign,
 } from "lucide-react";
 
-import { canAccessAdminPath } from "@/lib/admin/navigation-access";
+import { canAccessAdminPath, folioProvidersHref, providerAccess, providersHref } from "@/lib/admin/navigation-access";
 import type { AccessStore, StoreMembership } from "@/lib/admin/access";
 
 export type AdminModuleKey =
@@ -158,7 +158,7 @@ export const adminNavSections: AdminSection[] = [
       { href: "/admin/folios", label: "Facturas con folio", icon: ClipboardCheck, storeSlugs: ["luxury-travel-point"] },
       { href: "/admin/folios/finanzas", label: "Finanzas", icon: CircleDollarSign, storeSlugs: ["luxury-travel-point"] },
       { href: "/admin/folios/estadisticas", label: "Estadísticas", icon: ChartNoAxesCombined, storeSlugs: ["luxury-travel-point"] },
-      { href: "/admin/folios/proveedores", label: "Proveedores", icon: Users, storeSlugs: ["luxury-travel-point"] },
+      { href: folioProvidersHref, label: "Proveedores", icon: Users, storeSlugs: ["luxury-travel-point"] },
       { href: "/admin/folios/formas-de-pago", label: "Formas de pago", icon: CircleDollarSign, storeSlugs: ["luxury-travel-point"] },
     ],
   },
@@ -208,6 +208,7 @@ export const adminNavSections: AdminSection[] = [
   {
     title: "Configuración",
     links: [
+      { href: providersHref, label: "Proveedores", icon: Users },
       { href: "/admin/settings", label: "Ajustes de tienda", icon: Settings },
       { href: "/admin/comision", label: "Comisión de plataforma", icon: Wallet },
     ],
@@ -268,6 +269,7 @@ export function getVisibleAdminSections(
   store:
     | Pick<
         AccessStore,
+        | "id"
         | "slug"
         | "module_store_enabled"
         | "module_shipping_enabled"
@@ -283,11 +285,17 @@ export function getVisibleAdminSections(
   isSuperAdmin: boolean,
   membership?: StoreMembership | null,
 ): AdminSection[] {
+  const providers = providerAccess(store, membership, isSuperAdmin);
   const visible = adminNavSections
     .filter((section) => (section.module === "procedures" || section.module === "lockers") ? isModuleEnabled(store, section.module) : isSuperAdmin || isModuleEnabled(store, section.module))
     .map((section) => ({
       ...section,
-      links: section.links.filter((link) => (!link.storeSlugs || link.storeSlugs.includes(store?.slug || "")) && (membership === undefined || canAccessAdminPath(link.href, membership, isSuperAdmin))),
+      links: section.links.filter((link) => {
+        if (link.href === folioProvidersHref) return providers.folios;
+        if (link.href === providersHref) return providers.folios || providers.shipping;
+        return (!link.storeSlugs || link.storeSlugs.includes(store?.slug || ""))
+          && (membership === undefined || canAccessAdminPath(link.href, membership, isSuperAdmin));
+      }),
     }));
   // Group only after filtering: each commercial tool keeps its module gate.
   const groups: AdminSection[] = [];

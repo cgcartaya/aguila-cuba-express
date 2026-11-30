@@ -21,7 +21,7 @@ const physicalProduct = randomUUID();
 const historicalProductFolio = randomUUID();
 const invoiceId = randomUUID();
 
-test('Luxury operational folios preserve their number, payments and audit through closing and cancellation', async () => {
+test('Luxury operational folios preserve their number, payments and audit through closing and cancellation', async (t) => {
   const db = new PGlite();
   try {
     await db.exec(`
@@ -499,6 +499,132 @@ test('Luxury operational folios preserve their number, payments and audit throug
     await assert.rejects(db.query('select * from search_luxury_folio_recipients($1,$2)', [store, 'destinatario']), /No tienes acceso/);
     await assert.rejects(addPayment(payment(1, '2026-12-01')), /No tienes acceso/);
     assert.equal(Number(await scalar('(select count(*) from luxury_folio_events)')), 0);
+    await t.test('shared provider directory preserves Folio and shipping dependencies across tenants', async () => {
+      const shippingStore = randomUUID();
+      const shippingOwner = randomUUID();
+      const foliosOnlyOwner = randomUUID();
+      const inactive = randomUUID();
+      const shippingLegacy = randomUUID();
+      const sameName = randomUUID();
+      const setProviders = (id, ids) => db.query(
+        "select set_luxury_folio_service_providers($1, 'shipment', $2::uuid[])", [id, ids],
+      );
+      const remove = id => db.query(
+        'delete from shipping_logistics_providers where id=$1 returning id', [id],
+      );
+      const editStatus = (id, active) => db.query(
+        'update shipping_logistics_providers set is_active=$2 where id=$1 returning is_active', [id, active],
+      );
+      const addRate = (storeId, providerId) => db.query(
+        `insert into shipping_provider_cost_rates (store_id,provider_id,concept,unit,amount,currency,valid_from)
+          values ($1,$2,'Transporte','lb',2,'USD',now()) returning id`, [storeId,providerId],
+      );
+
+      await db.exec(`reset role;
+        alter table store_users add column permissions jsonb not null default '{}';
+        insert into stores values ('${shippingStore}','shipping-only',true,true), ('${randomUUID()}','empty',true,true);
+        alter table stores add column client_name text;
+        insert into profiles values ('${shippingOwner}','user',true,'Envíos'), ('${foliosOnlyOwner}','user',true,'Administradora');
+        insert into store_users values
+          ('${shippingStore}','${shippingOwner}','OWNER',true,'{}'),
+          ('${store}','${foliosOnlyOwner}','ADMIN',true,'{"shipping.provider_costs":false}');
+        insert into luxury_folio_options(id,store_id,kind,name,active)
+          values ('${inactive}','${store}','provider','Proveedor archivado',false);
+      `);
+      const runMigration = name => db.exec(readFileSync(new URL(`../supabase/migrations/${name}.sql`, import.meta.url), 'utf8'));
+      await runMigration('20261129192000_luxury_folio_operator_and_providers');
+      await runMigration('20261130180000_shipping_provider_cost_configuration');
+      await asUser(owner);
+      await setProviders(store, [supplier]);
+      await db.exec(`reset role;
+        insert into shipping_logistics_providers (id,store_id,name) values
+          ('${sameName}','${store}','Proveedor de prueba'),
+          ('${shippingLegacy}','${shippingStore}','Proveedor con tarifa previa');
+        insert into shipping_provider_cost_rates (store_id,provider_id,concept,unit,amount,currency,valid_from,created_by)
+          values ('${shippingStore}','${shippingLegacy}','Tarifa previa','lb',1.25,'USD',now(),'${shippingOwner}');
+      `);
+      const migrateDirectory = () => runMigration('20261130191236_agency_provider_directory');
+      await migrateDirectory();
+      await asUser(owner);
+      const getDirectory = () => db.query('select id,use_folios,use_shipping,is_active from shipping_logistics_providers order by name,id');
+      const { rows: directory } = await getDirectory();
+      assert.equal(directory.length, 3);
+      assert.deepEqual(directory.find(row => row.id === supplier), {
+        id: supplier, use_folios: true, use_shipping: false, is_active: true,
+      });
+      assert.deepEqual(directory.find(row => row.id === sameName), {
+        id: sameName, use_folios: false, use_shipping: true, is_active: true,
+      });
+      assert.equal(directory.find(row => row.id === inactive).is_active, false);
+
+      await asUser(foliosOnlyOwner);
+      await assert.rejects(db.query('update shipping_logistics_providers set use_shipping=true where id=$1', [supplier]), { code: '42501' });
+      await asUser(owner);
+      const existing = await scalar('(select to_jsonb(f) from luxury_service_folios f where id=$1)', [supplierFolio]);
+      await db.query(`update shipping_logistics_providers set name='Proveedor actualizado', use_shipping=true,
+        payment_terms='Neto a 15 días', settlement_days=15, base_price_amount=1.75,
+        base_price_currency='USD', base_price_unit='lb' where id=$1`, [supplier]);
+      assert.equal(await scalar('(select payment_terms from shipping_logistics_providers where id=$1)', [supplier]), 'Neto a 15 días');
+      assert.equal(await scalar('(select base_price_amount from shipping_logistics_providers where id=$1)', [supplier]), '1.750000');
+      await setProviders(store,[supplier]);
+      await asUser(operator);
+      assert.equal((await getDirectory()).rows.length,0);
+      assert.equal(await scalar('(select name from luxury_folio_options where id=$1 and active)',[supplier]),'Proveedor actualizado');
+      assert.equal((await db.query('update luxury_folio_options set active=false where id=$1 returning id',[supplier])).rows.length,0);
+      const afterRename = await write(randomUUID(), [paidService], 20000);
+      assert.equal(afterRename.lines[0].providerId,supplier);
+      assert.equal(afterRename.lines[0].providerName,'Proveedor actualizado');
+      assert.equal(afterRename.total_cents,20000);
+
+      await asUser(owner);
+      await assert.rejects(remove(supplier), { code: '23503' });
+      await editStatus(supplier,false);
+      assert.equal(await scalar('(select active from luxury_folio_options where id=$1)',[supplier]),false);
+      assert.deepEqual(await scalar('get_luxury_folio_service_providers($1)',[store]), { shipment: [supplier] });
+      await assert.rejects(write(randomUUID(), [paidService], 20000), /proveedor ya no está disponible/i);
+      await assert.rejects(setProviders(store,[supplier]), /proveedores activos/);
+      assert.deepEqual(await scalar('(select to_jsonb(f) from luxury_service_folios f where id=$1)', [supplierFolio]), existing);
+      await editStatus(supplier,true);
+      assert.equal((await write(randomUUID(), [paidService], 20000)).lines[0].providerId,supplier);
+
+      await asUser(shippingOwner);
+      const { rows: [unused] } = await db.query(
+        `insert into shipping_logistics_providers(store_id,name) values ($1,'Nuevo')
+         returning id,use_shipping,base_price_amount,base_price_currency,base_price_unit`, [shippingStore],
+      );
+      assert.deepEqual(unused,{ id:unused.id,use_shipping:true,base_price_amount:null,base_price_currency:null,base_price_unit:null });
+      assert.equal((await remove(unused.id)).rows.length,1);
+      assert.equal((await getDirectory()).rows.length,1);
+      assert.equal((await editStatus(supplier,false)).rows.length,0);
+      assert.equal((await remove(supplier)).rows.length,0);
+      await assert.rejects(db.query('insert into shipping_logistics_providers(store_id,name) values($1,$2)', [store,'Otra']), { code: '42501' });
+      await assert.rejects(addRate(shippingStore,supplier), { code: '23503' });
+      await assert.rejects(setProviders(store,[supplier]), /administrador/);
+      await assert.rejects(remove(shippingLegacy), { code: '23503' });
+      await editStatus(shippingLegacy,false);
+      assert.equal(await scalar('(select amount from shipping_provider_cost_rates where provider_id=$1)',[shippingLegacy]), '1.250000');
+      await assert.rejects(addRate(shippingStore,shippingLegacy), { code: '23503' });
+      await editStatus(shippingLegacy,true);
+      await addRate(shippingStore,shippingLegacy);
+
+      await asUser(owner);
+      await assert.rejects(setProviders(store,[shippingLegacy]), /proveedores activos/);
+      const { rows: [unusedFolio] } = await db.query(
+        `insert into shipping_logistics_providers(store_id,name,use_folios,use_shipping)
+          values ($1,'Sin uso',true,false) returning id`, [store],
+      );
+      assert.equal((await remove(unusedFolio.id)).rows.length,1);
+      assert.equal(await scalar('(select count(*) from luxury_folio_options where id=$1)', [unusedFolio.id]), 0);
+      await db.query('update shipping_logistics_providers set use_folios=false where id=$1', [supplier]);
+      await db.exec('reset role');
+      await migrateDirectory();
+      await asUser(owner);
+      assert.equal((await getDirectory()).rows.length,3);
+      assert.equal(await scalar('(select use_folios from shipping_logistics_providers where id=$1)', [supplier]), false);
+      assert.equal(await scalar('(select active from luxury_folio_options where id=$1)', [supplier]), false);
+      assert.equal(await scalar('(select name from shipping_logistics_providers where id=$1)', [supplier]), 'Proveedor actualizado');
+      assert.equal(await scalar('(select active from luxury_folio_options where id=$1)', [method]), true);
+    });
   } finally {
     await db.close();
   }

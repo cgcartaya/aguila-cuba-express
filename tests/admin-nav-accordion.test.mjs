@@ -51,3 +51,21 @@ test('folios has its own Luxury-only menu and follows folio staff permissions', 
  assert.equal(nav.getVisibleAdminSections({...luxury,module_shipping_enabled:false},false,owner).some(item=>item.title==='Folios'),false);
  assert.equal(navigationAccess.canAccessAdminPath('/admin/folios',{role:'ASSIGNER',active:true}),false);
 });
+
+test('provider entries share a directory and follow the active agency and user permissions', () => {
+  const luxury = { ...store, id: 'luxury', slug: 'luxury-travel-point' };
+  const owner = { store_id: luxury.id, role: 'OWNER', active: true };
+  const hrefs = (agency, member, superAdmin = false) => nav.getVisibleAdminSections(agency, superAdmin, member)
+    .flatMap(section => section.links.map(link => link.href));
+  const path = '/admin/settings/providers';
+  const folios = path + '?uso=folios';
+
+  assert.ok(hrefs(luxury, owner).includes(path));
+  assert.ok(hrefs(luxury, owner).includes(folios));
+  assert.ok(hrefs(luxury, { ...owner, permissions: { 'shipping.settings': false } }).includes(folios));
+  assert.ok(hrefs({ ...luxury, slug: 'agency' }, owner).includes(path));
+  assert.equal(hrefs({ ...luxury, slug: 'agency' }, owner).includes(folios), false);
+  assert.equal(hrefs({ ...luxury, id: 'other' }, owner).includes(path), false);
+  assert.equal(hrefs(luxury, { ...owner, role: 'OPERATIONS' }).includes(path), false);
+  assert.equal(hrefs({ ...luxury, module_shipping_enabled: false }, null, true).includes(path), false);
+});
