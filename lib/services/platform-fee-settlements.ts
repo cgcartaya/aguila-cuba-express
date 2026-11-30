@@ -1,18 +1,5 @@
 import { supabase } from "@/lib/supabase"
 
-/* =========================================================
-   LIQUIDACIONES DE COMISIÓN DE PLATAFORMA (PERLA)
-
-   El periodo NO es automático por mes: tú decides cuándo cortarlo.
-   "Pendiente" = todo lo vendido desde la última liquidación
-   registrada (o desde que existe la tienda, si nunca se ha
-   registrado ninguna) hasta ahora.
-
-   Registrar una liquidación no mueve dinero por sí solo: es tu
-   confirmación de que YA recibiste ese pago de la tienda, y sirve
-   para que el corte de "pendiente" arranque de cero otra vez.
-========================================================= */
-
 export type PlatformFeeSettlement = {
   id: string
   store_id: string
@@ -31,69 +18,19 @@ export type PendingPlatformFee = {
   ordersCount: number
 }
 
-async function getLastSettlementEnd(storeId: string): Promise<string> {
-  const { data } = await supabase
-    .from("platform_fee_settlements")
-    .select("period_end")
-    .eq("store_id", storeId)
-    .order("period_end", { ascending: false })
-    .limit(1)
-    .maybeSingle()
-
-  if (data?.period_end) return data.period_end
-
-  const { data: store } = await supabase
-    .from("stores")
-    .select("created_at")
-    .eq("id", storeId)
-    .maybeSingle()
-
-  return store?.created_at || new Date(0).toISOString()
-}
-
-/**
- * Comisión acumulada desde la última liquidación registrada
- * (o desde el inicio de la tienda si nunca se ha registrado una).
- */
 export async function getPendingPlatformFee(
   storeId: string
 ): Promise<PendingPlatformFee> {
-  const periodStart = await getLastSettlementEnd(storeId)
-
-  // Toda orden de checkout que todavía existe cuenta como comisión pendiente,
-  // aunque su payment_status sea pending (por ejemplo Zelle/WhatsApp).
-  // Solo deja de contar cuando se elimina definitivamente de la tabla.
-  const { data, error } = await supabase
-    .from("orders")
-    .select("total, platform_fee_amount")
-    .is("source_shipment_id", null)
-    .eq("store_id", storeId)
-    .gt("created_at", periodStart)
+  const { data, error } = await supabase.rpc("get_store_pending_platform_fee", {
+    p_store_id: storeId,
+  })
 
   if (error || !data) {
     console.error("Error loading pending platform fee:", error)
-    return { periodStart, salesAmount: 0, feeAmount: 0, ordersCount: 0 }
+    return { periodStart: "", salesAmount: 0, feeAmount: 0, ordersCount: 0 }
   }
 
-  const salesAmount = data.reduce(
-    (sum, row) => sum + Number(row.total || 0),
-    0
-  )
-  const feeAmount = data.reduce(
-    (sum, row) =>
-      sum +
-      Number(
-        (row as { platform_fee_amount?: number }).platform_fee_amount || 0
-      ),
-    0
-  )
-
-  return {
-    periodStart,
-    salesAmount: Math.round(salesAmount * 100) / 100,
-    feeAmount: Math.round(feeAmount * 100) / 100,
-    ordersCount: data.length,
-  }
+  return data as PendingPlatformFee
 }
 
 export async function getPlatformFeeSettlementHistory(
