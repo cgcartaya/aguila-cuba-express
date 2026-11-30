@@ -543,7 +543,7 @@ test('Luxury operational folios preserve their number, payments and audit throug
         insert into shipping_provider_cost_rates (store_id,provider_id,concept,unit,amount,currency,valid_from,created_by)
           values ('${shippingStore}','${shippingLegacy}','Tarifa previa','lb',1.25,'USD',now(),'${shippingOwner}');
       `);
-      const migrateDirectory = () => runMigration('20261130185303_agency_provider_directory');
+      const migrateDirectory = () => runMigration('20261130191236_agency_provider_directory');
       await migrateDirectory();
       await asUser(owner);
       const getDirectory = () => db.query('select id,use_folios,use_shipping,is_active from shipping_logistics_providers order by name,id');
