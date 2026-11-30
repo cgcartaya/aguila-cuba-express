@@ -264,7 +264,7 @@ export default function ProviderDirectory({ storeId, modules, initialUse }: {
           onClose={() => { setView("directory"); setFromAssignment(false); }}
           onDetails={id => { const item = providers.find(candidate => candidate.id === id); if (item) openProvider(item, "details"); }} />
       </div>}
-    {(isEditing || view === "details") && <form onSubmit={save} key={provider?.id ?? "new"} className="space-y-5">
+    {(isEditing || view === "details") && <form onSubmit={save} key={`${view}:${provider?.id ?? "new"}`} className="space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className={headingClass}>{isEditing ? provider ? "Editar proveedor" : "Nuevo proveedor" : "Ficha del proveedor"}</h1>
