@@ -306,11 +306,11 @@ export default function ProviderDirectory({ storeId, modules, initialUse }: {
                         {item.is_active ? "Archivar" : "Reactivar"}
                       </button>
                       <button type="button" disabled={saving} className={buttonClass} onClick={() => void remove(item)}>Borrar</button>
-                  </>}
-                </div>
-              </li>
-            ))}
-          </ul>
+                    </>}
+                  </div>
+                </li>
+              ))}
+            </ul>
           </>
         )}
       </section>
