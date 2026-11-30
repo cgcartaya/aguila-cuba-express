@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import { ArrowUpRight, Car, ChevronDown, MessageCircle, Package, Plane, Ship, ShoppingBag, Truck, X } from 'lucide-react';
 import { contact } from './content';
-import { secureUrl, shippingStatus, thanksgivingEnds, thanksgivingRates, thanksgivingStarts, type ShippingEntry } from '@/lib/luxury/shipping';
+import { secureUrl, shippingStatus, christmasPromotionEnds, christmasPromotionRates, christmasPromotionStarts, type ShippingEntry } from '@/lib/luxury/shipping';
 import s from './luxury.module.css';
 import { ShippingQuoters, useLuxuryRates } from './ShippingQuoters';
 import { external, useCommercialCopy, type ShippingCatalog } from './commercial-copy';
@@ -15,14 +15,14 @@ export default function LuxuryShipping({ catalog }: { catalog?: ShippingCatalog 
   const { language, tr, whatsapp } = useCommercialCopy(catalog);
   const entries = catalog?.entries ?? [];
   const { rates: liveRates, failed } = useLuxuryRates();
-  const [thanksgiving, setThanksgiving] = useState(false);
+  const [christmasPromotion, setChristmasPromotion] = useState(false);
   useEffect(() => {
     let timer: number | undefined;
     function refresh() {
       window.clearTimeout(timer);
       const now = Date.now();
-      setThanksgiving(now >= thanksgivingStarts && now < thanksgivingEnds);
-      const next = now < thanksgivingStarts ? thanksgivingStarts : thanksgivingEnds;
+      setChristmasPromotion(now >= christmasPromotionStarts && now < christmasPromotionEnds);
+      const next = now < christmasPromotionStarts ? christmasPromotionStarts : christmasPromotionEnds;
       if (now < next) timer = window.setTimeout(refresh, Math.min(next - now, 2_147_483_647));
     }
     refresh();
@@ -45,7 +45,7 @@ export default function LuxuryShipping({ catalog }: { catalog?: ShippingCatalog 
   const services = entries.filter(row => row.section === 'special' || row.section === 'online');
   function card(row: ShippingEntry) {
     const copy = { ...row.copy[language] };
-    const tariff = row.key === 'sea' || row.key === 'air' ? thanksgivingRates[row.key] : undefined;
+    const tariff = row.key === 'sea' || row.key === 'air' ? christmasPromotionRates[row.key] : undefined;
     if (row.section === 'rate' && tariff) {
       const matching = liveRates?.filter(rate => rate.countryCode === 'CU' &&
         rate.serviceCode === tariff.serviceCode && rate.transport === tariff.transport) ?? [];
@@ -54,20 +54,20 @@ export default function LuxuryShipping({ catalog }: { catalog?: ShippingCatalog 
         ...(rate.weight_threshold_lb !== null && rate.rate_at_or_above_threshold !== null &&
           (rate.maximum === null || rate.weight_threshold_lb <= rate.maximum) ? [rate.rate_at_or_above_threshold] : []),
       ]));
-      const price = money.format(thanksgiving ? tariff.offer : lowest);
-      copy.price = thanksgiving ? `${price}/lb` : Number.isFinite(lowest)
+      const price = money.format(christmasPromotion ? tariff.offer : lowest);
+      copy.price = christmasPromotion ? `${price}/lb` : Number.isFinite(lowest)
         ? tr(`Desde ${price}/lb`, `From ${price}/lb`, `À partir de ${price}/lb`) : '';
-      if (thanksgiving) {
-        copy.description = tr('Oferta vigente del 27 al 29 de noviembre.', 'Offer valid November 27–29.', 'Offre valable du 27 au 29 novembre.');
+      if (christmasPromotion) {
+        copy.description = tr('Oferta vigente hasta el 31 de diciembre.', 'Offer valid through December 31.', 'Offre valable jusqu’au 31 décembre.');
         copy.terms = `${promoTerms} ${tr('Tarifa regular', 'Regular rate', 'Tarif normal')} ${money.format(tariff.regular)}/lb.`;
       }
     }
     if (row.key === 'express') copy.price = '';
-    if (thanksgiving && row.key === 'durables') {
+    if (christmasPromotion && row.key === 'durables') {
       copy.price = '';
       copy.terms = tr('Aplica la oferta por libra de la modalidad elegida. Los artículos duraderos pagan arancel.', 'The per-pound offer applies based on your shipping method. Durable goods are subject to customs duties.', 'L’offre à la livre dépend du mode d’envoi. Les biens durables sont soumis aux droits de douane.');
     }
-    if (thanksgiving && row.key === 'gold') {
+    if (christmasPromotion && row.key === 'gold') {
       copy.title = tr('Cajas doradas · Envío marítimo', 'Gold boxes · Ocean shipping', 'Boîtes dorées · Envoi maritime');
       copy.price = tr('12 × 12 por $45 · 15 × 15 por $70', '12 × 12 for $45 · 15 × 15 for $70', '12 × 12 à 45 $ · 15 × 15 à 70 $');
       copy.description = tr('Hasta 100 lb por caja dorada, si el contenido cabe.', 'Up to 100 lb per gold box, if the contents fit.', 'Jusqu’à 100 lb par boîte dorée, si le contenu y tient.');
@@ -106,14 +106,14 @@ export default function LuxuryShipping({ catalog }: { catalog?: ShippingCatalog 
     </article>;
   }
   return <>
-    {thanksgiving && <ThanksgivingPopup catalog={catalog} />}
+    {christmasPromotion && <ChristmasPromotionPopup catalog={catalog} />}
     <div className={s.shippingHeader}>
       <div><h2>{tr('Envíos a Cuba', 'Shipping to Cuba', 'Envois vers Cuba')}</h2></div>
       <a className={s.textButton} href="#rastreo">{tr('Consultar mi envío', 'Track my shipment', 'Suivre mon envoi')} <ArrowUpRight size={16}/></a>
     </div>
     {!catalog && <p><a className={s.textButton} href={whatsapp(tr('envíos a Cuba', 'shipping to Cuba', 'les envois vers Cuba'))} {...external}>{tr('Consulta tarifas con nuestra agencia', 'Ask our agency for rates', 'Demandez les tarifs à notre agence')} <MessageCircle size={16}/></a></p>}
     {entries.filter(row => row.section === 'hero').map(card)}
-    <ShippingQuoters catalog={catalog} offers={promotions} rates={liveRates} failed={failed} thanksgiving={thanksgiving} />
+    <ShippingQuoters catalog={catalog} offers={promotions} rates={liveRates} failed={failed} christmasPromotion={christmasPromotion} />
     <div className={`${s.commercialGroup} ${s.serviceGrid}`}>{[...rates, ...services].map(card)}</div>
     <section id="rastreo" className={s.commercialGroup}>
       <h3><Package size={22}/> {tr('Consultar mi envío', 'Track my shipment', 'Suivre mon envoi')}</h3>
@@ -136,7 +136,7 @@ export default function LuxuryShipping({ catalog }: { catalog?: ShippingCatalog 
   </>;
 }
 
-function ThanksgivingPopup({ catalog }: { catalog?: ShippingCatalog }) {
+function ChristmasPromotionPopup({ catalog }: { catalog?: ShippingCatalog }) {
   const { tr } = useCommercialCopy(catalog);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -144,18 +144,18 @@ function ThanksgivingPopup({ catalog }: { catalog?: ShippingCatalog }) {
     element?.showModal();
     return () => element?.close();
   }, []);
-  return <dialog ref={dialog} className={s.thanksgivingDialog}
-    aria-label={tr('Oferta de Acción de Gracias de Luxury Travel Point', 'Luxury Travel Point Thanksgiving offer', 'Offre de Thanksgiving de Luxury Travel Point')}>
-    <button type="button" className={s.thanksgivingClose} onClick={() => dialog.current?.close()}
+  return <dialog ref={dialog} className={s.christmasPromotionDialog}
+    aria-label={tr('Oferta de Navidad de Luxury Travel Point', 'Luxury Travel Point Christmas offer', 'Offre de Noël de Luxury Travel Point')}>
+    <button type="button" className={s.christmasPromotionClose} onClick={() => dialog.current?.close()}
       aria-label={tr('Cerrar oferta', 'Close offer', 'Fermer l’offre')}>
       <X size={24} aria-hidden="true" />
     </button>
-    <Image src="/luxury/thanksgiving-2026.webp" width={1024} height={1536}
+    <Image src="/luxury/christmas-2026.webp" width={1024} height={1536}
       sizes="(max-width: 600px) 94vw, 560px"
       alt={tr(
-        'Del 27 al 29 de noviembre. Envíos a Cuba: marítimo $1.00/lb y aéreo $2.99/lb en las primeras 70 lb por caja, más $20 de manejo. Hasta 100 lb. Las libras adicionales cuestan $1.99 por vía marítima o $3.49 por vía aérea. Cajas doradas marítimas a $45 y $70.',
-        'November 27–29. Cuba shipping: ocean $1.00/lb and air $2.99/lb for the first 70 lb per box, plus $20 handling. Up to 100 lb. Extra pounds cost $1.99 by sea or $3.49 by air. Ocean gold boxes for $45 and $70.',
-        'Du 27 au 29 novembre. Envois à Cuba : 1,00 $/lb par mer et 2,99 $/lb par avion pour les 70 premières lb par boîte, plus 20 $ de manutention. Maximum 100 lb. Au-delà : 1,99 $/lb par mer ou 3,49 $/lb par avion. Boîtes dorées par mer à 45 $ et 70 $.',
+        'Oferta de Navidad hasta el 31 de diciembre. Última salida: 21 de diciembre. Reabrimos el 4 de enero. Envíos a Cuba: marítimo $1.00/lb y aéreo $2.99/lb en las primeras 70 lb por caja, más $20 de manejo. Hasta 100 lb. Las libras adicionales cuestan $1.99 por vía marítima o $3.49 por vía aérea. Cajas doradas marítimas a $45 y $70.',
+        'Christmas offer through December 31. Final shipment: December 21. We reopen January 4. Cuba shipping: ocean $1.00/lb and air $2.99/lb for the first 70 lb per box, plus $20 handling. Up to 100 lb. Extra pounds cost $1.99 by sea or $3.49 by air. Ocean gold boxes for $45 and $70.',
+        'Offre de Noël jusqu’au 31 décembre. Dernier départ le 21 décembre. Réouverture le 4 janvier. Envois à Cuba : 1,00 $/lb par mer et 2,99 $/lb par avion pour les 70 premières lb par boîte, plus 20 $ de manutention. Maximum 100 lb. Au-delà : 1,99 $/lb par mer ou 3,49 $/lb par avion. Boîtes dorées par mer à 45 $ et 70 $.',
       )} />
   </dialog>;
 }
