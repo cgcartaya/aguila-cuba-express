@@ -17,9 +17,9 @@ export function luxuryOfferRegularRate(rate: ShippingRate, rates: ShippingRate[]
   return luxuryCountryRate(rates.filter(item => item.transport_mode === rate.transport_mode), service?.id, rate.country_id);
 }
 
-export function quoteLuxuryBulto(rate: ShippingRate, regular: ShippingRate | undefined, weightLb: number) {
+export function quoteLuxuryBulto(rate: ShippingRate, regular: ShippingRate | undefined, weightLb: number, isDurable = false) {
   const limit = Number(rate.luxury_offer_lb);
-  const cap = Number(rate.maximum_weight_lb);
+  const cap = isDurable ? 100_000 : Number(rate.maximum_weight_lb);
   const regularRate = Number(regular?.rate_per_lb);
   const offerRate = Number(rate.rate_per_lb);
   const hundredths = Math.round(weightLb * 100);

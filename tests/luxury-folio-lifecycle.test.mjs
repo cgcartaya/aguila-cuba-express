@@ -114,10 +114,14 @@ test('Luxury operational folios preserve their number, payments and audit throug
       .replaceAll('now()', "current_setting('test.clock')::timestamptz"));
     await db.exec(readFileSync(new URL('../supabase/migrations/20261129033000_luxury_folio_payment_backdating.sql', import.meta.url), 'utf8')
       .replaceAll('now()', "current_setting('test.clock')::timestamptz"));
+    await db.exec(readFileSync(new URL('../supabase/migrations/20261130030000_luxury_folio_heavy_durable_shipments.sql', import.meta.url), 'utf8')
+      .replaceAll('now()', "current_setting('test.clock')::timestamptz"));
     const scalar = async (sql, params = []) => (await db.query(`select ${sql} as value`, params)).rows[0].value;
     const getService = code => scalar("(select id from shipping_service_types where store_id=$1 and code=$2)", [store,code]);
     const seaPromo = await getService('luxury-offer-sea-55');
     const airPromo = await getService('luxury-offer-air-special');
+    const seaLuxury = await getService('luxury-offer-sea-luxury');
+    const airLuxury = await getService('luxury-offer-air-luxury');
     assert.equal(Number(await scalar("(select count(*) from shipping_service_types where store_id=$1 and is_active)", [store])),12);
     assert.equal(await scalar("(select name from shipping_service_types where id=$1)",[box]),"CAJITA DORADA 12X12X12");
     assert.equal(await scalar("(select rate_per_lb::text from shipping_rates where service_type_id=$1)",[air]),"3.49");
@@ -230,6 +234,19 @@ test('Luxury operational folios preserve their number, payments and audit throug
     assert.deepEqual(cases.lines.map(line => line.cents), [10999, 11000, 16500, 9000, 33400, 4500]);
     assert.equal(cases.lines[5].boxWeightLb, 14.5);
     await assert.rejects(write(randomUUID(), [{ ...promo, units: 100.01 }], 15000), /hasta 100 lb/);
+    const heavy = { ...promo, units: 150, cargoType: 'durable' };
+    const heavyFolio = await write(randomUUID(), [
+      { ...heavy, serviceId: seaLuxury },
+      { ...heavy, serviceId: airLuxury },
+    ], 75770);
+    assert.deepEqual(heavyFolio.lines.map(line => [
+      line.cargoType, line.offerCents, line.additionalCents, line.handlingCents, line.cents,
+    ]), [
+      ['durable', 7000, 15920, 2000, 24920],
+      ['durable', 20930, 27920, 2000, 50850],
+    ]);
+    await assert.rejects(write(randomUUID(), [{ ...heavy, serviceId: seaLuxury, cargoType: 'general' }], 24920), /hasta 100 lb/);
+    await assert.rejects(write(randomUUID(), [{ ...heavy, serviceId: seaPromo }], 24920), /hasta 100 lb/);
     await assert.rejects(write(randomUUID(), [{ ...promo, serviceId: sea, returningOffer: true }], 10990), /modalidad de oferta/);
     await db.exec('reset role');
     const applied = (await db.query(`insert into shipments(store_id,service_type_id,country_id,contains_package,products_only,
