@@ -22,12 +22,9 @@ function ProvidersPageContent() {
   const use = searchParams.get("uso");
   const filter = use === "folios" && modules.folios ? "folios"
     : use === "envios" && modules.shipping ? "envios" : "all";
-  return <main className="min-h-screen bg-slate-50 p-4 pb-24 md:p-6">
-    <div className="mx-auto max-w-7xl space-y-5">
-      <header>
-        <p className="text-sm font-bold text-blue-700">Configuración · {agency.name}</p>
-        <h1 className="text-3xl font-black text-slate-950">Proveedores</h1>
-      </header>
+  return <main className="min-h-screen bg-[#edf3fc] p-4 pb-24 md:p-6">
+    <div className="mx-auto max-w-[1480px] space-y-5">
+      <p className="break-words text-sm font-medium text-slate-600">Configuración / {agency.name} / Proveedores</p>
       <ProviderDirectory key={agency.id + filter} storeId={agency.id} modules={modules} initialUse={filter} />
     </div>
   </main>;
