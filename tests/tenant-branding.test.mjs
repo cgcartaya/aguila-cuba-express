@@ -55,7 +55,7 @@ function database(tables) {
   } }; return { client, calls };
 }
 test('public identity fetch uses the same explicit tenant in both tables and an allowlist', async () => {
-  const db = database({ stores: stores[0], store_settings: { store_name: 'Álvarez', whatsapp: '+13050000001' } });
+  const db = database({ stores: stores[0], storefront_settings: { store_name: 'Álvarez', whatsapp: '+13050000001' } });
   const service = load('lib/services/store-branding.ts', { '@/lib/supabase-public': { publicSupabase: db.client }, '@/lib/saas/store-branding': branding });
   const result = await service.getPublicStoreBranding('alvarez');
   assert.equal(result.name, 'Álvarez');
@@ -63,7 +63,7 @@ test('public identity fetch uses the same explicit tenant in both tables and an 
   const before = db.calls.length; await service.getPublicStoreBranding(null); assert.equal(db.calls.length, before);
 });
 test('settings alone cannot impersonate an unresolved store', async () => {
-  const db = database({ store_settings: { store_name: 'Old agency' } });
+  const db = database({ storefront_settings: { store_name: 'Old agency' } });
   const service = load('lib/services/store-branding.ts', { '@/lib/supabase-public': { publicSupabase: db.client }, '@/lib/saas/store-branding': branding });
   assert.equal((await service.getPublicStoreBranding('missing')).name, 'Agencia de envíos');
 });

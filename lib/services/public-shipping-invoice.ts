@@ -1,3 +1,4 @@
+import { DOCUMENT_TOKEN } from "@/lib/services/shipping-document-links";
 import { getPublicStoreBranding } from "@/lib/services/store-branding";
 import type { StoreBranding } from "@/lib/saas/store-branding";
 import type { Shipment, ShipmentItem } from "@/lib/shipping/types";
@@ -13,12 +14,11 @@ export type PublicShippingInvoice = {
 export async function getPublicShippingInvoice(
   trackingCode: string
 ) {
-  const { data, error } = await supabase.rpc(
-    "get_public_shipping_invoice",
-    {
-      p_tracking_code: trackingCode,
-    }
-  );
+  if (!DOCUMENT_TOKEN.test(trackingCode)) return { data: null, error: null };
+  const { data, error } = await supabase.rpc("read_shipping_document", {
+    p_token: trackingCode,
+    p_receipt: false,
+  });
 
   if (error) {
     return {

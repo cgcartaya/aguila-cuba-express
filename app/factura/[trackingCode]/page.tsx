@@ -93,7 +93,7 @@ export default function PublicInvoicePage({
       if (error || !data?.shipment) {
         setInvoice(null);
         setErrorMessage(
-          "La factura no está disponible o el código no es válido."
+          "El enlace no está disponible. Solicita un enlace vigente a tu agencia."
         );
       } else {
         setInvoice(data);

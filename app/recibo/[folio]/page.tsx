@@ -58,7 +58,7 @@ export default function PublicReceiptPage({
 
       if (error || !data?.receipt) {
         setPayload(null);
-        setErrorMessage("El recibo no está disponible o el folio no es válido.");
+        setErrorMessage("El enlace no está disponible. Solicita un enlace vigente a tu agencia.");
       } else {
         setPayload(data);
       }

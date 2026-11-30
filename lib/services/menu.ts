@@ -155,7 +155,7 @@ export async function getPublicMenu(slug: string): Promise<{
       .order("sort_order", { ascending: true }),
 
     supabase
-      .from("store_settings")
+      .from("storefront_settings")
       .select("menu_timezone")
       .eq("store_id", store.id)
       .maybeSingle(),

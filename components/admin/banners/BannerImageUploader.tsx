@@ -7,6 +7,7 @@
    a Supabase Storage.
 ========================================================= */
 
+import { useStore } from "@/hooks/useStore";
 import { useState } from "react";
 import { Loader2, UploadCloud } from "lucide-react";
 
@@ -25,13 +26,15 @@ export default function BannerImageUploader({
   onUploaded,
   disabled = false,
 }: BannerImageUploaderProps) {
+  const { store } = useStore();
   const [uploading, setUploading] = useState(false);
 
   const uploadBannerImage = async (file: File) => {
     const optimizedFile = await optimizeImageFile(file, "banner");
     const fileExt = optimizedFile.name.split(".").pop() || "webp";
     const fileName = `${crypto.randomUUID()}.${fileExt}`;
-    const filePath = `banners/${fileName}`;
+    if (!store?.id) throw new Error("Selecciona una tienda antes de subir una imagen.");
+    const filePath = `${store.id}/banners/${fileName}`;
 
     const { error: uploadError } = await supabase.storage
       .from(BANNER_BUCKET)

@@ -7,6 +7,7 @@
    pública en el formulario.
 ========================================================= */
 
+import { useStore } from "@/hooks/useStore";
 import { useState } from "react";
 import Image from "next/image";
 import { Camera, ImageIcon, Trash2, Upload } from "lucide-react";
@@ -21,6 +22,7 @@ type Props = {
 };
 
 export default function MenuItemImageUploader({ formData, setFormData }: Props) {
+  const { store } = useStore();
   const [uploading, setUploading] = useState(false);
 
   const handleUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -33,7 +35,8 @@ export default function MenuItemImageUploader({ formData, setFormData }: Props) 
       const optimizedFile = await optimizeImageFile(file, "product");
       const fileExt = optimizedFile.name.split(".").pop() || "webp";
       const fileName = `menu-${crypto.randomUUID()}.${fileExt}`;
-      const filePath = `menu/${fileName}`;
+      if (!store?.id) throw new Error("Selecciona una tienda antes de subir una imagen.");
+      const filePath = `tenants/${store.id}/menu/${fileName}`;
 
       const { error: uploadError } = await supabase.storage
         .from("product-images")

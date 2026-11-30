@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 
+import { createShippingDocumentLink } from "@/lib/services/shipping-document-links";
 import { publicStoreOrigin } from "@/lib/saas/store-branding";
 import type { Shipment } from "@/lib/shipping/types";
 
@@ -35,12 +36,12 @@ function currency(value: number) {
   return `$${Number(value || 0).toFixed(2)}`;
 }
 
-function buildInvoiceMessage(shipment: Shipment, storeName: string, store?: PromotionStore | null) {
+function buildInvoiceMessage(shipment: Shipment, storeName: string, invoicePath: string, store?: PromotionStore | null) {
   const baseUrl = publicStoreOrigin(store) || (typeof window !== "undefined" ? window.location.origin : "");
   const trackingCode = shipment.tracking_code || shipment.id;
 
   const invoiceUrl =
-    `${baseUrl}/factura/${encodeURIComponent(trackingCode)}`;
+    `${baseUrl}${invoicePath}`;
 
   const trackingUrl =
     `${baseUrl}/rastrear/${encodeURIComponent(trackingCode)}`;
@@ -147,20 +148,39 @@ export default function InvoiceActions({
   const [messageKind, setMessageKind] = useState<MessageKind | null>(null);
 
   const phone = shipment.sender_phone || "";
-  const trackingCode = shipment.tracking_code || shipment.id;
-  const publicInvoiceUrl =
-    `/factura/${encodeURIComponent(trackingCode)}`;
+  const [invoicePath, setInvoicePath] = useState("");
+  const [creatingLink, setCreatingLink] = useState(false);
+  const [linkError, setLinkError] = useState("");
+  const invoiceUrl = `/admin/shipping/${encodeURIComponent(shipment.id)}/invoice`;
+
+  async function shareInvoice() {
+    setCreatingLink(true);
+    setLinkError("");
+    try {
+      const path = await createShippingDocumentLink(shipment.id);
+      if (!path) {
+        setLinkError("No se pudo crear el enlace de la factura.");
+        return;
+      }
+      setInvoicePath(path);
+      setMessageKind("invoice");
+    } catch {
+      setLinkError("No se pudo crear el enlace de la factura.");
+    } finally {
+      setCreatingLink(false);
+    }
+  }
   const storeName = store?.name || "Agencia de envíos";
   const message =
     messageKind === "promotion" && store
       ? buildStorePromotionMessage(store)
-      : buildInvoiceMessage(shipment, storeName, store);
+      : buildInvoiceMessage(shipment, storeName, invoicePath, store);
 
   return (
     <>
       <div className="shipping-actions-grid grid w-full min-w-0 grid-cols-2 gap-2 xl:flex xl:w-auto xl:flex-wrap xl:justify-end">
         <a
-          href={publicInvoiceUrl}
+          href={invoiceUrl}
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex min-w-0 items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold text-slate-800 transition hover:border-blue-300 hover:bg-blue-50 sm:px-4"
@@ -173,7 +193,8 @@ export default function InvoiceActions({
 
         {!readOnly && <button
           type="button"
-          onClick={() => setMessageKind("invoice")}
+          disabled={creatingLink}
+          onClick={() => void shareInvoice()}
           className="inline-flex min-w-0 items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-3 py-2.5 text-sm font-bold text-white transition hover:bg-emerald-700 sm:px-4"
         >
           <Share2 size={17} />
@@ -193,6 +214,7 @@ export default function InvoiceActions({
         )}
       </div>
 
+      {linkError && <p role="alert" className="text-sm text-red-700">{linkError}</p>}
       {messageKind && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-sm">
           <div className="w-full max-w-md rounded-[2rem] bg-white p-6 shadow-2xl">

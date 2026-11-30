@@ -7,7 +7,7 @@ export async function getPublicStoreBranding(storeId?: string | null, client: Su
   if (!storeId) return storeBranding();
   const [store, settings] = await Promise.all([
     client.from("stores").select("id,name,slug,domain,subdomain,logo_url,has_landing,module_store_enabled").eq("id", storeId).maybeSingle(),
-    client.from("store_settings").select("store_name,logo_url,whatsapp").eq("store_id", storeId).maybeSingle(),
+    client.from("storefront_settings").select("store_name,logo_url,whatsapp").eq("store_id", storeId).maybeSingle(),
   ]);
   // Do not display stale settings when the owning store cannot be resolved.
   if (!store.data) return storeBranding();

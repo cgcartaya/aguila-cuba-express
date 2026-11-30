@@ -1,5 +1,6 @@
 "use client";
 
+import { createShippingDocumentLink } from "@/lib/services/shipping-document-links";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -73,7 +74,27 @@ export default function PickupShipmentPage() {
   const [step, setStep] = useState<Step>("form");
   const [shipment, setShipment] = useState<{ id: string; trackingCode: string; servicePrice: number; customerPhone: string } | null>(null);
   const [returnPollError, setReturnPollError] = useState("");
+  const [receiptPath, setReceiptPath] = useState<string | null>(null);
+  const [receiptError, setReceiptError] = useState(false);
   const [folio, setFolio] = useState<string | null>(null);
+  const shipmentId = shipment?.id;
+
+  useEffect(() => {
+    let cancelled = false;
+    setReceiptPath(null);
+    setReceiptError(false);
+    if (folio && shipmentId) {
+      void createShippingDocumentLink(shipmentId, folio).then((path) => {
+        if (!cancelled) {
+          setReceiptPath(path);
+          setReceiptError(!path);
+        }
+      }).catch(() => {
+        if (!cancelled) setReceiptError(true);
+      });
+    }
+    return () => { cancelled = true; };
+  }, [folio, shipmentId]);
 
   // Vuelta desde el Checkout de Stripe (cobro con tarjeta en este mismo
   // dispositivo, desde este flujo o desde el botón "Cobrar" de otra
@@ -261,16 +282,16 @@ export default function PickupShipmentPage() {
 
             <div className="mx-auto mt-8 grid max-w-lg gap-4 sm:grid-cols-2">
               <Link
-                href={`/factura/${encodeURIComponent(shipment.trackingCode)}`}
+                href={`/admin/shipping/${encodeURIComponent(shipment.id)}/invoice`}
                 target="_blank"
                 className="flex items-center justify-center gap-2 rounded-2xl bg-slate-950 px-5 py-4 text-sm font-black text-white"
               >
                 <FileText size={18} /> Ver factura
               </Link>
 
-              {folio ? (
+              {receiptPath ? (
                 <Link
-                  href={`/recibo/${encodeURIComponent(folio)}`}
+                  href={receiptPath}
                   target="_blank"
                   className="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-5 py-4 text-sm font-black text-slate-800"
                 >
@@ -278,7 +299,7 @@ export default function PickupShipmentPage() {
                 </Link>
               ) : (
                 <div className="flex items-center justify-center gap-2 rounded-2xl border border-dashed border-slate-200 bg-slate-50 px-5 py-4 text-sm font-bold text-slate-400">
-                  Recibo no disponible
+                  {folio && !receiptError ? "Preparando recibo…" : "Recibo no disponible"}
                 </div>
               )}
             </div>

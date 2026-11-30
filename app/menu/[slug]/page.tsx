@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
 
 import { getPublicMenu } from "@/lib/services/menu";
-import { getStoreSettings } from "@/lib/services/settings";
+import { getPublicStoreSettings } from "@/lib/services/settings";
 import { buildStoreMetadata, resolveStoreBySlug } from "@/lib/saas/store-metadata";
 import MenuPageClientHybrid from "@/components/menu/MenuPageClientHybrid";
 import MenuUsdPriceDecorator from "@/components/menu/MenuUsdPriceDecorator";
@@ -37,7 +37,7 @@ export default async function MenuPage({ params }: PageProps) {
   if (slug === "aguila") redirect("/restaurante/aguila");
   const menu = await getPublicMenu(slug);
   if (!menu?.store || !menu.store.module_menu_enabled) notFound();
-  const { data: settings } = await getStoreSettings(menu.store.id);
+  const { data: settings } = await getPublicStoreSettings(menu.store.id);
   const cupPerUsd = settings?.menu_cup_per_usd ? Number(settings.menu_cup_per_usd) : null;
   const cupPerEur = settings?.menu_cup_per_eur ? Number(settings.menu_cup_per_eur) : null;
   const validUsd = cupPerUsd !== null && Number.isFinite(cupPerUsd) && cupPerUsd > 0;

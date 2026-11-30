@@ -59,6 +59,22 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  if (typeof body.invoiceShipmentId === "string") {
+    const shipmentId = body.invoiceShipmentId.trim();
+    if (!shipmentId || shipmentId.length > 128) {
+      return NextResponse.json({ error: "Factura no disponible." }, { status: 404 });
+    }
+    const { data: token, error } = await supabaseAdmin.rpc("create_customer_shipping_document_link", {
+      p_store_id: store.id,
+      p_customer_id: customer.id,
+      p_shipment_id: shipmentId,
+    });
+    if (error || typeof token !== "string") {
+      return NextResponse.json({ error: "Factura no disponible." }, { status: 404 });
+    }
+    return NextResponse.json({ path: `/factura/${token}` }, { headers: { "Cache-Control": "no-store" } });
+  }
+
   const { data: shipments, error: shipmentsError } = await supabaseAdmin
     .from("shipments")
     .select(

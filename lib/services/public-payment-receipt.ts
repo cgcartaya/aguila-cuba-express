@@ -1,3 +1,4 @@
+import { DOCUMENT_TOKEN } from "@/lib/services/shipping-document-links";
 import { getPublicStoreBranding } from "@/lib/services/store-branding";
 import type { StoreBranding } from "@/lib/saas/store-branding";
 import { supabase } from "@/lib/supabase";
@@ -10,8 +11,10 @@ export type PublicPaymentReceipt = {
 };
 
 export async function getPublicPaymentReceipt(folio: string) {
-  const { data, error } = await supabase.rpc("get_public_payment_receipt", {
-    p_folio: folio,
+  if (!DOCUMENT_TOKEN.test(folio)) return { data: null, error: null };
+  const { data, error } = await supabase.rpc("read_shipping_document", {
+    p_token: folio,
+    p_receipt: true,
   });
 
   if (error) {

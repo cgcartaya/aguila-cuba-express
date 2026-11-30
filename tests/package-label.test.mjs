@@ -13,7 +13,7 @@ function load(path, dependencies = {}) {
   return compiled.exports;
 }
 const helpers = load('lib/shipping/package-label.ts');
-const { normalizePackageContents, packageNumber, packageInvoiceUrl } = helpers;
+const { normalizePackageContents, packageNumber, packageTrackingUrl } = helpers;
 const ContentsList = load('components/shipping/PackageContentsList.tsx', { '@/lib/shipping/package-label': helpers, 'react/jsx-runtime': jsx }).default;
 const Label = load('components/shipping/PackageLabelDocument.tsx', { '@/lib/shipping/package-label': helpers, 'react/jsx-runtime': jsx }).default;
 test('normalizes optional content, trims descriptions and ignores blank editor rows', () => {
@@ -33,11 +33,11 @@ test('package numbers are stable, zero padded and never truncated', () => {
   assert.equal(packageNumber('10000000001'), 'PKG-10000000001');
   assert.equal(packageNumber(null), 'Pendiente');
 });
-test('QR points to the public invoice on the correct tenant host', () => {
-  assert.equal(packageInvoiceUrl({ domain: 'example.com' }, 'ACE-12345678', 'https://admin.example.org'), 'https://example.com/factura/ACE-12345678');
-  assert.equal(packageInvoiceUrl({ subdomain: 'alvarez-travel' }, 'ACE-12345678', 'https://admin.example.org'), 'https://alvarez-travel.perlamarketplace.com/factura/ACE-12345678');
-  assert.equal(packageInvoiceUrl({}, 'ACE-12345678', 'https://example.org/path'), 'https://example.org/factura/ACE-12345678');
-  assert.throws(() => packageInvoiceUrl({}, '', 'https://example.org'));
+test('QR points to public tracking on the correct tenant host', () => {
+  assert.equal(packageTrackingUrl({ domain: 'example.com' }, 'ACE-12345678', 'https://admin.example.org'), 'https://example.com/rastrear/ACE-12345678');
+  assert.equal(packageTrackingUrl({ subdomain: 'alvarez-travel' }, 'ACE-12345678', 'https://admin.example.org'), 'https://alvarez-travel.perlamarketplace.com/rastrear/ACE-12345678');
+  assert.equal(packageTrackingUrl({}, 'ACE-12345678', 'https://example.org/path'), 'https://example.org/rastrear/ACE-12345678');
+  assert.throws(() => packageTrackingUrl({}, '', 'https://example.org'));
 });
 const data = { agency: 'Agencia de prueba', packageNumber: 2693, trackingCode: 'ACE-12345678', recipient: 'Destinatario de prueba', address: 'Calle de prueba 123', phone: '5550100', sender: 'Remitente de prueba', service: 'Express', destination: 'La Habana · Cuba', weightLb: 20, date: '31/10/2026', contents: Array.from({ length: 12 }, (_, i) => ({ description: `Artículo ${i + 1}`, quantity: i + 1 })) };
 test('all declared items appear in invoices and packing lists, including escaped text', () => {
@@ -52,7 +52,7 @@ test('all declared items appear in invoices and packing lists, including escaped
 });
 test('label includes its identifier, destination and explicit continuation notice', () => {
   const markup = renderToStaticMarkup(React.createElement(Label, { data, qr: 'data:image/png;base64,TEST' }));
-  for (const value of ['PKG-00002693', 'La Habana', 'Lista completa en la factura', 'ESCANEA LA FACTURA']) assert.ok(markup.includes(value));
+  for (const value of ['PKG-00002693', 'La Habana', 'Lista completa en la factura', 'RASTREA EL PAQUETE']) assert.ok(markup.includes(value));
   assert.ok(!markup.includes('Artículo 12'));
 });
 
