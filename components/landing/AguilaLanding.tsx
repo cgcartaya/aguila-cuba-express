@@ -166,7 +166,7 @@ export default function AguilaLanding({
                     <h3>{rate.title}</h3>
                   </div>
                   <p className={s.price}>
-                    ${rate.rate}
+                    ${rate.rate.toFixed(2)}
                     <small> / lb</small>
                   </p>
                   <ul>
@@ -181,7 +181,7 @@ export default function AguilaLanding({
                   </ul>
                   <a
                     aria-label={`Consultar servicio ${rate.title} por WhatsApp`}
-                    href={`${WHATSAPP_URL}?text=${encodeURIComponent(`Hola, me interesa un envío ${rate.title} a $${rate.rate} por libra.`)}`}
+                    href={`${WHATSAPP_URL}?text=${encodeURIComponent(`Hola, me interesa un envío ${rate.title} a $${rate.rate.toFixed(2)} por libra.`)}`}
                     target="_blank"
                     rel="noreferrer"
                   >

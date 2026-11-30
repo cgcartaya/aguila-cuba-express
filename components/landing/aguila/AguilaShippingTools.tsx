@@ -98,7 +98,7 @@ export default function AguilaShippingTools({
               >
                 {AGUILA_RATES.map((rate) => (
                   <option key={rate.id} value={rate.id}>
-                    {rate.title} · ${rate.rate}/lb
+                    {rate.title} · ${rate.rate.toFixed(2)}/lb
                   </option>
                 ))}
               </select>

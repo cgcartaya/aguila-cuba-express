@@ -3,7 +3,7 @@ export const AGUILA_RATES = [
   {
     id: "maritimo",
     title: "Marítimo",
-    rate: 2.99,
+    rate: 2.5,
     coverage: "A todo el país",
     detail: "Entrega puerta a puerta",
     timing: null,
