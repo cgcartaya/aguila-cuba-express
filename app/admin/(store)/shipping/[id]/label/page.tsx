@@ -8,6 +8,7 @@ import { useStore } from '@/hooks/useStore';
 import { getShipmentById } from '@/lib/services/shipping';
 import { getShippingConfiguration } from '@/lib/services/shipping-settings';
 import { packageTrackingUrl, normalizePackageContents } from '@/lib/shipping/package-label';
+import { packagePieceReference, type PackagePiece } from "@/lib/shipping/package-pieces";
 import PackageLabelDocument, { type PackageLabelData } from '@/components/shipping/PackageLabelDocument';
 import './label.css';
 
@@ -17,6 +18,8 @@ export default function PackageLabelPage({ params }: { params: Promise<{ id: str
   const { store: selectedStore, loading: storeLoading } = useStore();
   const store = isSuperAdmin ? selectedStore || accessStore : accessStore;
   const [data, setData] = useState<PackageLabelData | null>(null);
+  const [pieces, setPieces] = useState<PackagePiece[]>([]);
+  const [selectedPiece, setSelectedPiece] = useState("");
   const [qr, setQr] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [warning, setWarning] = useState('');
@@ -41,7 +44,13 @@ export default function PackageLabelPage({ params }: { params: Promise<{ id: str
           try { code = await QRCode.toDataURL(packageTrackingUrl(store!, label.trackingCode, window.location.origin), { errorCorrectionLevel: 'M', margin: 4, width: 384, color: { dark: '#000000', light: '#ffffff' } }); }
           catch { message = 'No se pudo preparar el QR de la factura. Revisa el código de rastreo y vuelve a abrir esta página.'; }
         }
-        if (!cancelled) { setData(label); setQr(code); setWarning(message); }
+        if (!cancelled) {
+          setData(label);
+          setPieces(shipment.package_pieces ?? []);
+          setSelectedPiece("");
+          setQr(code);
+          setWarning(message);
+        }
       } catch (e) { if (!cancelled) setError(e instanceof Error ? e.message : 'No se pudo preparar la etiqueta.'); }
     }
     void load();
@@ -49,16 +58,35 @@ export default function PackageLabelPage({ params }: { params: Promise<{ id: str
   }, [accessLoading, storeLoading, store, id]);
   if (error) return <main className="p-8 text-red-700">{error}</main>;
   if (!data) return <main className="p-8">Preparando etiqueta...</main>;
+  const piece = pieces.find(item => item.id === selectedPiece) ?? pieces[0];
+  const document = piece ? {
+    ...data,
+    pieceReference: packagePieceReference(data.packageNumber, piece),
+    hbl: piece.hbl,
+    weightLb: piece.weight_lb,
+    contents: [{ description: piece.description, quantity: 1 }],
+    customsCharges: undefined,
+  } : data;
+
   return <main className="package-print-screen">
     <style>{`@page { size: ${packingList ? 'A4' : '4in 6in'}; margin: ${packingList ? '12mm' : '0'}; }`}</style>
     <div className="package-print-controls">
       <a href={`/admin/shipping/${encodeURIComponent(id)}/invoice`}>Volver a factura</a>
+      {piece && <label className="flex w-full flex-wrap items-center gap-2 text-sm font-bold">
+        Bulto a imprimir
+        <select className="max-w-full rounded-xl border border-slate-300 bg-white px-3 py-2" value={piece.id}
+          onChange={event => setSelectedPiece(event.target.value)}>
+          {pieces.map((item, index) => <option key={item.id} value={item.id}>
+            {index + 1} · {packagePieceReference(data.packageNumber, item)} · {item.weight_lb.toFixed(2)} lb
+          </option>)}
+        </select>
+      </label>}
       <button onClick={() => setPackingList(false)} aria-pressed={!packingList}>Etiqueta 4×6</button>
       <button onClick={() => setPackingList(true)} aria-pressed={packingList}>Lista de contenido A4</button>
       <button disabled={!packingList && !qr} onClick={() => window.print()}>Imprimir / Guardar PDF</button>
       <p className="w-full text-sm text-slate-600">{packingList ? 'La lista completa incluye casillas para comprobar la entrega.' : 'Imprime al 100 %, sin encabezados ni pies del navegador. El QR abre la factura de este envío. La etiqueta resume hasta cuatro artículos; la factura y la lista A4 muestran todos.'}</p>
       {warning && <p className="package-print-warning">{warning} <a href={`/admin/shipping/${encodeURIComponent(id)}/edit`}>Editar envío</a></p>}
     </div>
-    <div className="package-print-document"><PackageLabelDocument data={data} qr={qr} packingList={packingList} /></div>
+    <div className="package-print-document"><PackageLabelDocument data={document} qr={qr} packingList={packingList} /></div>
   </main>;
 }

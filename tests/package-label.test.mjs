@@ -66,3 +66,17 @@ test('label displays only the supplied agency logo and preserves the QR', () => 
     assert.ok(!markup.includes(`/${agency === 'aguila' ? 'alvarez' : 'aguila'}/invoice-logo.jpg`));
   }
 });
+
+test('piece label prints its own reference, weight and HBL with the order tracking QR', () => {
+  const markup = renderToStaticMarkup(React.createElement(Label, {
+    data: { agency: 'WF Cargo', packageNumber: 2693, trackingCode: 'ACE-EXAMPLE',
+      pieceReference: 'PKG-00002693-15ABC012', hbl: 'WF-HBL-01', weightLb: 25.11,
+      contents: [{ description: 'Ropa y aseo', quantity: 1 }] },
+    qr: 'data:image/png;base64,AA==',
+  }));
+  assert.match(markup, /PKG-00002693-15ABC012/);
+  assert.match(markup, /25\.11 lb/);
+  assert.match(markup, /WF-HBL-01/);
+  assert.match(markup, /ACE-EXAMPLE/);
+  assert.match(markup, /data:image\/png;base64,AA==/);
+});
