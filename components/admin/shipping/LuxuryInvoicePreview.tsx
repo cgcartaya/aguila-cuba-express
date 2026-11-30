@@ -137,6 +137,7 @@ export default function LuxuryInvoicePreview({
   const [notes, setNotes] = useState("");
   const [products, setProducts] = useState<PhysicalProductLine[]>([]);
   const [showCustomsCatalog, setShowCustomsCatalog] = useState(false);
+  const [customsShipmentId, setCustomsShipmentId] = useState<string | null>(null);
   const [customs, setCustoms] = useState<CustomsCharge[]>([]);
   const [lineError, setLineError] = useState("");
   const [issuedOn, setIssuedOn] = useState("");
@@ -217,6 +218,7 @@ export default function LuxuryInvoicePreview({
     setIssuedOn(invoice.issued_on);
     setCustomerDueOn(invoice.customer_due_on ?? "");
     setEditing(invoice);
+    closeCustomsEditor();
     setCustomer({ id: invoice.customer_id, name: invoice.customer_name });
     setContact(null);
     setRecipients([]);
@@ -235,6 +237,7 @@ export default function LuxuryInvoicePreview({
   function clearDraft() {
     request.current = null;
     setEditing(null);
+    setCustomsShipmentId(null);
     setIssuedOn("");
     setCustomerDueOn("");
     setFolioNumber("");
@@ -378,6 +381,70 @@ export default function LuxuryInvoicePreview({
   const validBoxWeight = !boxWeight || (quantity === 1 && Number(boxWeight) >= 0.01 && Number(boxWeight) <= 100000
     && Math.abs(Number(boxWeight) * 100 - Math.round(Number(boxWeight) * 100)) < 0.000001);
   const validQuantity = Number.isFinite(quantity) && quantity > 0 && (!fixed || Number.isInteger(quantity));
+
+  function closeCustomsEditor() {
+    setCustomsShipmentId(null);
+    setCustoms([]);
+    setShowCustomsCatalog(false);
+    setLineError("");
+  }
+
+  function addCustomsToShipment(shipment: Line) {
+    try {
+      const charges = normalizeCustomsCharges(customs);
+      if (!charges.length) throw new Error("Añade un cargo aduanal con un importe válido.");
+      if (lines.length + charges.length > 100) throw new Error("Puedes añadir hasta 100 conceptos por factura.");
+      const entries: Line[] = charges.map(charge => ({
+        id: crypto.randomUUID(), kind: "customs", groupId: shipment.groupId,
+        recipientId: shipment.recipientId, destination: shipment.destination,
+        notes: charge.description, description: "Aduana · " + charge.description,
+        units: 1, unit: "cargo", unitPrice: charge.amount,
+      }));
+      setLines(current => [...current, ...entries]);
+      closeCustomsEditor();
+    } catch (cause) {
+      setLineError(cause instanceof Error ? cause.message : "Revisa los cargos aduanales.");
+    }
+  }
+
+  const customsEditor = (
+    <div className="space-y-3 rounded-xl border p-4 sm:col-span-2">
+      <h3 className="font-bold">Cargos aduanales</h3>
+      {customs.map((charge, index) => <div key={index} className="grid gap-2 sm:grid-cols-[1fr_10rem_auto] sm:items-end">
+        <label className="text-sm font-bold">Duradero o artículo
+          <input className={field} maxLength={160} value={charge.description}
+            onChange={event => setCustoms(current => current.map((item, i) => i === index ? { ...item, description: event.target.value } : item))} />
+        </label>
+        <label className="text-sm font-bold">Importe (USD)
+          <input className={field} type="number" min="0.01" step="0.01" value={charge.amount || ""}
+            onChange={event => { const amount = Number(event.target.value); setCustoms(current => current.map((item, i) => i === index ? { ...item, amount } : item)); }} />
+        </label>
+        <button type="button" className="rounded-lg border px-3 py-2" onClick={() => setCustoms(current => current.filter((_, i) => i !== index))}>Quitar</button>
+      </div>)}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="rounded-lg border px-3 py-2 font-bold"
+          aria-expanded={showCustomsCatalog} disabled={customs.length >= 99 && !showCustomsCatalog}
+          onClick={() => setShowCustomsCatalog(open => !open)}>
+          {showCustomsCatalog ? "Cerrar catálogo" : "Buscar artículo en el catálogo"}
+        </button>
+        <button type="button" className="rounded-lg border px-3 py-2 font-bold" disabled={customs.length >= 99}
+          onClick={() => setCustoms(current => [...current, { description: "", amount: 0 }])}>Añadir cargo manual</button>
+      </div>
+      {showCustomsCatalog && customs.length < 99 && (
+        <CustomsCatalog key={picker.storeId} storeId={picker.storeId} onSelect={(article, amount) => {
+          const charge = { description: article.name.slice(0, 160), amount: amount ?? 0 };
+          setCustoms(current => {
+            const emptyIndex = current.findIndex(item => !item.description.trim() && item.amount === 0);
+            return emptyIndex === -1
+              ? [...current, charge]
+              : current.map((item, index) => index === emptyIndex ? charge : item);
+          });
+          setLineError("");
+          setShowCustomsCatalog(false);
+        }} />
+      )}
+    </div>
+  );
 
   function productLines(destination?: string, linkedRecipient?: string): Omit<Line, "id">[] {
     return products.map(item => ({
@@ -615,7 +682,7 @@ export default function LuxuryInvoicePreview({
       {!contact?.customer_id && <p className="text-sm text-slate-600">Selecciona un cliente para agregar envíos o servicios.</p>}
       <div className="flex flex-wrap gap-2">
         {lineChoices.map(([type, label]) => (
-          <button key={type} type="button" disabled={!contact?.customer_id || !sameCustomer}
+          <button key={type} type="button" disabled={!contact?.customer_id || !sameCustomer || Boolean(customsShipmentId)}
             aria-pressed={lineType === type} onClick={() => { if (type !== lineType) { setProducts([]); setCustoms([]); setShowCustomsCatalog(false); setLineError(""); setServiceDetails({}); setLocalPickup(true); setAmount(""); setNotes(""); setLineType(type); } }}
             className={`rounded-xl border px-4 py-2.5 text-sm font-bold disabled:opacity-40 ${lineType === type ? "border-blue-700 bg-blue-50 text-blue-900" : "border-slate-300 text-slate-700"}`}>
             + {label}
@@ -673,42 +740,7 @@ export default function LuxuryInvoicePreview({
           <PhysicalProductsEditor storeId={picker.storeId} tracksStock luxuryStock value={products} onChange={setProducts}
             onUseWeight={fixed ? undefined : weight => setUnits(String(weight))} />
         </details>
-        <div className="space-y-3 rounded-xl border p-4 sm:col-span-2">
-          <h3 className="font-bold">Cargos aduanales</h3>
-          {customs.map((charge, index) => <div key={index} className="grid gap-2 sm:grid-cols-[1fr_10rem_auto] sm:items-end">
-            <label className="text-sm font-bold">Duradero o artículo
-              <input className={field} maxLength={160} value={charge.description}
-                onChange={event => setCustoms(current => current.map((item, i) => i === index ? { ...item, description: event.target.value } : item))} />
-            </label>
-            <label className="text-sm font-bold">Importe (USD)
-              <input className={field} type="number" min="0.01" step="0.01" value={charge.amount || ""}
-                onChange={event => { const amount = Number(event.target.value); setCustoms(current => current.map((item, i) => i === index ? { ...item, amount } : item)); }} />
-            </label>
-            <button type="button" className="rounded-lg border px-3 py-2" onClick={() => setCustoms(current => current.filter((_, i) => i !== index))}>Quitar</button>
-          </div>)}
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className="rounded-lg border px-3 py-2 font-bold"
-              aria-expanded={showCustomsCatalog} disabled={customs.length >= 99 && !showCustomsCatalog}
-              onClick={() => setShowCustomsCatalog(open => !open)}>
-              {showCustomsCatalog ? "Cerrar catálogo" : "Buscar artículo en el catálogo"}
-            </button>
-            <button type="button" className="rounded-lg border px-3 py-2 font-bold" disabled={customs.length >= 99}
-              onClick={() => setCustoms(current => [...current, { description: "", amount: 0 }])}>Añadir cargo manual</button>
-          </div>
-          {showCustomsCatalog && customs.length < 99 && (
-            <CustomsCatalog key={picker.storeId} storeId={picker.storeId} onSelect={(article, amount) => {
-              const charge = { description: article.name.slice(0, 160), amount: amount ?? 0 };
-              setCustoms(current => {
-                const emptyIndex = current.findIndex(item => !item.description.trim() && item.amount === 0);
-                return emptyIndex === -1
-                  ? [...current, charge]
-                  : current.map((item, index) => index === emptyIndex ? charge : item);
-              });
-              setLineError("");
-              setShowCustomsCatalog(false);
-            }} />
-          )}
-        </div>
+        {customsEditor}
         <button type="button" className={button}
           disabled={!sameCustomer
             || !validProducts || !service || !Number.isFinite(price) || price <= 0 || !validQuantity
@@ -816,11 +848,25 @@ export default function LuxuryInvoicePreview({
               <span className="ml-2 font-normal text-slate-600">{currency.format(line.unitPrice)} por unidad</span>
             </label> : !line.returningOffer && <p className="text-sm text-slate-600">{line.units} {line.unit} × {currency.format(line.unitPrice)}</p>}
             <LinePriceDetail line={line} />
+            {editing && line.kind === "shipment" && !lineType && (
+              customsShipmentId === line.id ? <div className="mt-3 space-y-3">
+                {customsEditor}
+                {lineError && <p role="alert" className="text-sm text-red-700">{lineError}</p>}
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className={button} onClick={() => addCustomsToShipment(line)}>Añadir a este envío</button>
+                  <button type="button" className="rounded-lg border px-3 py-2" onClick={closeCustomsEditor}>Cancelar cargo</button>
+                </div>
+              </div> : <button type="button" className="mt-2 rounded-lg border px-3 py-2 text-sm font-bold"
+                disabled={Boolean(customsShipmentId)} onClick={() => { closeCustomsEditor(); setCustomsShipmentId(line.id); }}>
+                Añadir cargo aduanal
+              </button>
+            )}
           </div>
           <div className="flex items-center gap-3">
             <strong>{currency.format(lineCents(line) / 100)}</strong>
             <button type="button" className="rounded-lg border px-3 py-2 text-sm font-bold text-slate-700"
               aria-label={"Quitar " + line.description} onClick={() => {
+                if (customsShipmentId === line.id) closeCustomsEditor();
                 setLines(current => current.filter(item => item.id !== line.id && !(line.kind === "shipment" && line.groupId && item.groupId === line.groupId)));
                 if (!editing && lines.every(item => item.id === line.id || (line.kind === "shipment" && line.groupId && item.groupId === line.groupId))) setCustomer(null);
               }}>Quitar</button>
@@ -865,7 +911,7 @@ export default function LuxuryInvoicePreview({
         {payments.length > 0 && <p className="text-sm font-bold">Pagado {currency.format(paid / 100)} · Saldo {currency.format((total - paid) / 100)}</p>}
       </div>}
       {error && <p role="alert" className="text-sm font-bold text-red-700">{error}</p>}
-      <button type="button" className={button} disabled={saving || !lines.length || total <= 0 || invalidLineQuantity || Boolean(lineType) || (!editing && (!folioSettings?.nextNumber || (folioNumber !== "" && Number(folioNumber) < 1)))} onClick={() => void saveFolio()}>
+      <button type="button" className={button} disabled={saving || !lines.length || total <= 0 || invalidLineQuantity || Boolean(lineType) || Boolean(customsShipmentId) || (!editing && (!folioSettings?.nextNumber || (folioNumber !== "" && Number(folioNumber) < 1)))} onClick={() => void saveFolio()}>
         {saving ? "Guardando…" : editing ? "Guardar cambios" : "Guardar factura"}
       </button>
       {invalidLineQuantity && <p role="alert" className="text-sm text-red-700">La cantidad de cada producto debe estar entre 1 y 999.</p>}
