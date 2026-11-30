@@ -5,100 +5,185 @@ import { jsPDF } from "jspdf";
 import {
   balance,
   dateText,
+  invoiceChargeRows,
+  invoiceLineItems,
+  invoicePeriodLabel,
   invoiceState,
   money,
   statusText,
   type Invoice,
-  invoiceLineItems,
-  invoicePeriodLabel,
 } from "./model";
 
 export async function invoicePdf(i: Invoice) {
   const pdf = new jsPDF({ unit: "pt", format: "letter" });
   const navy = "#0B1F4D";
-  pdf.setFillColor(navy);
-  pdf.rect(0, 0, 612, 126, "F");
-  // Same configurable original logo used by Perla's public identity.
-  try {
-    const logo = await readFile(
-      path.join(process.cwd(), "public/perla/perla-shell.png"),
-    );
-    pdf.addImage(logo.toString("base64"), "PNG", 40, 28, 64, 64);
-  } catch {
-    /* The wordmark remains legible if the original asset is unavailable. */
-  }
-  pdf.setTextColor("#FFFFFF");
-  pdf.setFont("helvetica", "bold");
-  pdf.setFontSize(21);
-  pdf.text("PERLA MARKETPLACE", 118, 56);
-  pdf.setFont("helvetica", "normal");
-  pdf.setFontSize(12);
-  pdf.text("Factura de suscripción SaaS", 118, 79);
-  pdf.setTextColor(navy);
-  pdf.setFontSize(18);
-  pdf.setFont("helvetica", "bold");
-  pdf.text(i.number || "BORRADOR - SIN EMITIR", 40, 164);
-  let y = 190;
-  function line(label: string, value: string, size = 10) {
+  const muted = "#526078";
+  const blue = "#2356A8";
+  const surface = "#F1F5FB";
+  const border = "#DFE5EF";
+  const left = 42;
+  const right = 570;
+  const width = right - left;
+  const reference = i.number || "Borrador sin emitir";
+  const formatCount = new Intl.NumberFormat("en-US");
+
+  function font(size: number, color = navy, bold = false) {
+    pdf.setFont("helvetica", bold ? "bold" : "normal");
     pdf.setFontSize(size);
-    const lines = pdf.splitTextToSize(value || "—", 370);
-    if (y + lines.length * 13 > 700) {
-      pdf.addPage("letter");
-      y = 60;
+    pdf.setTextColor(color);
+  }
+
+  function panel(x: number, top: number, w: number, h: number, color = surface) {
+    pdf.setFillColor(color);
+    pdf.roundedRect(x, top, w, h, 8, 8, "F");
+  }
+
+  function rule(y: number) {
+    pdf.setDrawColor(border);
+    pdf.line(left, y, right, y);
+  }
+
+  pdf.setFillColor(blue);
+  pdf.rect(0, 0, 612, 6, "F");
+  let brandX = left;
+  try {
+    const logo = await readFile(path.join(process.cwd(), "public/perla/perla-shell.png"));
+    pdf.addImage(logo.toString("base64"), "PNG", left, 37, 36, 36);
+    brandX += 45;
+  } catch {
+    // The wordmark also serves as the fallback.
+  }
+  font(14, navy, true);
+  pdf.text("PERLA MARKETPLACE", brandX, 60);
+  font(28, navy, true);
+  pdf.text("Factura", right, 58, { align: "right" });
+  font(11, blue, true);
+  pdf.text(reference, right, 77, { align: "right" });
+
+  const metadata = [
+    ["PERÍODO", invoicePeriodLabel(i)],
+    ["EMISIÓN", dateText(i.issued_on)],
+    ["VENCIMIENTO", dateText(i.due_on)],
+    ["ESTADO", statusText[invoiceState(i)]],
+  ];
+  panel(left, 103, width, 56);
+  metadata.forEach(([label, value], index) => {
+    const x = left + 14 + index * 133;
+    font(8, muted, true);
+    pdf.text(label, x, 122);
+    font(10, navy, true);
+    pdf.text(pdf.splitTextToSize(value, 122), x, 140);
+  });
+
+  function party(x: number, title: string, name: string, details: (string | undefined)[]) {
+    font(8, muted, true);
+    pdf.text(title, x, 185);
+    font(13, navy, true);
+    const nameLines = pdf.splitTextToSize(name, 244);
+    pdf.text(nameLines, x, 205);
+    let nextY = 205 + nameLines.length * 15;
+    font(9, muted);
+    for (const detail of details) {
+      if (!detail) continue;
+      const lines = pdf.splitTextToSize(detail, 244);
+      pdf.text(lines, x, nextY);
+      nextY += lines.length * 12;
     }
-    pdf.setFont("helvetica", "bold");
-    pdf.text(label, 40, y);
-    pdf.setFont("helvetica", "normal");
-    pdf.text(lines, 180, y);
-    y += Math.max(20, lines.length * 13 + 7);
+    return nextY;
   }
-  line("Fecha de emisión", dateText(i.issued_on));
-  line("Vencimiento", dateText(i.due_on));
-  line("Estado", statusText[invoiceState(i)]);
-  y += 10;
-  line("Emisor", i.issuer.name);
-  if (i.issuer.address) line("Dirección", i.issuer.address);
-  if (i.issuer.tax_id) line("Identificación fiscal", i.issuer.tax_id);
-  if (i.issuer.email) line("Correo del emisor", i.issuer.email);
-  if (i.issuer.phone) line("Teléfono del emisor", i.issuer.phone);
-  y += 10;
-  line("Cliente", i.client_name);
-  line("Negocio", i.store_name);
-  if (i.email) line("Correo", i.email);
-  if (i.phone) line("WhatsApp", i.phone);
-  line("Período", invoicePeriodLabel(i));
-  line("Servicio", i.description);
-  // Long issuer/service information is allowed to continue on another letter page.
-  if (y > 510) {
-    pdf.addPage("letter");
-    y = 60;
+
+  const issuerEnd = party(left, "EMISOR", i.issuer.name, [
+    i.issuer.address,
+    i.issuer.tax_id && `ID fiscal ${i.issuer.tax_id}`,
+    i.issuer.email,
+    i.issuer.phone,
+  ]);
+  const clientEnd = party(318, "FACTURADO A", i.client_name, [
+    i.store_name !== i.client_name ? i.store_name : undefined,
+    i.email,
+    i.phone && `WhatsApp ${i.phone}`,
+  ]);
+
+  let y = Math.max(issuerEnd, clientEnd) + 12;
+  function space(height: number) {
+    if (y + height <= 726) return false;
+    pdf.addPage();
+    font(10, navy, true);
+    pdf.text("PERLA MARKETPLACE", left, 41);
+    pdf.text(reference, right, 41, { align: "right" });
+    rule(52);
+    y = 68;
+    return true;
   }
-  y += 12;
-  pdf.setDrawColor("#DFE5EF");
-  pdf.line(40, y, 572, y);
-  y += 25;
-  for (const [label, amount] of invoiceLineItems(i)) line(label, money(amount));
-  line("Subtotal", money(i.subtotal));
-  if (Number(i.discount)) line("Descuento", `-${money(i.discount)}`);
-  if (Number(i.adjustment)) line("Ajuste", money(i.adjustment));
-  if (Number(i.tax)) line("Impuestos configurados", money(i.tax));
-  line("TOTAL USD", money(i.total), 14);
-  line("Pagado", money(i.paid));
-  line("Saldo pendiente", money(balance(i)), 12);
-  if (y > 690) {
-    pdf.addPage("letter");
-    y = 60;
+
+  if (i.description && invoiceLineItems(i).length) {
+    font(9, muted);
+    const description = pdf.splitTextToSize(i.description, width);
+    space(description.length * 12 + 22);
+    font(9, muted);
+    pdf.text(description, left, y);
+    y += description.length * 12 + 12;
   }
-  y += 22;
-  pdf.setTextColor("#526078");
-  pdf.setFontSize(10);
-  pdf.text(
-    pdf.splitTextToSize(
-      "Gracias por confiar en Perla Marketplace. Seguimos trabajando para ofrecerte una plataforma estable, moderna y adaptada a las necesidades de tu negocio.",
-      532,
-    ),
-    40,
-    y,
-  );
+
+  function tableHeading() {
+    panel(left, y, width, 28, navy);
+    font(8, "#FFFFFF", true);
+    pdf.text("CONCEPTO", left + 12, y + 17);
+    pdf.text("CANTIDAD", 380, y + 17, { align: "right" });
+    pdf.text("TARIFA", 466, y + 17, { align: "right" });
+    pdf.text("IMPORTE USD", right - 12, y + 17, { align: "right" });
+    y += 28;
+  }
+
+  space(60);
+  tableHeading();
+  for (const row of invoiceChargeRows(i)) {
+    font(10, navy, true);
+    const label =
+      row.label === "Comisión de envíos" && row.quantity != null
+        ? `${row.label}\nFacturas emitidas en el módulo de envíos`
+        : row.label;
+    const lines = pdf.splitTextToSize(label, 258);
+    const height = Math.max(30, 15 + lines.length * 12);
+    if (space(height)) tableHeading();
+    font(10, navy, true);
+    pdf.text(lines, left + 12, y + 19);
+    font(10, muted);
+    pdf.text(row.quantity == null ? "—" : formatCount.format(row.quantity), 380, y + 19, { align: "right" });
+    pdf.text(row.rate == null ? "—" : money(row.rate), 466, y + 19, { align: "right" });
+    font(10, navy, true);
+    pdf.text(money(row.amount), right - 12, y + 19, { align: "right" });
+    y += height;
+    rule(y);
+  }
+  y += 23;
+
+  const totals: [string, number][] = [["Subtotal", i.subtotal]];
+  if (Number(i.discount)) totals.push(["Descuento", -Number(i.discount)]);
+  if (Number(i.adjustment)) totals.push(["Ajuste", i.adjustment]);
+  if (Number(i.tax)) totals.push(["Impuestos", i.tax]);
+  totals.push(["Total USD", i.total], ["Pagado", i.paid]);
+  space(52 + totals.length * 19);
+  const totalX = 330;
+  for (const [label, value] of totals) {
+    font(10, navy, label === "Total USD");
+    pdf.text(label, totalX + 12, y + 12);
+    pdf.text(money(value), right - 12, y + 12, { align: "right" });
+    y += 19;
+  }
+  panel(totalX, y + 3, right - totalX, 37);
+  font(11, blue, true);
+  pdf.text("Saldo pendiente", totalX + 12, y + 26);
+  font(15, navy, true);
+  pdf.text(money(balance(i)), right - 12, y + 27, { align: "right" });
+
+  const pages = pdf.getNumberOfPages();
+  for (let page = 1; page <= pages; page++) {
+    pdf.setPage(page);
+    rule(749);
+    font(8, muted);
+    pdf.text("Perla Marketplace  /  Facturación en USD", left, 765);
+    pdf.text(`${page} / ${pages}`, right, 765, { align: "right" });
+  }
   return Buffer.from(pdf.output("arraybuffer"));
 }
