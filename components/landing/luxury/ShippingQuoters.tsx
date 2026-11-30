@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Calculator, MessageCircle } from 'lucide-react';
 import { weightRate } from '@/lib/shipping/weight-rate';
-import { thanksgivingRates, thanksgivingTotal, type ShippingEntry } from '@/lib/luxury/shipping';
+import { christmasPromotionRates, christmasPromotionTotal, type ShippingEntry } from '@/lib/luxury/shipping';
 import { external, useCommercialCopy, type ShippingCatalog } from './commercial-copy';
 import s from './luxury.module.css';
 
@@ -41,8 +41,8 @@ export function useLuxuryRates() {
   return { rates, failed };
 }
 
-export function ShippingQuoters({ catalog, offers, rates, failed, thanksgiving }: {
-  catalog?: ShippingCatalog; offers: ShippingEntry[]; rates?: RateOption[]; failed: boolean; thanksgiving: boolean;
+export function ShippingQuoters({ catalog, offers, rates, failed, christmasPromotion }: {
+  catalog?: ShippingCatalog; offers: ShippingEntry[]; rates?: RateOption[]; failed: boolean; christmasPromotion: boolean;
 }) {
   const [mode, setMode] = useState<'rates' | 'offers'>('rates');
   const [choice, setChoice] = useState('');
@@ -56,8 +56,8 @@ export function ShippingQuoters({ catalog, offers, rates, failed, thanksgiving }
   const weight = Number(pounds);
   const validWeight = Number.isFinite(weight) && weight > 0;
   const selected = groups.find(rate => rate.group === choice);
-  const promotion = thanksgiving && selected?.countryCode === 'CU'
-    ? Object.values(thanksgivingRates).find(tariff => tariff.serviceCode === selected.serviceCode && tariff.transport === selected.transport)
+  const promotion = christmasPromotion && selected?.countryCode === 'CU'
+    ? Object.values(christmasPromotionRates).find(tariff => tariff.serviceCode === selected.serviceCode && tariff.transport === selected.transport)
     : undefined;
   const rate = rates?.filter(row => row.group === choice && (row.maximum === null || weight <= row.maximum))
     .sort((a,b) => b.priority - a.priority || a.id.localeCompare(b.id))[0];
@@ -70,7 +70,7 @@ export function ShippingQuoters({ catalog, offers, rates, failed, thanksgiving }
     offer.copy.es.description === 'Envío aéreo de más de 50 lb en una misma caja.' &&
     offerPrice?.match(/^\$(\d+(?:\.\d{1,2})?)\/lb$/);
   const total = !validWeight ? null : mode === 'rates'
-    ? promotion ? thanksgivingTotal(promotion, weight) : rate && Math.max(Math.max(weight, rate.minimum) * weightRate(rate, weight) + rate.fee, rate.minimumCharge)
+    ? promotion ? christmasPromotionTotal(promotion, weight) : rate && Math.max(Math.max(weight, rate.minimum) * weightRate(rate, weight) + rate.fee, rate.minimumCharge)
     : parcelOffer && weight <= 70 ? weight * Number(parcelOffer[1]) + Number(parcelOffer[2])
     : volumeOffer && weight > 50 ? weight * Number(volumeOffer[1]) : null;
   const money = typeof total === 'number' && Number.isFinite(total)
