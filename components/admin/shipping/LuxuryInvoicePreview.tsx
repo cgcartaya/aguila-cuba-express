@@ -366,9 +366,9 @@ export default function LuxuryInvoicePreview({
   const quantity = Number(units);
   const isOffer = Boolean(service?.code.startsWith("luxury-offer-"));
   const regularRate = rate && isOffer ? luxuryOfferRegularRate(rate, rates, availableServices) : undefined;
-  const offer = rate && isOffer ? quoteLuxuryBulto(rate, regularRate, quantity) : null;
   const durable = Boolean(service?.code.endsWith("-durable"));
   const offerAllowsDurable = Boolean(service?.code.endsWith("-luxury"));
+  const offer = rate && isOffer ? quoteLuxuryBulto(rate, regularRate, quantity) : null;
   const principal = /^\d+(?:\.\d{1,2})?$/.test(amount) ? Math.round(Number(amount) * 100) : 0;
   const validRemittance = principal > 0 && principal <= 100_000_000;
   const structuredService = lineType && Object.hasOwn(luxuryFolioServices, lineType)
@@ -648,11 +648,11 @@ export default function LuxuryInvoicePreview({
         </label>}
         {isOffer && <div className="text-sm sm:col-span-2" aria-live="polite">
           <p>{offerAllowsDurable ? "Aseo, comida, medicina, miscelánea y duraderos." : "Aseo, comida, medicina y miscelánea."}</p>
-          {rate?.luxury_offer_lb != null && <p>Por bulto: primeras {rate.luxury_offer_lb} lb a tarifa de oferta. Libras extras hasta {rate.maximum_weight_lb} lb en total a tarifa regular.</p>}
+          {rate?.luxury_offer_lb != null && <p>Primeras {rate.luxury_offer_lb} lb por bulto a tarifa de oferta. Las libras adicionales se cobran a tarifa regular. Peso de referencia por bulto: hasta {rate.maximum_weight_lb} lb.</p>}
           {offer ? <LinePriceDetail line={{ ...offer, units: quantity, unitPrice: offer.regularRate, returningOffer: true }} />
             : <p className="text-red-700">{!rate ? "Configura una tarifa para el destino del envío."
               : !regularRate ? "Configura la tarifa regular que corresponde a esta oferta."
-              : `Indica un peso entre 0.01 y ${rate.maximum_weight_lb} lb por bulto.`}</p>}
+              : "Indica un peso válido con hasta dos decimales."}</p>}
         </div>}
         {fixed && <label className="block text-sm font-bold">Peso real de la caja dorada (lb, opcional)
           <input className={field} type="number" min="0.01" step="0.01" value={boxWeight} onChange={event => setBoxWeight(event.target.value)} />
