@@ -334,6 +334,22 @@ test("letter PDF includes historical total and client without internal payment r
   assert.match(pdf.toString("latin1"), /Comisi.n de env.os/);
   assert.match(pdf.toString("latin1"), /40.00/);
   assert.match(pdf.toString("latin1"), /30.00/);
+  const shippingOnly = await invoicePdf({
+    ...example,
+    subscription_amount: 0,
+    order_commission: 0,
+    shipping_commission: 315.60,
+    subtotal: 315.60,
+    total: 315.60,
+    paid: 0,
+    usage_breakdown: { order_count: 0, shipping_rates: [{ rate: 0.4, count: 789 }] },
+  });
+  const content = shippingOnly.toString("latin1");
+  assert.match(content, /Comisi.n de env.os/);
+  assert.doesNotMatch(content, /Comisi.n de pedidos/);
+  assert.match(content, /\(789\)/);
+  assert.match(content, /\(\$0\.40\)/);
+  assert.match(content, /\(\$315\.60\)/);
 });
 test("possession links reject malformed, expired or revoked tokens and expose only one authorized PDF", async () => {
   for (const state of ["missing", "void", "valid"]) {
@@ -515,7 +531,10 @@ test("mixed invoices allocate each charge once and respect legacy settlement cut
       create schema private;
       create function auth.uid() returns uuid language sql stable as
         $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
-      alter table stores add column created_at timestamptz default '2025-01-01';
+      alter table stores add column created_at timestamptz default '2025-01-01',
+        add column subdomain text;
+      create table shipping_platform_billing(store_id uuid primary key, enabled boolean,
+        fee_per_operation numeric, updated_at timestamptz);
       create table platform_fee_settlements(store_id uuid, period_end timestamptz);
       create table orders(id uuid default gen_random_uuid(), store_id uuid, source_shipment_id text,
         created_at timestamptz, platform_fee_amount numeric, lym_confirmed_at timestamptz,
@@ -544,6 +563,7 @@ test("mixed invoices allocate each charge once and respect legacy settlement cut
     await execMigration(
       "20261118001500_store_order_fees_and_commission_cycles.sql",
     );
+    await execMigration("20261130171500_saas_invoice_usage_breakdown.sql");
     assert.equal(cycleAmount(await cycle(), "order", "unbilled"), 3.5);
     assert.equal(cycleAmount(await cycle(null), "order", "unbilled"), 15.5);
     const estimate = await quote();
@@ -566,6 +586,10 @@ test("mixed invoices allocate each charge once and respect legacy settlement cut
     assert.equal(settled[1].status, "rejected");
     const issued = settled[0].value;
     assert.equal(Number(issued.total), 43.9);
+    assert.deepEqual(issued.usage_breakdown, {
+      order_count: 1,
+      shipping_rates: [{ count: 1, rate: 0.4 }],
+    });
     assert.equal(cycleAmount(await cycle(), "order", "unbilled"), 0);
     assert.equal(cycleAmount(await cycle(), "order", "pending"), 3.5);
     assert.equal(cycleAmount(await cycle(), "shipping", "pending"), 0.4);
@@ -653,6 +677,26 @@ test("mixed invoices allocate each charge once and respect legacy settlement cut
       cycleAmount(await cycle(tenant, "2025-12-01"), "shipping", "unbilled"),
       0.4,
     );
+
+    await db.query("update stores set subdomain='alvarez-travel' where id=$1", [other]);
+    await db.query(
+      `insert into shipping_platform_charges
+       select 'alvarez-' || n, $1, '2025-11-10 12:00Z', 0.40
+       from generate_series(1, 789) n`,
+      [other],
+    );
+    const alvarezQuote = await quote(other);
+    assert.deepEqual(
+      [alvarezQuote.subscription, alvarezQuote.orders, alvarezQuote.shipping],
+      [0, 0, 315.60],
+    );
+    const alvarezInvoice = await command("create", invoiceRequest(alvarezQuote, other));
+    assert.deepEqual(alvarezInvoice.usage_breakdown, {
+      order_count: 0,
+      shipping_rates: [{ count: 789, rate: 0.4 }],
+    });
+    assert.equal(Number(alvarezInvoice.total), 315.60);
+    assert.equal((await quote(other)).subtotal, 0);
 
     await db.exec(`grant update,select on stores to authenticated;
       set role authenticated; set request.jwt.claim.sub='${owner}'`);

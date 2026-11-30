@@ -41,6 +41,10 @@ export interface Invoice {
   subscription_amount?: number | null;
   order_commission?: number | null;
   shipping_commission?: number | null;
+  usage_breakdown?: {
+    order_count: number;
+    shipping_rates: { rate: number; count: number }[];
+  } | null;
   discount: number;
   adjustment: number;
   tax: number;
@@ -70,6 +74,37 @@ export const invoiceLineItems = (i: Invoice) =>
       ["Comisión de envíos", Number(i.shipping_commission ?? 0)],
     ] as const
   ).filter(([, amount]) => amount > 0);
+export function invoiceChargeRows(i: Invoice) {
+  const rows: {
+    label: string;
+    quantity?: number;
+    rate?: number;
+    amount: number;
+  }[] = [];
+  for (const [label, amount] of invoiceLineItems(i)) {
+    if (label === "Suscripción mensual") {
+      rows.push({ label, quantity: 1, rate: amount, amount });
+    } else if (label === "Comisión de pedidos") {
+      rows.push({ label, quantity: i.usage_breakdown?.order_count, amount });
+    } else {
+      const rates = i.usage_breakdown?.shipping_rates;
+      if (!rates?.length) {
+        rows.push({ label, amount });
+        continue;
+      }
+      for (const { count, rate } of rates) {
+        rows.push({
+          label: "Comisión de envíos",
+          quantity: count,
+          rate,
+          amount: (Math.round(rate * 100) * count) / 100,
+        });
+      }
+    }
+  }
+  return rows.length ? rows : [{ label: i.description, amount: Number(i.subtotal) }];
+}
+
 export const balance = (i: Invoice) =>
   Math.round((Number(i.total) - Number(i.paid)) * 100) / 100;
 export function invoiceState(i: Invoice, now = today()) {
