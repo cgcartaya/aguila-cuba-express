@@ -538,7 +538,9 @@ test("mixed invoices allocate each charge once and respect legacy settlement cut
       create table platform_fee_settlements(store_id uuid, period_end timestamptz);
       create table orders(id uuid default gen_random_uuid(), store_id uuid, source_shipment_id text,
         created_at timestamptz, platform_fee_amount numeric, lym_confirmed_at timestamptz,
-        lym_sale_state text, platform_fixed_fee_amount numeric);
+        lym_sale_state text, platform_fixed_fee_amount numeric, total numeric default 10);
+      create function public.user_has_store_access(p_store uuid) returns boolean
+      language sql stable as $$select auth.uid()='${owner}' and p_store='${tenant}'$$;
       create table shipping_platform_charges(shipment_id text, store_id uuid, created_at timestamptz, amount numeric);
       insert into platform_fee_settlements values ('${tenant}', '2025-11-05 12:00Z');
       insert into orders(store_id,source_shipment_id,created_at,platform_fee_amount) values
@@ -564,6 +566,19 @@ test("mixed invoices allocate each charge once and respect legacy settlement cut
       "20261118001500_store_order_fees_and_commission_cycles.sql",
     );
     await execMigration("20261130171500_saas_invoice_usage_breakdown.sql");
+    await execMigration("20261130230000_store_pending_platform_fee.sql");
+    const storePendingFee = async (store = tenant) => {
+      await db.exec(`set role authenticated; set request.jwt.claim.sub='${owner}'`);
+      try {
+        return (await db.query(
+          "select public.get_store_pending_platform_fee($1) as result", [store],
+        )).rows[0].result;
+      } finally {
+        await db.exec("reset role; reset request.jwt.claim.sub");
+      }
+    };
+    await assert.rejects(storePendingFee(other), /Acceso a la tienda requerido/);
+    assert.equal((await storePendingFee()).feeAmount, 3.5);
     assert.equal(cycleAmount(await cycle(), "order", "unbilled"), 3.5);
     assert.equal(cycleAmount(await cycle(null), "order", "unbilled"), 15.5);
     const estimate = await quote();
@@ -668,6 +683,17 @@ test("mixed invoices allocate each charge once and respect legacy settlement cut
       request_id: randomUUID(),
       amount: 40.9,
     });
+    const settledStoreFees = await storePendingFee();
+    assert.equal(settledStoreFees.feeAmount, 0);
+    assert.equal(settledStoreFees.ordersCount, 0);
+    await db.query(
+      "insert into orders(store_id,created_at,platform_fee_amount) values ($1,now(),0.95)",
+      [tenant],
+    );
+    const newStoreFees = await storePendingFee();
+    assert.equal(newStoreFees.feeAmount, 0.95);
+    assert.equal(newStoreFees.salesAmount, 10);
+    assert.equal(newStoreFees.ordersCount, 1);
     const paidCycle = await cycle();
     assert.equal(cycleAmount(paidCycle, "order", "pending"), 0);
     assert.equal(cycleAmount(paidCycle, "shipping", "pending"), 0);
