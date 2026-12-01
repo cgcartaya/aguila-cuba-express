@@ -11,6 +11,7 @@ import {
   Globe2,
   Loader2,
   MapPinned,
+  MoreHorizontal,
   PackageOpen,
   Plus,
   Power,
@@ -90,6 +91,14 @@ const settingsSections = [
   ["operations", "Estado de envíos"],
 ] as const;
 
+const coverageLabels = {
+  country: "País completo",
+  province: "Provincia",
+  municipality: "Municipio",
+  location: "Lugar operativo",
+};
+const normalizeSearch = (value: string) =>
+  value.normalize("NFD").replace(/\p{Diacritic}/gu, "").trim().toLowerCase();
 const billingLabels = { per_lb: "Por libra", fixed: "Precio fijo", percentage: "Porcentaje" };
 const transportLabels = { air: "Aéreo", sea: "Marítimo", express: "Express", ground: "Terrestre", other: "Otro" };
 
@@ -99,6 +108,11 @@ function AgencyShippingSettings({ activeStore, canManageProviders }: {
 }) {
   const [section, setSection] = useState<(typeof settingsSections)[number][0]>("rates");
   const [creatingRates, setCreatingRates] = useState(false);
+  const [batchRates, setBatchRates] = useState(false);
+  const [creatingService, setCreatingService] = useState(false);
+  const [serviceSearch, setServiceSearch] = useState("");
+  const [serviceBillingFilter, setServiceBillingFilter] = useState("");
+  const [serviceStatusFilter, setServiceStatusFilter] = useState("");
   const [editingRate, setEditingRate] = useState<ShippingRate | null>(null);
   const rateServices = (service: ShippingServiceType) =>
     service.is_active && service.billing_mode !== "percentage" && service.code.toLowerCase() !== "money";
@@ -179,6 +193,11 @@ function AgencyShippingSettings({ activeStore, canManageProviders }: {
   const [estimatedDaysMax, setEstimatedDaysMax] = useState(15);
   const [ratePriority, setRatePriority] = useState(100);
   const selectedServices = serviceTypes.filter(service => selectedRateServiceIds.includes(service.id));
+  const serviceResults = serviceTypes.filter(service =>
+    normalizeSearch(service.name).includes(normalizeSearch(serviceSearch)) &&
+    (!serviceBillingFilter || service.billing_mode === serviceBillingFilter) &&
+    (!serviceStatusFilter || service.is_active === (serviceStatusFilter === "active")),
+  );
   const fixedOnly = selectedServices.length > 0 && selectedServices.every(service => service.billing_mode === "fixed");
   const [showAllRateTerritories, setShowAllRateTerritories] = useState(false);
   const [showAllRateServices, setShowAllRateServices] = useState(false);
@@ -231,8 +250,13 @@ function AgencyShippingSettings({ activeStore, canManageProviders }: {
           ? selectedRateMunicipalityIds
           : selectedRateLocationIds;
 
+  const targetCatalog = { country: countries, province: provinces, municipality: municipalities, location: locations };
+  const selectedTargetNames = targetCatalog[rateScope]
+    .filter(target => selectedRateTargetIds.includes(target.id))
+    .map(target => target.name);
+
   const rateTerritoryItems = (() => {
-    const search = rateTerritorySearch.trim().toLowerCase();
+    const search = normalizeSearch(rateTerritorySearch);
 
     if (rateScope === "country") {
       return activeRateCountries
@@ -244,7 +268,7 @@ function AgencyShippingSettings({ activeStore, canManageProviders }: {
         .filter(
           (item) =>
             !search ||
-            `${item.label} ${item.description}`.toLowerCase().includes(search),
+            normalizeSearch(`${item.label} ${item.description}`).includes(search),
         );
     }
 
@@ -260,7 +284,7 @@ function AgencyShippingSettings({ activeStore, canManageProviders }: {
         .filter(
           (item) =>
             !search ||
-            `${item.label} ${item.description}`.toLowerCase().includes(search),
+            normalizeSearch(`${item.label} ${item.description}`).includes(search),
         );
     }
 
@@ -281,7 +305,7 @@ function AgencyShippingSettings({ activeStore, canManageProviders }: {
         .filter(
           (item) =>
             !search ||
-            `${item.label} ${item.description}`.toLowerCase().includes(search),
+            normalizeSearch(`${item.label} ${item.description}`).includes(search),
         );
     }
 
@@ -304,7 +328,7 @@ function AgencyShippingSettings({ activeStore, canManageProviders }: {
       .filter(
         (item) =>
           !search ||
-          `${item.label} ${item.description}`.toLowerCase().includes(search),
+          normalizeSearch(`${item.label} ${item.description}`).includes(search),
       );
   })();
 
@@ -491,7 +515,7 @@ function AgencyShippingSettings({ activeStore, canManageProviders }: {
     );
   }
 
-  function startRateForService(serviceId: string, transport: ShippingRate["transport_mode"] | "" = "") {
+  function startRateForService(serviceId?: string, transport: ShippingRate["transport_mode"] | "" = "") {
     setEditingRate(null);
     setRateScope("country");
     setSelectedRateCountryIds([]);
@@ -499,7 +523,8 @@ function AgencyShippingSettings({ activeStore, canManageProviders }: {
     setSelectedRateMunicipalityIds([]);
     setSelectedRateLocationIds([]);
     setMunicipalityProvinceFilters([]);
-    setSelectedRateServiceIds([serviceId]);
+    setSelectedRateServiceIds(serviceId ? [serviceId] : []);
+    setBatchRates(false);
     setRateTerritorySearch("");
     setShowAllRateTerritories(false);
     setShowAllRateServices(false);
@@ -520,7 +545,10 @@ function AgencyShippingSettings({ activeStore, canManageProviders }: {
   }
 
   function selectCountryForRate(id: string) {
-    setSelectedRateCountryIds(current => current.includes(id) ? current : [...current, id]);
+    setSelectedRateCountryIds(current => {
+      if (!batchRates) return [id];
+      return current.includes(id) ? current : [...current, id];
+    });
     setRateTerritorySearch("");
     setNewCountryName("");
     setNewCountryCode("");
@@ -549,8 +577,29 @@ function AgencyShippingSettings({ activeStore, canManageProviders }: {
     }, `${name} se agregó y quedó seleccionado para esta tarifa.`);
   }
 
+  function pickRateTarget(id: string) {
+    const ids = id ? [id] : [];
+    if (rateScope === "country") setSelectedRateCountryIds(ids);
+    if (rateScope === "province") setSelectedRateProvinceIds(ids);
+    if (rateScope === "municipality") setSelectedRateMunicipalityIds(ids);
+    if (rateScope === "location") setSelectedRateLocationIds(ids);
+    setRateTerritorySearch("");
+  }
+
+  function toggleBatchRates() {
+    if (batchRates) {
+      setSelectedRateCountryIds(ids => ids.slice(0, 1));
+      setSelectedRateProvinceIds(ids => ids.slice(0, 1));
+      setSelectedRateMunicipalityIds(ids => ids.slice(0, 1));
+      setSelectedRateLocationIds(ids => ids.slice(0, 1));
+      setSelectedRateServiceIds(ids => ids.slice(0, 1));
+    }
+    setRateTerritorySearch("");
+    setBatchRates(!batchRates);
+  }
+
   async function saveBulkRates() {
-    if (!activeStore?.id || !rateTransportMode) return;
+    if (saving || !activeStore?.id || !rateTransportMode) return;
     const transportMode = rateTransportMode;
 
     const combinations =
@@ -578,7 +627,7 @@ function AgencyShippingSettings({ activeStore, canManageProviders }: {
 
     if (!confirmed) return;
 
-    await runAction(
+    const saved = await runAction(
       () =>
         upsertShippingRatesBulk({
           store_id: activeStore.id,
@@ -598,8 +647,9 @@ function AgencyShippingSettings({ activeStore, canManageProviders }: {
           estimated_days_max: estimatedDaysMax,
           priority: ratePriority,
         }),
-      `${combinations} combinaciones de tarifa guardadas.`,
+      combinations === 1 ? "Tarifa guardada." : `${combinations} combinaciones de tarifa guardadas.`,
     );
+    if (saved) setCreatingRates(false);
   }
 
   async function removeRate(rate: ShippingRate) {
@@ -1484,464 +1534,791 @@ function AgencyShippingSettings({ activeStore, canManageProviders }: {
             title="Modalidades de envío"
             icon={<Tags />}
             className="lg:col-span-2 xl:col-span-6"
+            plain
+            action={
+              <button
+                type="button"
+                className={primaryButton}
+                disabled={saving}
+                aria-expanded={creatingService}
+                onClick={() => {
+                  setRenamingServiceId(null);
+                  setCreatingService((value) => !value);
+                }}
+              >
+                <Plus size={18} /> Nueva modalidad
+              </button>
+            }
           >
-            <form className="space-y-4 rounded-2xl border border-slate-200 p-4" onSubmit={async event => {
-              event.preventDefault();
-              const code = serviceCode.trim() || serviceName.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-                .toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-              if (!code || !serviceName.trim()) {
-                setMessage("Escribe un nombre y un código interno con letras o números.");
-                setIsError(true);
-                return;
-              }
-              const saved = await runAction(
-                () => createServiceType(activeStore.id, serviceName, code, legacyPrefix, billingMode),
-                "Modalidad creada. Ya puedes agregarle una tarifa.",
-              );
-              if (saved) {
-                setServiceName("");
-                setServiceCode("");
-                setLegacyPrefix("");
-              }
-            }}>
-              <h3 className="font-black text-slate-900">Crear modalidad</h3>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="Nombre que verá el equipo">
-                  <input required value={serviceName} onChange={event => setServiceName(event.target.value)}
-                    className={inputClass} placeholder="Ej. Marítimo, Express o Caja dorada" />
-                </Field>
-                <Field label="Cómo se cobra">
-                  <select value={billingMode} onChange={event => setBillingMode(event.target.value as typeof billingMode)} className={inputClass}>
-                    {Object.entries(billingLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                  </select>
-                </Field>
-              </div>
-              <details>
-                <summary className="cursor-pointer text-sm font-bold text-slate-700">Código interno y prefijo APK</summary>
-                <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                  <Field label="Código interno (opcional)">
-                    <input value={serviceCode} onChange={event => setServiceCode(event.target.value)} className={inputClass} placeholder="Se genera desde el nombre" />
-                  </Field>
-                  <Field label="Prefijo APK (opcional)">
-                    <input value={legacyPrefix} onChange={event => setLegacyPrefix(event.target.value)} className={inputClass} />
-                  </Field>
-                </div>
-              </details>
-              <button type="submit" disabled={saving || !serviceName.trim()} className={primaryButton}><Plus size={18} /> Crear modalidad</button>
-            </form>
-            <h3 className="font-black text-slate-900">Modalidades de {activeStore.name}</h3>
-            {serviceTypes.length === 0 && <p className={helpText}>Todavía no hay modalidades.</p>}
-            <ul className="divide-y divide-slate-200">
-              {serviceTypes.map(service => <li key={service.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                <div>
-                  <p className="font-bold text-slate-900">{service.name}</p>
-                  <p className="text-sm text-slate-600">{billingLabels[service.billing_mode]} · {service.is_active ? "Activa" : "Inactiva"}{service.legacy_prefix && ` · APK: ${service.legacy_prefix}`}</p>
-                </div>
-                {renamingServiceId === service.id ? <form className="flex w-full flex-wrap items-end gap-2" onSubmit={async event => {
+            {creatingService && (
+              <form
+                className="space-y-4 rounded-2xl border border-slate-200 p-4"
+                onSubmit={async (event) => {
                   event.preventDefault();
-                  if (saving || !newServiceName.trim()) return;
+                  const code =
+                    serviceCode.trim() ||
+                    serviceName
+                      .normalize("NFD")
+                      .replace(/[\u0300-\u036f]/g, "")
+                      .toLowerCase()
+                      .trim()
+                      .replace(/[^a-z0-9]+/g, "-")
+                      .replace(/^-|-$/g, "");
+                  if (!code || !serviceName.trim()) {
+                    setMessage("Escribe un nombre y un código interno con letras o números.");
+                    setIsError(true);
+                    return;
+                  }
                   const saved = await runAction(
-                    () => renameShippingServiceType(activeStore.id, service.id, newServiceName),
-                    "Nombre de la modalidad actualizado.",
+                    () => createServiceType(activeStore.id, serviceName, code, legacyPrefix, billingMode),
+                    "Modalidad creada. Ya puedes agregarle una tarifa.",
                   );
-                  if (saved) setRenamingServiceId(null);
-                }}>
-                 <Field label="Nombre de la modalidad">
-                   <input autoFocus required value={newServiceName} onChange={event => setNewServiceName(event.target.value)} className={inputClass} />
-                 </Field>
-                 <button disabled={saving || !newServiceName.trim()} className={primaryButton}>Guardar nombre</button>
-                 <button type="button" disabled={saving} className={smallButton} onClick={() => setRenamingServiceId(null)}>Cancelar</button>
-               </form> : <div className="flex flex-wrap gap-2">
-                 <button type="button" className={smallButton} aria-label={`Renombrar ${service.name}`} onClick={() => {
-                    setNewServiceName(service.name);
-                    setRenamingServiceId(service.id);
-                  }}><Edit3 size={16} /> Renombrar</button>
-                  {rateServices(service) && <button type="button" className={smallButton}
-                    onClick={() => startRateForService(service.id)}>Configurar tarifa</button>}
-               </div>}
-              </li>)}
-            </ul>
+                  if (saved) {
+                    setServiceName("");
+                    setServiceCode("");
+                    setLegacyPrefix("");
+                    setCreatingService(false);
+                  }
+                }}
+              >
+                <h3 className="font-bold text-slate-900">Nueva modalidad</h3>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field label="Nombre que verá el equipo">
+                    <input
+                      required
+                      value={serviceName}
+                      onChange={(event) => setServiceName(event.target.value)}
+                      className={inputClass}
+                      placeholder="Ej. Marítimo, Express o Caja dorada"
+                    />
+                  </Field>
+                  <Field label="Cómo se cobra">
+                    <select
+                      value={billingMode}
+                      onChange={(event) => setBillingMode(event.target.value as typeof billingMode)}
+                      className={inputClass}
+                    >
+                      {Object.entries(billingLabels).map(([value, label]) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                </div>
+                <details>
+                  <summary className="cursor-pointer text-sm font-bold text-slate-700">
+                    Código interno y prefijo APK
+                  </summary>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <Field label="Código interno (opcional)">
+                      <input
+                        value={serviceCode}
+                        onChange={(event) => setServiceCode(event.target.value)}
+                        className={inputClass}
+                        placeholder="Se genera desde el nombre"
+                      />
+                    </Field>
+                    <Field label="Prefijo APK (opcional)">
+                      <input
+                        value={legacyPrefix}
+                        onChange={(event) => setLegacyPrefix(event.target.value)}
+                        className={inputClass}
+                      />
+                    </Field>
+                  </div>
+                </details>
+                <div className="flex flex-wrap gap-2">
+                  <button type="submit" disabled={saving || !serviceName.trim()} className={primaryButton}>
+                    Crear modalidad
+                  </button>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    className={smallButton}
+                    onClick={() => setCreatingService(false)}
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </form>
+            )}
+            <div className="grid gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-[2fr_1fr_1fr]">
+              <Field label="Buscar modalidad">
+                <input
+                  type="search"
+                  className={inputClass}
+                  placeholder="Ej. Marítimo o Caja"
+                  value={serviceSearch}
+                  onChange={(event) => setServiceSearch(event.target.value)}
+                />
+              </Field>
+              <Field label="Tipo de cobro">
+                <select
+                  className={inputClass}
+                  value={serviceBillingFilter}
+                  onChange={(event) => setServiceBillingFilter(event.target.value)}
+                >
+                  <option value="">Todos</option>
+                  {Object.entries(billingLabels).map(([code, label]) => (
+                    <option key={code} value={code}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Estado">
+                <select
+                  className={inputClass}
+                  value={serviceStatusFilter}
+                  onChange={(event) => setServiceStatusFilter(event.target.value)}
+                >
+                  <option value="">Todos</option>
+                  <option value="active">Activas</option>
+                  <option value="inactive">Inactivas</option>
+                </select>
+              </Field>
+            </div>
+            <div className="overflow-x-auto rounded-xl border border-slate-200">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-slate-100 text-slate-700">
+                  <tr>
+                    <th scope="col" className="px-4 py-3">
+                      Modalidad
+                    </th>
+                    <th scope="col" className="px-4 py-3">
+                      Tipo de cobro
+                    </th>
+                    <th scope="col" className="px-4 py-3">
+                      Estado
+                    </th>
+                    <th scope="col" className="px-4 py-3">
+                      Acciones
+                    </th>
+                  </tr>
+                </thead>
+                {serviceResults.map((service) => (
+                  <tbody key={service.id} className="border-t border-slate-200">
+                    <tr>
+                      <th scope="row" className="px-4 py-3 font-semibold text-slate-950">
+                        {service.name}
+                        {service.legacy_prefix && (
+                          <span className="mt-0.5 block text-xs font-normal text-slate-600">
+                            APK: {service.legacy_prefix}
+                          </span>
+                        )}
+                      </th>
+                      <td className="px-4 py-3">{billingLabels[service.billing_mode]}</td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`inline-block rounded-full px-2.5 py-1 text-xs font-semibold ${service.is_active ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-700"}`}
+                        >
+                          {service.is_active ? "Activa" : "Inactiva"}
+                        </span>
+                      </td>
+                      <td className="px-4 py-2">
+                        <div className="flex flex-wrap items-start gap-2">
+                          {rateServices(service) && (
+                            <button
+                              type="button"
+                              className="min-h-11 whitespace-nowrap px-2 text-sm font-semibold text-blue-800 hover:underline"
+                              onClick={() => startRateForService(service.id)}
+                            >
+                              Configurar tarifa
+                            </button>
+                          )}
+                          <details className="group/actions" name="shipping-service-actions">
+                            <summary
+                              aria-label={`Acciones de ${service.name}`}
+                              className="grid min-h-11 min-w-11 cursor-pointer list-none place-items-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 [&::-webkit-details-marker]:hidden"
+                            >
+                              <MoreHorizontal size={18} aria-hidden="true" />
+                            </summary>
+                            <button
+                              type="button"
+                              className="inline-flex min-h-11 items-center gap-2 px-2 text-sm font-semibold text-blue-800 hover:underline"
+                              aria-label={`Renombrar ${service.name}`}
+                              onClick={(event) => {
+                                event.currentTarget.closest("details")?.removeAttribute("open");
+                                setCreatingService(false);
+                                setNewServiceName(service.name);
+                                setRenamingServiceId(service.id);
+                              }}
+                            >
+                              <Edit3 size={16} /> Renombrar
+                            </button>
+                          </details>
+                        </div>
+                      </td>
+                    </tr>
+                    {renamingServiceId === service.id && (
+                      <tr className="bg-slate-50">
+                        <td colSpan={4} className="px-4 py-3">
+                          <form
+                            className="flex w-full flex-wrap items-end gap-2"
+                            onSubmit={async (event) => {
+                              event.preventDefault();
+                              if (saving || !newServiceName.trim()) return;
+                              const saved = await runAction(
+                                () => renameShippingServiceType(activeStore.id, service.id, newServiceName),
+                                "Nombre de la modalidad actualizado.",
+                              );
+                              if (saved) setRenamingServiceId(null);
+                            }}
+                          >
+                            <Field label="Nombre de la modalidad">
+                              <input
+                                autoFocus
+                                required
+                                value={newServiceName}
+                                onChange={(event) => setNewServiceName(event.target.value)}
+                                className={inputClass}
+                              />
+                            </Field>
+                            <button disabled={saving || !newServiceName.trim()} className={primaryButton}>
+                              Guardar nombre
+                            </button>
+                            <button
+                              type="button"
+                              disabled={saving}
+                              className={smallButton}
+                              onClick={() => setRenamingServiceId(null)}
+                            >
+                              Cancelar
+                            </button>
+                          </form>
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                ))}
+              </table>
+            </div>
+            {!serviceResults.length && (
+              <p className={helpText}>
+                {serviceTypes.length
+                  ? "No hay modalidades que coincidan con los filtros."
+                  : "Todavía no hay modalidades."}
+              </p>
+            )}
           </SettingsCard>
 
           <SettingsCard
             hidden={section !== "rates"}
-            title="Tarifas de envío"
+            title={creatingRates ? "Nueva tarifa" : "Tarifas de envío"}
             icon={<DollarSign />}
             className="order-5 lg:col-span-2 xl:col-span-6"
+            plain
+            action={
+              !creatingRates && (
+                <button type="button" className={primaryButton} onClick={() => startRateForService()}>
+                  <Plus size={18} /> Nueva tarifa
+                </button>
+              )
+            }
           >
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className={helpText}>Busca por modalidad o destino. Cada tarifa corresponde a un destino y un transporte.</p>
-              <button type="button" className={primaryButton} aria-expanded={creatingRates} aria-controls="create-shipping-rates"
-                onClick={() => {
-                   if (isAlvarez && !rateTransportMode) setRateTransportMode("air");
-                   setCreatingRates(current => !current);
-                   setEditingRate(null);
-                 }}>
-                {creatingRates ? <X size={18} /> : <Plus size={18} />}
-                {creatingRates ? "Cerrar formulario" : "Crear tarifas"}
-              </button>
-            </div>
-            {editingRate && <RatePriceEditor key={editingRate.id} rate={editingRate}
-              service={serviceTypes.find(service => service.id === editingRate.service_type_id)}
-              onAddDestination={serviceTypes.some(service => service.id === editingRate.service_type_id && rateServices(service))
-                ? () => startRateForService(editingRate.service_type_id, editingRate.transport_mode)
-                : undefined}
-              saving={saving} onCancel={() => setEditingRate(null)} onSave={async values => {
-                const saved = await runAction(
-                  () => updateShippingRatePricing(activeStore.id, editingRate.id, values),
-                  "Tarifa actualizada.",
-                );
-                if (saved) setEditingRate(null);
-              }} />}
-            <div id="create-shipping-rates" hidden={!creatingRates} className={creatingRates ? "space-y-4" : ""}>
-            <div className="grid gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2">
-              <Field label="Cobertura">
-                <select value={rateScope} className={inputClass} onChange={event => {
-                   setRateScope(event.target.value as typeof rateScope);
-                   setRateTerritorySearch("");
-                   setShowAllRateTerritories(false);
-                 }}>
-                  <option value="country">País completo</option>
-                  <option value="province">Provincias</option>
-                  <option value="municipality">Municipios</option>
-                  <option value="location">Lugares operativos (APK)</option>
-                </select>
-              </Field>
-               {!isAlvarez && <Field label="Transporte">
-                <select className={inputClass} value={rateTransportMode} onChange={event =>
-                   setRateTransportMode(event.target.value as typeof rateTransportMode)}>
-                  <option value="" disabled>Selecciona el transporte</option>
-                   {Object.entries(transportLabels).map(([code, label]) =>
-                    <option key={code} value={code}>{label}</option>)}
-                </select>
-              </Field>}
-            </div>
+            {editingRate && (
+              <RatePriceEditor
+                key={editingRate.id}
+                rate={editingRate}
+                service={serviceTypes.find((service) => service.id === editingRate.service_type_id)}
+                onAddDestination={
+                  serviceTypes.some(
+                    (service) => service.id === editingRate.service_type_id && rateServices(service),
+                  )
+                    ? () => startRateForService(editingRate.service_type_id, editingRate.transport_mode)
+                    : undefined
+                }
+                saving={saving}
+                onCancel={() => setEditingRate(null)}
+                onSave={async (values) => {
+                  const saved = await runAction(
+                    () => updateShippingRatePricing(activeStore.id, editingRate.id, values),
+                    "Tarifa actualizada.",
+                  );
+                  if (saved) setEditingRate(null);
+                }}
+              />
+            )}
+            {creatingRates && (
+              <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.65fr)_minmax(15rem,1fr)]">
+                <div className="min-w-0 space-y-4">
+                  <RateFormSection title="Destino" icon={<MapPinned size={18} />}>
+                    <div className="grid items-start gap-3 sm:grid-cols-2">
+                      <Field label="Cobertura">
+                        <select
+                          value={rateScope}
+                          className={inputClass}
+                          onChange={(event) => {
+                            setRateScope(event.target.value as typeof rateScope);
+                            setRateTerritorySearch("");
+                            setShowAllRateTerritories(false);
+                          }}
+                        >
+                          <option value="country">País completo</option>
+                          <option value="province">Provincias</option>
+                          <option value="municipality">Municipios</option>
+                          <option value="location">Lugares operativos (APK)</option>
+                        </select>
+                      </Field>
+                      {!batchRates && (
+                        <RateDestinationSelect
+                          label={rateScope === "country" ? "País" : coverageLabels[rateScope]}
+                          items={rateTerritoryItems}
+                          selectedId={selectedRateTargetIds[0] ?? ""}
+                          selectedLabel={selectedTargetNames[0]}
+                          search={rateTerritorySearch}
+                          onSearch={setRateTerritorySearch}
+                          onSelect={pickRateTarget}
+                        />
+                      )}
+                    </div>
+                    {rateScope === "municipality" && (
+                      <div className="rounded-3xl border border-blue-100 bg-blue-50/60 p-4">
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                          <div>
+                            <h3 className="font-extrabold text-slate-950">Filtrar municipios por provincia</h3>
+                            <p className="text-xs font-medium text-slate-500">
+                              Puedes seleccionar varias provincias y después elegir municipios de todas ellas.
+                            </p>
+                          </div>
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setMunicipalityProvinceFilters(activeRateProvinces.map((item) => item.id))
+                              }
+                              className="rounded-xl bg-white px-3 py-2 text-xs font-bold text-blue-700 shadow-sm"
+                            >
+                              Todas
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setMunicipalityProvinceFilters([])}
+                              className="rounded-xl bg-white px-3 py-2 text-xs font-bold text-slate-600 shadow-sm"
+                            >
+                              Sin filtro
+                            </button>
+                          </div>
+                        </div>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          {activeRateProvinces.map((province) => {
+                            const selected = municipalityProvinceFilters.includes(province.id);
+                            return (
+                              <button
+                                type="button"
+                                key={province.id}
+                                onClick={() =>
+                                  setMunicipalityProvinceFilters((current) =>
+                                    selected
+                                      ? current.filter((id) => id !== province.id)
+                                      : [...current, province.id],
+                                  )
+                                }
+                                className={`rounded-full border px-3 py-2 text-xs font-bold transition ${selected ? "border-blue-600 bg-blue-600 text-white" : "border-blue-200 bg-white text-blue-800"}`}
+                              >
+                                {province.name}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
 
-            {rateScope === "municipality" && (
-              <div className="rounded-3xl border border-blue-100 bg-blue-50/60 p-4">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <h3 className="font-extrabold text-slate-950">
-                      Filtrar municipios por provincia
-                    </h3>
-                    <p className="text-xs font-medium text-slate-500">
-                      Puedes seleccionar varias provincias y después elegir
-                      municipios de todas ellas.
-                    </p>
-                  </div>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setMunicipalityProvinceFilters(
-                          activeRateProvinces.map((item) => item.id),
-                        )
-                      }
-                      className="rounded-xl bg-white px-3 py-2 text-xs font-bold text-blue-700 shadow-sm"
-                    >
-                      Todas
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setMunicipalityProvinceFilters([])}
-                      className="rounded-xl bg-white px-3 py-2 text-xs font-bold text-slate-600 shadow-sm"
-                    >
-                      Sin filtro
-                    </button>
-                  </div>
-                </div>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {activeRateProvinces.map((province) => {
-                    const selected = municipalityProvinceFilters.includes(
-                      province.id,
-                    );
-                    return (
+                    <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
                       <button
                         type="button"
-                        key={province.id}
-                        onClick={() =>
-                          setMunicipalityProvinceFilters((current) =>
-                            selected
-                              ? current.filter((id) => id !== province.id)
-                              : [...current, province.id],
+                        className="min-h-11 text-sm font-semibold text-blue-800 hover:underline"
+                        aria-pressed={batchRates}
+                        disabled={saving}
+                        onClick={toggleBatchRates}
+                      >
+                        {batchRates ? "Volver a una sola tarifa" : "Aplicar a varios destinos"}
+                      </button>
+                    </div>
+                    {rateScope === "country" && (
+                      <>
+                        <button
+                          type="button"
+                          className={smallButton}
+                          aria-expanded={addingRateCountry}
+                          onClick={() => setAddingRateCountry((current) => !current)}
+                        >
+                          {addingRateCountry ? "Cerrar alta de país" : "Agregar país"}
+                        </button>
+                        {addingRateCountry && (
+                          <form
+                            className="rounded-xl border border-slate-200 p-3"
+                            onSubmit={(event) => {
+                              event.preventDefault();
+                              void addCountryForRate();
+                            }}
+                          >
+                            <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-2">
+                              <Field label="Nombre del país">
+                                <input
+                                  autoFocus
+                                  required
+                                  placeholder="Ej. Cuba"
+                                  className={inputClass}
+                                  value={newCountryName}
+                                  onChange={(event) => setNewCountryName(event.target.value)}
+                                />
+                              </Field>
+                              <Field label="Código ISO">
+                                <input
+                                  required
+                                  minLength={2}
+                                  maxLength={2}
+                                  pattern="[A-Za-z]{2}"
+                                  placeholder="Ej. CU"
+                                  className={inputClass}
+                                  value={newCountryCode}
+                                  onChange={(event) => setNewCountryCode(event.target.value)}
+                                />
+                              </Field>
+                            </div>
+                            <button disabled={saving} className={`${primaryButton} mt-3`}>
+                              Agregar y seleccionar
+                            </button>
+                          </form>
+                        )}
+                      </>
+                    )}
+                    {batchRates && (
+                      <>
+                        <Field
+                          label={
+                            rateScope === "country"
+                              ? "Buscar país"
+                              : rateScope === "province"
+                                ? "Buscar provincia"
+                                : rateScope === "municipality"
+                                  ? "Buscar municipio"
+                                  : "Buscar lugar operativo"
+                          }
+                        >
+                          <input
+                            value={rateTerritorySearch}
+                            onChange={(event) => setRateTerritorySearch(event.target.value)}
+                            className={inputClass}
+                            placeholder="Escribe para filtrar..."
+                          />
+                        </Field>
+                        <MultiSelectPanel
+                          title={
+                            rateScope === "country"
+                              ? "Países"
+                              : rateScope === "province"
+                                ? "Provincias"
+                                : rateScope === "municipality"
+                                  ? "Municipios"
+                                  : "Lugares operativos"
+                          }
+                          subtitle={`${selectedRateTargetIds.length} seleccionado(s)`}
+                          items={rateTerritoryItems}
+                          selectedIds={selectedRateTargetIds}
+                          onToggle={toggleRateTarget}
+                          onSelectAll={selectAllRateTargets}
+                          onClear={clearRateTargets}
+                          expanded={showAllRateTerritories}
+                          onToggleExpanded={() => setShowAllRateTerritories((current) => !current)}
+                        />
+                      </>
+                    )}
+                  </RateFormSection>
+                  <RateFormSection title="Modalidad y transporte" icon={<PackageOpen size={18} />}>
+                    {isAlvarez && batchRates && (
+                      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                        {serviceTypes
+                          .filter((service) => service.is_active && isAlvarezShippingService(service.code))
+                          .map((service) => (
+                            <button
+                              type="button"
+                              key={service.id}
+                              onClick={() => {
+                                setRateTransportMode("air");
+                                setSelectedRateServiceIds([service.id]);
+                              }}
+                              className={`rounded-2xl border p-4 text-left font-bold ${selectedRateServiceIds.includes(service.id) ? "border-blue-500 bg-blue-600 text-white" : "border-slate-200 text-slate-800"}`}
+                            >
+                              {service.name}
+                            </button>
+                          ))}
+                      </div>
+                    )}
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {!batchRates && (
+                        <Field label={isAlvarez ? "Modalidad y contenido" : "Modalidad"}>
+                          <select
+                            className={inputClass}
+                            aria-label={isAlvarez ? "Modalidad y contenido" : "Modalidad"}
+                            value={selectedRateServiceIds[0] ?? ""}
+                            onChange={(event) =>
+                              setSelectedRateServiceIds(event.target.value ? [event.target.value] : [])
+                            }
+                          >
+                            <option value="">Selecciona una modalidad</option>
+                            {serviceTypes.filter(rateServices).map((service) => (
+                              <option key={service.id} value={service.id}>
+                                {service.name} · {billingLabels[service.billing_mode]}
+                              </option>
+                            ))}
+                          </select>
+                        </Field>
+                      )}
+                      {!isAlvarez && (
+                        <Field label="Transporte">
+                          <select
+                            className={inputClass}
+                            value={rateTransportMode}
+                            onChange={(event) =>
+                              setRateTransportMode(event.target.value as typeof rateTransportMode)
+                            }
+                          >
+                            <option value="" disabled>
+                              Selecciona el transporte
+                            </option>
+                            {Object.entries(transportLabels).map(([code, label]) => (
+                              <option key={code} value={code}>
+                                {label}
+                              </option>
+                            ))}
+                          </select>
+                        </Field>
+                      )}
+                    </div>
+                    {batchRates && (
+                      <MultiSelectPanel
+                        title={isAlvarez ? "Modalidades y categorías disponibles" : "Modalidades de envío"}
+                        subtitle={`${selectedRateServiceIds.length} seleccionado(s)`}
+                        items={serviceTypes.filter(rateServices).map((service) => ({
+                          id: service.id,
+                          label: service.name,
+                          description: billingLabels[service.billing_mode],
+                        }))}
+                        selectedIds={selectedRateServiceIds}
+                        onToggle={toggleRateService}
+                        onSelectAll={() =>
+                          setSelectedRateServiceIds(
+                            serviceTypes.filter(rateServices).map((service) => service.id),
                           )
                         }
-                        className={`rounded-full border px-3 py-2 text-xs font-bold transition ${selected ? "border-blue-600 bg-blue-600 text-white" : "border-blue-200 bg-white text-blue-800"}`}
-                      >
-                        {province.name}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-              {isAlvarez && <div className="mt-3 grid gap-3 sm:grid-cols-2">{serviceTypes.filter(service => service.is_active && isAlvarezShippingService(service.code)).map(service => <button type="button" key={service.id} onClick={() => { setRateTransportMode("air"); setSelectedRateServiceIds([service.id]); }} className={`rounded-2xl border p-4 text-left font-bold ${selectedRateServiceIds.includes(service.id) ? "border-blue-500 bg-blue-600 text-white" : "border-slate-200 text-slate-800"}`}>{service.name}</button>)}</div>}
-
-            <div className="grid gap-5 xl:grid-cols-2">
-              <div className="space-y-3">
-                <Field
-                  label={
-                    rateScope === "country"
-                      ? "Buscar país"
-                      : rateScope === "province"
-                        ? "Buscar provincia"
-                        : rateScope === "municipality"
-                          ? "Buscar municipio"
-                          : "Buscar lugar operativo"
-                  }
-                >
-                  <input
-                    value={rateTerritorySearch}
-                    onChange={(event) =>
-                      setRateTerritorySearch(event.target.value)
-                    }
-                    className={inputClass}
-                    placeholder="Escribe para filtrar..."
-                  />
-                </Field>
-                {rateScope === "country" && <>
-                  <button type="button" className={smallButton} aria-expanded={addingRateCountry}
-                    onClick={() => setAddingRateCountry(current => !current)}>
-                    {addingRateCountry ? "Cerrar alta de país" : "Agregar país"}
-                  </button>
-                  {addingRateCountry && <form className="rounded-xl border border-slate-200 p-3"
-                    onSubmit={event => { event.preventDefault(); void addCountryForRate(); }}>
-                    <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-2">
-                      <Field label="Nombre del país">
-                        <input autoFocus required placeholder="Ej. Cuba" className={inputClass}
-                          value={newCountryName} onChange={event => setNewCountryName(event.target.value)} />
-                      </Field>
-                      <Field label="Código ISO">
-                        <input required minLength={2} maxLength={2} pattern="[A-Za-z]{2}" placeholder="Ej. CU" className={inputClass}
-                          value={newCountryCode} onChange={event => setNewCountryCode(event.target.value)} />
+                        onClear={() => setSelectedRateServiceIds([])}
+                        expanded={showAllRateServices}
+                        onToggleExpanded={() => setShowAllRateServices((current) => !current)}
+                      />
+                    )}
+                  </RateFormSection>
+                  <RateFormSection title="Precio" icon={<Tags size={18} />}>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      {!fixedOnly && (
+                        <Field label="Precio por libra (USD)">
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={ratePerLb}
+                            onChange={(event) => setRatePerLb(Number(event.target.value))}
+                            className={inputClass}
+                          />
+                        </Field>
+                      )}
+                      <Field label={fixedOnly ? "Precio fijo (USD)" : "Cargo fijo adicional (USD)"}>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={fixedFee}
+                          onChange={(event) => setFixedFee(Number(event.target.value))}
+                          className={inputClass}
+                        />
                       </Field>
                     </div>
-                    <button disabled={saving} className={`${primaryButton} mt-3`}>Agregar y seleccionar</button>
-                  </form>}
-                </>}
-                <MultiSelectPanel
-                  title={
-                    rateScope === "country"
-                      ? "Países"
-                      : rateScope === "province"
-                        ? "Provincias"
-                        : rateScope === "municipality"
-                          ? "Municipios"
-                          : "Lugares operativos"
-                  }
-                  subtitle={`${selectedRateTargetIds.length} seleccionado(s)`}
-                  items={rateTerritoryItems}
-                  selectedIds={selectedRateTargetIds}
-                  onToggle={toggleRateTarget}
-                  onSelectAll={selectAllRateTargets}
-                  onClear={clearRateTargets}
-                  expanded={showAllRateTerritories}
-                  onToggleExpanded={() =>
-                    setShowAllRateTerritories((current) => !current)
-                  }
-                />
-              </div>
-
-              <MultiSelectPanel
-                title={isAlvarez ? "Modalidades y categorías disponibles" : "Modalidades de envío"}
-                subtitle={`${selectedRateServiceIds.length} seleccionado(s)`}
-                items={serviceTypes.filter(rateServices)
-                  .map((service) => ({
-                    id: service.id,
-                    label: service.name,
-                    description: billingLabels[service.billing_mode],
-                  }))}
-                selectedIds={selectedRateServiceIds}
-                onToggle={toggleRateService}
-                onSelectAll={() =>
-                  setSelectedRateServiceIds(
-                    serviceTypes.filter(rateServices)
-                      .map((service) => service.id),
-                  )
-                }
-                onClear={() => setSelectedRateServiceIds([])}
-                expanded={showAllRateServices}
-                onToggleExpanded={() =>
-                  setShowAllRateServices((current) => !current)
-                }
-              />
-            </div>
-
-            <div className="rounded-3xl border border-blue-100 bg-gradient-to-br from-blue-50 to-white p-5">
-              <div className="mb-4 flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-blue-700 text-white">
-                  <DollarSign size={20} />
+                    <details className="mt-4">
+                      <summary className="cursor-pointer text-sm font-bold text-slate-700">
+                        Límites, plazos y prioridad
+                      </summary>
+                      <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                        {!fixedOnly && (
+                          <>
+                            <Field label="Desde este peso (lb, opcional)">
+                              <input
+                                type="number"
+                                min="0.01"
+                                step="0.01"
+                                value={weightThreshold}
+                                onChange={(e) => setWeightThreshold(e.target.value)}
+                                className={inputClass}
+                                placeholder="Ej. 20"
+                              />
+                            </Field>
+                            <Field label="Precio/lb desde ese peso">
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                value={thresholdRate}
+                                onChange={(e) => setThresholdRate(e.target.value)}
+                                className={inputClass}
+                                placeholder="Ej. 4"
+                              />
+                              <p className="mt-1 text-xs text-slate-500">
+                                Se aplica al peso completo, incluido el umbral. Deja ambos campos vacíos para
+                                tarifa única.
+                              </p>
+                            </Field>
+                          </>
+                        )}
+                        <Field label="Peso mínimo facturable">
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={minimumWeight}
+                            onChange={(event) => setMinimumWeight(Number(event.target.value))}
+                            className={inputClass}
+                          />
+                        </Field>
+                        <Field label="Peso máximo (opcional)">
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={maximumWeight}
+                            onChange={(event) => setMaximumWeight(event.target.value)}
+                            className={inputClass}
+                          />
+                        </Field>
+                        <Field label="Cobro mínimo">
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={minimumCharge}
+                            onChange={(event) => setMinimumCharge(Number(event.target.value))}
+                            className={inputClass}
+                          />
+                        </Field>
+                        <Field label="Entrega mínima (días)">
+                          <input
+                            type="number"
+                            min="0"
+                            value={estimatedDaysMin}
+                            onChange={(event) => setEstimatedDaysMin(Number(event.target.value))}
+                            className={inputClass}
+                          />
+                        </Field>
+                        <Field label="Entrega máxima (días)">
+                          <input
+                            type="number"
+                            min="0"
+                            value={estimatedDaysMax}
+                            onChange={(event) => setEstimatedDaysMax(Number(event.target.value))}
+                            className={inputClass}
+                          />
+                        </Field>
+                        <Field label="Prioridad">
+                          <input
+                            type="number"
+                            min="1"
+                            value={ratePriority}
+                            onChange={(event) => setRatePriority(Number(event.target.value))}
+                            className={inputClass}
+                          />
+                        </Field>
+                      </div>
+                    </details>
+                  </RateFormSection>
                 </div>
-                <div>
-                  <h3 className="font-extrabold text-slate-950">
-                    Precio y condiciones
-                  </h3>
-                  <p className="text-sm font-medium text-slate-500">
-                    Las combinaciones existentes se actualizarán; las que falten
-                    se crearán.
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-                {!fixedOnly && <Field label="Precio por libra">
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={ratePerLb}
-                    onChange={(event) =>
-                      setRatePerLb(Number(event.target.value))
-                    }
-                    className={inputClass}
-                  />
-                </Field>}
-                <Field label={fixedOnly ? "Precio fijo (USD)" : "Cargo fijo adicional (USD)"}>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={fixedFee}
-                    onChange={(event) =>
-                      setFixedFee(Number(event.target.value))
-                    }
-                    className={inputClass}
-                  />
-                </Field>
-              </div>
-              <details className="mt-4">
-                <summary className="cursor-pointer text-sm font-bold text-slate-700">Límites, plazos y prioridad</summary>
-                <div className="mt-3 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-                {!fixedOnly && <>
-                <Field label="Desde este peso (lb, opcional)"><input type="number" min="0.01" step="0.01" value={weightThreshold} onChange={e => setWeightThreshold(e.target.value)} className={inputClass} placeholder="Ej. 20" /></Field>
-                <Field label="Precio/lb desde ese peso"><input type="number" min="0" step="0.01" value={thresholdRate} onChange={e => setThresholdRate(e.target.value)} className={inputClass} placeholder="Ej. 4" /><p className="mt-1 text-xs text-slate-500">Se aplica al peso completo, incluido el umbral. Deja ambos campos vacíos para tarifa única.</p></Field>
-                </>}
-                <Field label="Peso mínimo facturable">
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={minimumWeight}
-                    onChange={(event) =>
-                      setMinimumWeight(Number(event.target.value))
-                    }
-                    className={inputClass}
-                  />
-                </Field>
-                <Field label="Peso máximo (opcional)">
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={maximumWeight}
-                    onChange={(event) => setMaximumWeight(event.target.value)}
-                    className={inputClass}
-                  />
-                </Field>
-                <Field label="Cobro mínimo">
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={minimumCharge}
-                    onChange={(event) =>
-                      setMinimumCharge(Number(event.target.value))
-                    }
-                    className={inputClass}
-                  />
-                </Field>
-                <Field label="Entrega mínima (días)">
-                  <input
-                    type="number"
-                    min="0"
-                    value={estimatedDaysMin}
-                    onChange={(event) =>
-                      setEstimatedDaysMin(Number(event.target.value))
-                    }
-                    className={inputClass}
-                  />
-                </Field>
-                <Field label="Entrega máxima (días)">
-                  <input
-                    type="number"
-                    min="0"
-                    value={estimatedDaysMax}
-                    onChange={(event) =>
-                      setEstimatedDaysMax(Number(event.target.value))
-                    }
-                    className={inputClass}
-                  />
-                </Field>
-                <Field label="Prioridad">
-                  <input
-                    type="number"
-                    min="1"
-                    value={ratePriority}
-                    onChange={(event) =>
-                      setRatePriority(Number(event.target.value))
-                    }
-                    className={inputClass}
-                  />
-                </Field>
-                </div>
-              </details>
-
-              <div className="mt-4 flex flex-col gap-3 rounded-2xl bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <p className="text-sm font-extrabold text-slate-900">
-                    {selectedRateTargetIds.length *
-                      selectedRateServiceIds.length}{" "}
-                    combinación(es)
-                  </p>
-                  <p className="text-xs font-medium text-slate-500">
-                    {selectedRateTargetIds.length} territorio(s) ×{" "}
-                    {selectedRateServiceIds.length} modalidad(es) · Transporte:{" "}
-                    {rateTransportMode ? transportLabels[rateTransportMode] : "pendiente"}{" "}
-                    · Alcance:{" "}
-                    {rateScope === "country"
-                      ? "país"
-                      : rateScope === "province"
-                        ? "provincia"
-                        : rateScope === "municipality"
-                          ? "municipio"
-                          : "lugar operativo"}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={
-                    saving ||
-                    !selectedRateTargetIds.length ||
-                    !selectedRateServiceIds.length ||
-                    !rateTransportMode ||
-                    ratePerLb < 0
-                  }
-                  onClick={() => void saveBulkRates()}
-                  className={primaryButton}
+                <aside
+                  aria-label="Resumen de la tarifa"
+                  className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 lg:sticky lg:top-4"
                 >
-                  <Save size={18} />
-                  Aplicar tarifa a{" "}
-                  {selectedRateTargetIds.length *
-                    selectedRateServiceIds.length}{" "}
-                  combinación(es)
-                </button>
+                  <h3 className="text-lg font-bold text-slate-950">Resumen de la tarifa</h3>
+                  <dl className="mt-3 divide-y divide-slate-200 border-y border-slate-200 text-sm">
+                    <div className="py-3">
+                      <dt className="font-semibold">Destino</dt>
+                      <dd className="break-words text-slate-700">
+                        {batchRates
+                          ? `${selectedRateTargetIds.length} seleccionados · ${coverageLabels[rateScope]}`
+                          : selectedTargetNames[0] || "Selecciona un destino"}
+                      </dd>
+                      {!batchRates && selectedTargetNames[0] && (
+                        <dd className="text-slate-600">{coverageLabels[rateScope]}</dd>
+                      )}
+                    </div>
+                    <div className="py-3">
+                      <dt className="font-semibold">Modalidad</dt>
+                      <dd className="break-words text-slate-700">
+                        {batchRates
+                          ? `${selectedServices.length} seleccionadas`
+                          : selectedServices[0]?.name || "Selecciona una modalidad"}
+                      </dd>
+                    </div>
+                    <div className="py-3">
+                      <dt className="font-semibold">Transporte</dt>
+                      <dd className="text-slate-700">
+                        {rateTransportMode ? transportLabels[rateTransportMode] : "Selecciona el transporte"}
+                      </dd>
+                    </div>
+                  </dl>
+                  <div className="my-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-blue-50 p-3 text-blue-950">
+                    <span className="text-sm font-semibold">
+                      {fixedOnly ? "Precio fijo" : "Precio por libra"}
+                    </span>
+                    <strong className="text-xl tabular-nums">
+                      ${(fixedOnly ? fixedFee : ratePerLb).toFixed(2)}
+                      {!fixedOnly && " / lb"}
+                    </strong>
+                  </div>
+                  {batchRates && (
+                    <p className="mb-3 text-sm text-slate-600">
+                      {selectedRateTargetIds.length * selectedRateServiceIds.length} combinaciones
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    className={`${primaryButton} w-full justify-center`}
+                    disabled={
+                      saving ||
+                      !selectedRateTargetIds.length ||
+                      !selectedRateServiceIds.length ||
+                      !rateTransportMode ||
+                      (fixedOnly ? fixedFee < 0 : ratePerLb < 0)
+                    }
+                    onClick={() => void saveBulkRates()}
+                  >
+                    <Save size={18} /> {batchRates ? "Guardar tarifas" : "Guardar tarifa"}
+                  </button>
+                  <button
+                    type="button"
+                    className={`${smallButton} mt-2 w-full justify-center`}
+                    disabled={saving}
+                    onClick={() => setCreatingRates(false)}
+                  >
+                    Cancelar
+                  </button>
+                </aside>
               </div>
-            </div>
-
-            </div>
-            <CollapsibleRateList
-              rates={rates}
-              countries={countries}
-              provinces={provinces}
-              municipalities={municipalities}
-              locations={locations}
-              serviceTypes={serviceTypes}
-              deletingRateId={deletingRateId}
-              onEdit={rate => { setCreatingRates(false); setEditingRate(rate); }}
-              onDelete={(rate) => void removeRate(rate)}
-              onBulkUpdateMinimumWeight={() => void bulkUpdateMinimumWeight()}
-            />
+            )}
+            {!creatingRates && (
+              <CollapsibleRateList
+                rates={rates}
+                countries={countries}
+                provinces={provinces}
+                municipalities={municipalities}
+                locations={locations}
+                serviceTypes={serviceTypes}
+                deletingRateId={deletingRateId}
+                onEdit={(rate) => {
+                  setCreatingRates(false);
+                  setEditingRate(rate);
+                }}
+                onDelete={(rate) => void removeRate(rate)}
+                onBulkUpdateMinimumWeight={() => void bulkUpdateMinimumWeight()}
+              />
+            )}
           </SettingsCard>
 
           <SettingsCard
@@ -2205,13 +2582,25 @@ function SettingsCard({
   children,
   className = "",
   hidden = false,
+  plain = false,
+  action,
 }: {
   title: string;
   icon: React.ReactNode;
   children: React.ReactNode;
   className?: string;
   hidden?: boolean;
+  plain?: boolean;
+  action?: React.ReactNode;
 }) {
+  if (plain) return <section hidden={hidden} className={`min-w-0 rounded-2xl border border-slate-200 bg-white shadow-sm ${className}`}>
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-4 md:p-5">
+      <h2 className="text-xl font-bold text-[#061b3a]">{title}</h2>
+      {action}
+    </div>
+    <div className="space-y-4 p-4 md:p-5">{children}</div>
+  </section>;
+
   return (
     <section hidden={hidden}
       className={`group overflow-hidden rounded-[2rem] border border-slate-200 bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg ${className}`}
@@ -2234,6 +2623,46 @@ function SettingsCard({
       </div>
     </section>
   );
+}
+
+function RateFormSection({ title, icon, children }: {
+  title: string;
+  icon: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return <section className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white">
+    <h3 className="flex items-center gap-2 bg-slate-100 px-4 py-3 font-bold text-slate-950">{icon}{title}</h3>
+    <div className="space-y-3 p-4">{children}</div>
+  </section>;
+}
+
+function RateDestinationSelect({ label, items, selectedId, selectedLabel, search, onSearch, onSelect }: {
+  label: string;
+  items: MultiSelectItem[];
+  selectedId: string;
+  selectedLabel?: string;
+  search: string;
+  onSearch: (search: string) => void;
+  onSelect: (id: string) => void;
+}) {
+  return <div className="min-w-0">
+    <Field label={label}>
+      <select aria-label={label} className={inputClass} value={selectedId} onChange={event => onSelect(event.target.value)}>
+        <option value="">Selecciona un destino</option>
+        {selectedId && selectedLabel && !items.some(item => item.id === selectedId) &&
+          <option value={selectedId}>{selectedLabel}</option>}
+        {items.map(item => <option key={item.id} value={item.id}>
+          {[item.label, item.description].filter(Boolean).join(" · ")}
+        </option>)}
+      </select>
+    </Field>
+    <details className="mt-1">
+      <summary className="min-h-9 cursor-pointer py-2 text-sm font-semibold text-blue-800">Buscar destino</summary>
+      <input aria-label="Filtrar destinos" type="search" className={inputClass} value={search}
+        onChange={event => onSearch(event.target.value)} placeholder="Nombre o código" />
+      {!items.length && <p className="mt-1 text-sm text-slate-600">No hay destinos disponibles para esta búsqueda.</p>}
+    </details>
+  </div>;
 }
 
 function Field({
