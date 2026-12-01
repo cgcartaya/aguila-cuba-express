@@ -191,6 +191,13 @@ export default function InvoiceActions({
 
         {shipment.contains_package && <a href={`/admin/shipping/${encodeURIComponent(shipment.id)}/label`} target="_blank" rel="noopener noreferrer" className="inline-flex min-w-0 items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold text-slate-800 hover:bg-blue-50"><Tag size={17} /> Etiqueta / Contenido</a>}
 
+        {!compact && !readOnly && shipment.contains_package && !shipment.products_only && (
+          <a href={`/admin/shipping/${encodeURIComponent(shipment.id)}/carrier-documents`}
+            className="inline-flex min-w-0 items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold text-slate-800 hover:bg-blue-50">
+            <FileDown size={17} /> Documentos del transportista
+          </a>
+        )}
+
         {!readOnly && <button
           type="button"
           disabled={creatingLink}
