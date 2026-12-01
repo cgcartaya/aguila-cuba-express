@@ -722,6 +722,68 @@ test('Luxury operational folios preserve their number, payments and audit throug
       await asUser(owner);
       await setEnabled(wf, 'passport', true);
       assert.equal((await issue([passport], 2500)).lines[0].kind, 'passport');
+
+      const fergo = randomUUID();
+      const boxService = randomUUID();
+      const seaRate = randomUUID();
+      const boxRate = randomUUID();
+      const runMigration = name => db.exec(readFileSync(new URL(`../supabase/migrations/${name}.sql`, import.meta.url), 'utf8'));
+      await db.exec('reset role');
+      await runMigration('20261201193000_provider_shipping_rate_assignments');
+      await runMigration('20261201200000_wf_folio_shipping_supplier_costs');
+      await db.exec(`
+        insert into shipping_logistics_providers(id,store_id,name,use_folios,use_shipping)
+          values ('${fergo}','${wf}','Fergo Cargo',true,true);
+        update shipping_rates set id='${seaRate}', rate_per_lb=.99 where store_id='${wf}';
+        insert into shipping_service_types(id,store_id,code,name,billing_mode,is_active)
+          values ('${boxService}','${wf}','box','Caja','fixed',true);
+        insert into shipping_rates(id,store_id,service_type_id,is_active,scope_type,country_id,fixed_fee)
+          values ('${boxRate}','${wf}','${boxService}',true,'country','${wfCountry}',45);
+        insert into shipping_provider_rate_assignments values
+          ('${wf}','${fergo}','${seaRate}',.75), ('${wf}','${fergo}','${boxRate}',30);
+      `);
+      await asUser(operator);
+      const matches = await db.query('select * from get_wf_folio_rate_providers($1)', [wf]);
+      assert.equal(matches.rows.length, 2);
+      assert.ok(matches.rows.every(row => row.option_id === fergo));
+      const lines = [
+        { ...shipment, providerId: fergo, units: 20 },
+        { ...shipment, providerId: fergo, serviceId: boxService, units: 2 },
+      ];
+      const billed = await issue(lines, 10980);
+      assert.equal((await issue(lines, 10980, billed.id)).id, billed.id);
+      await assert.rejects(scalar('get_wf_shipping_folio_finances($1,null,null)', [wf]), /administrador/);
+      await asUser(owner);
+      const recordedCosts = () => db.query(
+        'select cents, applied_unit_cost_usd, applied_quantity from luxury_folio_supplier_costs where folio_id=$1 order by cents',
+        [billed.id],
+      );
+      assert.deepEqual((await recordedCosts()).rows, [
+        { cents: 1500, applied_unit_cost_usd: '0.750000', applied_quantity: '20' },
+        { cents: 6000, applied_unit_cost_usd: '30.000000', applied_quantity: '2' },
+      ]);
+      const period = () => scalar('get_wf_shipping_folio_finances($1,$2,$2)', [wf, billed.issued_on]);
+      const fergoRow = (await period()).find(row => row.provider_id === fergo);
+      assert.equal(fergoRow.billed - fergoRow.costs, 3480);
+      assert.equal(fergoRow.due, 7500);
+      assert.equal(fergoRow.pending, 0);
+      await db.exec(`reset role;
+        update shipping_provider_rate_assignments set base_cost_usd=null where rate_id='${seaRate}';
+        update shipping_provider_rate_assignments set base_cost_usd=0 where rate_id='${boxRate}';
+      `);
+      await asUser(owner);
+      await issue(billed.lines.map((line, existingIndex) => ({ existingIndex, providerId: line.providerId })),
+        10980, billed.id, billed.revision);
+      assert.deepEqual((await recordedCosts()).rows.map(row => row.cents), [1500, 6000]);
+      const later = await issue(lines, 10980);
+      assert.equal(await scalar('(select count(*) from luxury_folio_supplier_costs where folio_id=$1)', [later.id]), 1);
+      assert.equal(await scalar('(select cents from luxury_folio_supplier_costs where folio_id=$1)', [later.id]), 0);
+      assert.equal((await period()).find(row => row.provider_id === fergo).pending, 1);
+      const privateToken = await scalar('get_luxury_folio_document_link($1,$2)', [wf, billed.id]);
+      await db.exec('reset role; set role service_role');
+      const publicInvoice = await readDocument(privateToken);
+      assert.doesNotMatch(JSON.stringify(publicInvoice), /Fergo Cargo|applied_unit_cost|supplierCost|providerId/);
+
     });
   } finally {
     await db.close();

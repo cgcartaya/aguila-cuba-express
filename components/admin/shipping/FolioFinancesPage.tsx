@@ -20,6 +20,9 @@ type MoneyReport = {
   services: { service: string; billed: number; costs: number }[];
   expenseCategories: { category: string; count: number; cents: number }[];
 };
+type ShippingProviderReport = {
+  provider: string; billed: number; costs: number; paid: number; due: number; pending: number;
+};
 type Schedule = {
   revenue: { month: string; billed: number }[];
   alerts: { party: "customer" | "supplier"; folio: number; name: string; due_on: string | null; balance: number;
@@ -43,13 +46,14 @@ export default function FolioFinancesPage({ wf = false }: { wf?: boolean }) {
     : agency?.slug === "luxury-travel-point" && agency.module_shipping_enabled
       && canAccessAdminPath("/admin/folios/finanzas", member, isSuperAdmin);
   if (!agency || !allowed) return <p className="p-6">Finanzas no está disponible para esta agencia o tu usuario.</p>;
-  return <FinanceReport key={agency.id} storeId={agency.id} />;
+  return <FinanceReport key={agency.id} storeId={agency.id} wf={wf} />;
 }
 
 const expensePageSize = 20;
-function FinanceReport({ storeId }: { storeId: string }) {
+function FinanceReport({ storeId, wf }: { storeId: string; wf: boolean }) {
   const [filters, setFilters] = useState({ from: "", until: "" });
   const [range, setRange] = useState(filters);
+  const [shippingProviders, setShippingProviders] = useState<ShippingProviderReport[]>([]);
   const [schedule, setSchedule] = useState<Schedule | null>(null);
   const [report, setReport] = useState<MoneyReport | null>(null);
   const [expenses, setExpenses] = useState<Expense[]>([]);
@@ -69,13 +73,16 @@ function FinanceReport({ storeId }: { storeId: string }) {
       if (range.from) query = query.gte("paid_on", range.from);
       if (range.until) query = query.lte("paid_on", range.until);
       const offset = expensePage * expensePageSize;
+      const params = { p_store: storeId, p_from: range.from || null, p_until: range.until || null };
       void Promise.all([
-        supabase.rpc("get_luxury_finance_report", { p_store: storeId, p_from: range.from || null, p_until: range.until || null }),
-        supabase.rpc("get_luxury_folio_schedule_report", { p_store: storeId, p_from: range.from || null, p_until: range.until || null }),
+        supabase.rpc("get_luxury_finance_report", params),
+        supabase.rpc("get_luxury_folio_schedule_report", params),
+        wf ? supabase.rpc("get_wf_shipping_folio_finances", params) : null,
         query.order("paid_on", { ascending: false }).order("id").range(offset, offset + expensePageSize).returns<Expense[]>(),
-      ]).then(([stats, dates, expenseRows]) => {
+      ]).then(([stats, dates, shipping, expenseRows]) => {
         if (!active) return;
-        setError(stats.error?.message || dates.error?.message || expenseRows.error?.message || "");
+        setError(stats.error?.message || dates.error?.message || shipping?.error?.message || expenseRows.error?.message || "");
+        setShippingProviders((shipping?.data ?? []) as ShippingProviderReport[]);
         setSchedule(dates.error ? null : dates.data as Schedule);
         setReport(stats.error ? null : stats.data as MoneyReport);
         setExpenses((expenseRows.data ?? []).slice(0, expensePageSize));
@@ -88,11 +95,11 @@ function FinanceReport({ storeId }: { storeId: string }) {
       });
     }, 0);
     return () => { active = false; window.clearTimeout(timeout); };
-  }, [storeId, range, expensePage, version]);
+  }, [storeId, wf, range, expensePage, version]);
 
   return <main className="mx-auto max-w-6xl space-y-4 p-4 pb-24 sm:p-6">
     <header>
-      <h1 className="text-3xl font-black text-[#061b3a]">Finanzas de Luxury</h1>
+      <h1 className="text-3xl font-black text-[#061b3a]">Finanzas de {wf ? "WF Cargo" : "Luxury"}</h1>
       <p className="text-sm text-slate-600">Facturación por emisión. Cobros, pagos a proveedores y gastos por fecha del movimiento.</p>
     </header>
     <form className={financePanel + " flex flex-wrap items-end gap-3"} onSubmit={event => {
@@ -145,6 +152,13 @@ function FinanceReport({ storeId }: { storeId: string }) {
       <FinanceTable title="Comparación mensual" headers={["Mes", "Facturado", "Cobrado", "Pagado a proveedores", "Gastos", "Clientes nuevos", "Clientes recurrentes"]}
         rows={report.monthly.map(row => [row.month, financeMoney(row.billed), financeMoney(row.received), financeMoney(row.supplier_paid),
           financeMoney(row.expenses), row.new_customers, row.returning_customers])} />
+      {wf && <>
+        <FinanceTable title="Envíos facturados por proveedor en el período"
+          headers={["Proveedor", "Facturado", "Costo registrado", "Pagado al proveedor", "Saldo registrado", "Margen bruto", "Conceptos sin costo"]}
+          rows={shippingProviders.map(row => [row.provider, financeMoney(row.billed), financeMoney(row.costs),
+            financeMoney(row.paid), financeMoney(row.due), row.pending ? "Pendiente" : financeMoney(row.billed - row.costs), row.pending])} />
+        <p className="text-sm text-slate-600">Los pagos y saldos de esta tabla corresponden a los envíos facturados en el período. El margen se muestra antes de ajustes generales del folio y gastos operativos.</p>
+      </>}
       <FinanceTable title="Cuentas por pagar por proveedor" headers={["Proveedor", "Costo", "Pagado", "Saldo"]}
         rows={report.providers.map(row => [row.provider, financeMoney(row.cents), financeMoney(row.paid), financeMoney(row.due)])} />
       <FinanceTable title="Facturación y costos por servicio" headers={["Servicio o modalidad", "Facturado", "Costo registrado", "Margen antes de gastos"]}

@@ -1,7 +1,6 @@
 "use client";
 
 import Image from "next/image";
-import Link from "next/link";
 import { Plus, Search } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
 import { supabase } from "@/lib/supabase";
@@ -44,6 +43,7 @@ type Line = {
   cents?: number;
   productId?: string;
   providerId?: string;
+  quotedRateId?: string;
   providerName?: string;
   groupId?: string;
   recipientId?: string;
@@ -187,6 +187,7 @@ export default function LuxuryInvoicePreview({
   const [options, setOptions] = useState<FolioOption[]>([]);
   const [optionsError, setOptionsError] = useState("");
   const [providerRules, setProviderRules] = useState<Record<string, string[]>>({});
+  const [rateProviders, setRateProviders] = useState<Record<string, string[]>>({});
   const [providerRulesError, setProviderRulesError] = useState("");
   const [payments, setPayments] = useState<PaymentDraft[]>([]);
   const providers = options.filter(option => option.kind === "provider");
@@ -196,6 +197,10 @@ export default function LuxuryInvoicePreview({
   function providerFor(line: Line) {
     if (line.providerId !== undefined || line.existingIndex !== undefined) return line.providerId || "";
     if (line.gift || ["customs", "tax", "discount", "surcharge", "rounding"].includes(line.kind)) return "";
+    if (wf && line.kind === "shipment" && line.quotedRateId) {
+      const assigned = (rateProviders[line.quotedRateId] ?? []).filter(id => activeProviders.some(option => option.id === id));
+      if (assigned.length) return assigned.length === 1 ? assigned[0] : "";
+    }
     const configured = providerRules[line.kind];
     if (configured) return configured.find(id => activeProviders.some(option => option.id === id)) ?? "";
     if (wf) return "";
@@ -212,19 +217,27 @@ export default function LuxuryInvoicePreview({
   useEffect(() => {
     let active = true;
     void (async () => {
-      const [result, rules] = await Promise.all([
+      const [result, rules, assignments] = await Promise.all([
         supabase.from("luxury_folio_options").select("id,name,kind,active")
           .eq("store_id", picker.storeId).order("name").returns<FolioOption[]>(),
         supabase.rpc("get_luxury_folio_service_providers", { p_store: picker.storeId }),
+        wf ? supabase.rpc("get_wf_folio_rate_providers", { p_store: picker.storeId }) : null,
       ]);
       if (!active) return;
       setOptions(result.data ?? []);
       setProviderRules(rules.data ?? {});
-      setProviderRulesError(rules.error ? "No se pudo cargar la configuración de proveedores por servicio." : "");
+      const byRate: Record<string, string[]> = {};
+      const assignedOptions = (assignments?.data ?? []) as { rate_id: string; option_id: string }[];
+      for (const { rate_id, option_id } of assignedOptions) {
+        (byRate[rate_id] ??= []).push(option_id);
+      }
+      setRateProviders(byRate);
+      setProviderRulesError(assignments?.error ? "No se pudieron cargar los proveedores vinculados a las tarifas."
+        : rules.error ? "No se pudo cargar la configuración de proveedores por servicio." : "");
       setOptionsError(result.error ? "No se pudieron cargar proveedores y formas de pago." : "");
     })();
     return () => { active = false; };
-  }, [picker.storeId]);
+  }, [picker.storeId, wf]);
 
   const loadSettings = useCallback(async () => {
     const { data, error: cause } = await supabase.rpc("luxury_folio_settings", { p_store: picker.storeId });
@@ -805,9 +818,6 @@ export default function LuxuryInvoicePreview({
         <label className="block text-sm font-bold">HBL (opcional)
           <input className={field} value={hbl} maxLength={80} onChange={event => setHbl(event.target.value)} />
         </label>
-        {wf && <p className="text-sm text-slate-600 sm:col-span-2">
-          Aquí registras el concepto en la factura. Las guías y el rastreo se gestionan en <Link href="/admin/shipping/shipments" className="font-semibold underline">Envíos</Link>.
-        </p>}
         {service && !isOffer && <p className="text-sm text-slate-600">
           {Number.isFinite(price) ? currency.format(price) + (fixed ? (wf ? " por unidad" : " por caja") : " por libra")
             : "Configura una tarifa para el destino del envío."}
@@ -828,7 +838,7 @@ export default function LuxuryInvoicePreview({
               const destination = recipient ? [recipient.name, recipient.address].filter(Boolean).join(" · ") : undefined;
               addLines({ kind: "shipment", recipientId: recipient?.id, serviceId: service.id,
                 description: service.name,
-                destination, units: quantity, unit: fixed ? (wf ? "unidad" : "caja") : "lb", unitPrice: offer?.regularRate ?? price,
+                destination, quotedRateId: wf ? rate?.id : undefined, units: quantity, unit: fixed ? (wf ? "unidad" : "caja") : "lb", unitPrice: offer?.regularRate ?? price,
                 cargoType: durable ? "durable" : offerAllowsDurable ? cargoType : fixed ? undefined : "general",
                 guide: guide.trim(), hbl: hbl.trim(), boxWeightLb: fixed && boxWeight ? Number(boxWeight) : undefined,
                 ...(offer ? { ...offer, returningOffer: true } : {}) },
@@ -908,6 +918,9 @@ export default function LuxuryInvoicePreview({
                 {activeProviders.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
               </select>
             </label>
+            {wf && line.kind === "shipment" && line.quotedRateId
+              && (rateProviders[line.quotedRateId]?.length ?? 0) > 1 && !providerFor(line)
+              && <p className="mt-1 text-sm text-slate-600">Hay varios proveedores vinculados a esta tarifa. Elige quién hará el envío.</p>}
             <label className="mt-2 block max-w-xs text-sm font-semibold">Fecha del servicio (opcional)
               <input className={field} type="date" value={line.serviceOn ?? ""} onChange={event => {
                 const serviceOn = event.target.value;
