@@ -6,6 +6,7 @@ import {
   buttonClass, iconClass, inputClass, panelClass, priceUnits, primaryClass,
   ProviderName, providerPrice, StatusBadge, UseBadges, type ProviderDisplay,
 } from "./provider-ui";
+import type { CarrierProfile } from "@/lib/shipping/carrier-documents";
 import FolioProviderSettings from "./FolioProviderSettings";
 import { supabase } from "@/lib/supabase";
 
@@ -37,7 +38,7 @@ const fields = [
 }>;
 
 type UseFilter = "all" | "folios" | "envios" | "both";
-type Provider = ProviderDisplay & { created_at: string } &
+type Provider = ProviderDisplay & { created_at: string; carrier_documents?: CarrierProfile | null } &
   Record<(typeof fields)[number]["key"], string | number | null>;
 
 const iconButtonClass = `${buttonClass} size-11 px-0`;
@@ -151,8 +152,17 @@ export default function ProviderDirectory({ storeId, modules, initialUse }: {
       return;
     }
 
+    const documentProfile: CarrierProfile | null = form.has("carrier_documents_enabled") ? {
+      bill_title: String(form.get("bill_title") ?? "").trim(),
+      label_title: String(form.get("label_title") ?? "").trim(),
+      origin: String(form.get("carrier_origin") ?? "").trim(),
+      destination: String(form.get("carrier_destination") ?? "").trim(),
+      label_code: String(form.get("label_code")) as CarrierProfile["label_code"],
+    } : null;
     const values = {
       ...payload,
+      ...(modules.shipping && (documentProfile || existing?.carrier_documents)
+        ? { carrier_documents: documentProfile } : {}),
       base_price_amount: amount || null,
       base_price_currency: amount ? currency : null,
       base_price_unit: amount ? unit : null,
@@ -302,6 +312,36 @@ export default function ProviderDirectory({ storeId, modules, initialUse }: {
               </label>
             </div>
           </fieldset>
+          {modules.shipping && <fieldset disabled={saving || !isEditing} className={`${panelClass} p-4 md:p-5`}>
+            <legend className="px-2 text-base font-bold">Documentos del transportista</legend>
+            <label className="mb-3 flex items-center gap-2 text-sm font-semibold">
+              <input name="carrier_documents_enabled" type="checkbox" defaultChecked={Boolean(provider?.carrier_documents)} />
+              Habilitar BL y etiquetas para los envíos de este proveedor
+            </label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className={fieldLabelClass}>Título del BL
+                <input name="bill_title" maxLength={80} className={inputClass}
+                  defaultValue={provider?.carrier_documents?.bill_title ?? ""} placeholder="Conocimiento de embarque (BL)" />
+              </label>
+              <label className={fieldLabelClass}>Título de la etiqueta
+                <input name="label_title" maxLength={60} className={inputClass}
+                  defaultValue={provider?.carrier_documents?.label_title ?? ""} placeholder="Etiqueta de transporte" />
+              </label>
+              <label className={fieldLabelClass}>Origen habitual
+                <input name="carrier_origin" maxLength={120} className={inputClass} defaultValue={provider?.carrier_documents?.origin ?? ""} />
+              </label>
+              <label className={fieldLabelClass}>Destino habitual
+                <input name="carrier_destination" maxLength={120} className={inputClass} defaultValue={provider?.carrier_documents?.destination ?? ""} />
+              </label>
+              <label className={fieldLabelClass}>Código principal de etiqueta
+                <select name="label_code" className={inputClass} defaultValue={provider?.carrier_documents?.label_code ?? "reference"}>
+                  <option value="reference">Referencia de Perla</option>
+                  <option value="hbl">HBL del transportista</option>
+                  <option value="postal">Código de envío postal</option>
+                </select>
+              </label>
+            </div>
+          </fieldset>}
           <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
             <fieldset disabled={saving || !isEditing} className={`${panelClass} p-4 md:p-5`} aria-labelledby="provider-uses">
               <h2 id="provider-uses" className="mb-2 flex items-center gap-3 text-lg font-bold"><span className={iconClass}><Container size={20} aria-hidden="true" /></span>Uso del proveedor</h2>
