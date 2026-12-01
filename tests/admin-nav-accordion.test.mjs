@@ -82,7 +82,7 @@ test('WF Cargo billing entry is tenant-scoped and requires permission to create 
   assert.equal(hasBilling(wf, operator), true);
   const section = member => nav.getVisibleAdminSections(wf, false, member).find(item => item.title === 'Facturación');
   assert.equal(section({ ...operator, role: 'OWNER' }).links.map(link => link.label).join('|'),
-    'Facturas con folio|Finanzas|Estadísticas|Proveedores|Formas de pago');
+    'Facturas con folio|Tienda física|Finanzas|Estadísticas|Proveedores|Formas de pago');
   assert.equal(section(operator).links.map(link => link.label).join('|'), 'Facturas con folio|Estadísticas');
   const owner = { ...operator, role: 'OWNER' };
   assert.equal(nav.getVisibleAdminSections(wf, false, owner).some(group => group.title === 'Folios'), false);

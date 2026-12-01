@@ -37,10 +37,10 @@ export default function PhysicalProductsPage() {
   const store = access.isSuperAdmin ? selected.store || access.store : access.store;
 
   if (access.loading || selected.loading) return <p>Cargando tienda…</p>;
-  if (!store || !["alvarez-travel", "luxury-travel-point", "xpress"].includes(store.slug)) return <p>Catálogo físico no disponible para esta tienda.</p>;
-  const isLuxury = store.slug === "luxury-travel-point";
+  if (!store || !["alvarez-travel", "luxury-travel-point", "xpress", "wf-cago"].includes(store.slug)) return <p>Catálogo físico no disponible para esta tienda.</p>;
+  const usesInventoryHistory = ["luxury-travel-point", "wf-cago"].includes(store.slug);
   const canManage = access.isSuperAdmin || ["OWNER", "ADMIN"].includes(access.access?.storeMembership?.role ?? "");
-  return <PhysicalCatalog key={store.id} storeId={store.id} isLuxury={isLuxury} isXpress={store.slug === "xpress"} canManage={canManage} />;
+  return <PhysicalCatalog key={store.id} storeId={store.id} isLuxury={usesInventoryHistory} isXpress={store.slug === "xpress"} canManage={canManage} />;
 }
 
 function PhysicalCatalog({ storeId, isLuxury, isXpress, canManage }: { storeId: string; isLuxury: boolean; isXpress: boolean; canManage: boolean }) {
@@ -101,7 +101,7 @@ function PhysicalCatalog({ storeId, isLuxury, isXpress, canManage }: { storeId: 
       <div className="space-y-1">
         <p className="text-sm text-slate-500">Tienda / <span className="font-semibold text-slate-800">Inventario</span></p>
         <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Productos tienda física</h1>
-        <p className="text-sm text-slate-600">{isLuxury ? "Existencias y movimientos de los productos facturados desde Folios." : isXpress ? "Productos que se pueden añadir a los envíos de Xpress." : "Catálogo de Hialeah para paquetes con viaje."}</p>
+        <p className="text-sm text-slate-600">{isLuxury ? "Existencias y movimientos de los productos de la tienda física." : isXpress ? "Productos que se pueden añadir a los envíos de Xpress." : "Catálogo de Hialeah para paquetes con viaje."}</p>
       </div>
       <button type="button" className="inline-flex items-center gap-2 rounded-xl bg-red-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-red-800 disabled:opacity-50"
         disabled={loading || saving} onClick={() => { setInventoryId(null); setEditing("new"); }}><Plus size={18} aria-hidden="true" />Agregar producto</button>
