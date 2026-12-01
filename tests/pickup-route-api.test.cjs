@@ -21,7 +21,7 @@ function database(replies){
 }
 function load(path,db,{denied=null,env={},fetcher=()=>{throw Error('unexpected external request')}}={}){
  const module={exports:{}};
- const mocks={'next/server':{NextResponse},'@/lib/supabase-admin':{supabaseAdmin:db},'@/lib/pickups/route-access':{requirePickupRouteWrite:async()=>denied},'@/lib/pickups/itinerary':itin,'@/lib/pickups/public-checkpoints':publicCheckpoints,'@/lib/pickups/luxury-coverage':luxuryCoverage,'@/lib/pickups/luxury-zip-points':luxuryZipPoints,'@/lib/pickups/route-image':{prepareRouteImage:async()=>Buffer.from('fixture')},'@/lib/geo/location-catalog':{getCityOptions:()=>[{label:'Conway',latitude:'33.836',longitude:'-79.047'},{label:'Little River',latitude:'33.873',longitude:'-78.614'}]}};
+ const mocks={'next/server':{NextResponse},'@/lib/supabase-admin':{supabaseAdmin:db},'@/lib/pickups/route-access':{requirePickupRouteWrite:async()=>denied},'@/lib/pickups/itinerary':itin,'@/lib/pickups/public-checkpoints':publicCheckpoints,'@/lib/saas/wfcargo-hosts':wfCargoHosts,'@/lib/pickups/luxury-coverage':luxuryCoverage,'@/lib/pickups/luxury-zip-points':luxuryZipPoints,'@/lib/pickups/route-image':{prepareRouteImage:async()=>Buffer.from('fixture')},'@/lib/geo/location-catalog':{getCityOptions:()=>[{label:'Conway',latitude:'33.836',longitude:'-79.047'},{label:'Little River',latitude:'33.873',longitude:'-78.614'}]}};
  vm.runInNewContext(ts.transpileModule(fs.readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{module,exports:module.exports,require:name=>mocks[name]||require(name),process:{env},Date,Intl,Set,Map,Buffer,FormData,File,AbortSignal,crypto:globalThis.crypto,fetch:fetcher});return module.exports;
 }
 const storeId='11111111-1111-4111-8111-111111111111',id='22222222-2222-4222-8222-222222222222';
@@ -143,4 +143,32 @@ test('WF Cargo exposes a confirmed city checkpoint on its own public route', asy
   assert.deepEqual(routes[0].checkpoint,checkpoint);
   assert.deepEqual(routes[0].cities.map(city=>city.name),['Conway','Little River']);
   assert.ok(db.calls[2].methods.some(method=>method[0]==='eq' && method[1]==='store_id' && method[2]===storeId));
+});
+
+test('WF Cargo maps distinct ZIPs in the same city for assigned and announced stops', async () => {
+  const city = 'Port Saint Lucie';
+  const names = [`${city} 34952`, `${city} 34953`];
+  const stops = ['34952-1234', '34953', '34952'].map((postal_code, stop_order) => ({
+    stop_order,
+    pickup_requests: {city, postal_code, address: 'Private address'},
+  }));
+  const route = {id,status:'published',route_date:'2099-10-26'};
+  const db = database([
+    {table:'stores',value:{data:{id:storeId,module_pickups_enabled:true}}},
+    {table:'pickup_service_settings',value:{data:{}}},
+    {table:'pickup_routes',value:{data:[
+      {...route,pickup_route_stops:stops},
+      {...route,public_itinerary_managed:true,public_itinerary:[{...group,cities:names}]},
+    ]}},
+    {table:'pickup_zone_cities',value:{data:[]}},
+  ]);
+  const {GET} = load('app/api/pickups/routes/public/route.ts',db);
+  const response = await GET(new NextRequest('https://example.test/api/pickups/routes/public?store=wf-cago'));
+  assert.equal(response.status,200);
+  const payload = await response.json();
+  for (const published of payload.routes) {
+    assert.deepEqual(published.cities.map(point => point.name), names);
+    assert.deepEqual(published.cities.map(point => [point.latitude,point.longitude]), [[27.2889,-80.298],[27.2625,-80.3793]]);
+  }
+  assert.doesNotMatch(JSON.stringify(payload), /Private address|1234/);
 });

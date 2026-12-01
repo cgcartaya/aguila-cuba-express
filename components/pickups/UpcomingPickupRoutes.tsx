@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import PublicPickupRouteMap from "@/components/maps/PublicPickupRouteMap";
 import { getScheduledProgress, progressNames, type ScheduledProgress } from "@/lib/pickups/scheduled-progress";
+import { wfCargoStoreSlug } from "@/lib/saas/wfcargo-hosts";
 import { splitPickupArea, LUXURY_PICKUP_STORE_SLUG, type RouteCheckpoint } from "@/lib/pickups/luxury-coverage";
 import { timeWindow } from "@/lib/pickups/itinerary";
 import {
@@ -108,7 +109,7 @@ export default function UpcomingPickupRoutes({ storeSlug, hideWhenEmpty = false 
   const match = useMemo(() => {
     if (!searched || !query.trim()) return null;
     const target = normalize(query);
-    const route = payload.routes.find((item) => item.cities.some((city) => normalize(city.name) === target || (storeSlug === LUXURY_PICKUP_STORE_SLUG && normalize(splitPickupArea(city.name).city) === target)));
+    const route = payload.routes.find((item) => item.cities.some((city) => normalize(city.name) === target || ((storeSlug === LUXURY_PICKUP_STORE_SLUG || storeSlug === wfCargoStoreSlug) && normalize(splitPickupArea(city.name).city) === target)));
     const coverage = payload.coverageCities.find((city) => normalize(city.name) === target);
     return { route, coverage };
   }, [payload, query, searched, storeSlug]);

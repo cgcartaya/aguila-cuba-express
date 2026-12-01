@@ -69,3 +69,9 @@ export function timeWindow(start?: string | null, end?: string | null) {
   };
   return `${format(start)} – ${format(end)}`;
 }
+
+export function pickupAreaLabel(city: string | null | undefined, postalCode?: string | null) {
+  const name = city?.trim() || "";
+  const zip = postalCode?.trim().match(/^(\d{5})(?:-\d{4})?$/)?.[1];
+  return name && zip ? `${name} ${zip}` : name;
+}
