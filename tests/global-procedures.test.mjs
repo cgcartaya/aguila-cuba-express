@@ -173,13 +173,14 @@ test('public submission cannot set notes, assignee, state or another tenant; res
 test('module navigation is tenant-independent and disappears when disabled, including selected superadmin store', () => {
   const access = load('lib/admin/access.ts');
   const permissions = load('lib/shipping/permissions.ts');
-  const navigation = load('lib/admin/navigation-access.ts', {
-    '@/lib/admin/access': access,
-    '@/lib/shipping/permissions': permissions,
-  });
   const wfBilling = load('lib/admin/wf-billing.ts', {
     '@/lib/saas/wfcargo-hosts': load('lib/saas/wfcargo-hosts.ts'),
     '@/lib/shipping/permissions': permissions,
+  });
+  const navigation = load('lib/admin/navigation-access.ts', {
+    '@/lib/admin/access': access,
+    '@/lib/shipping/permissions': permissions,
+    '@/lib/admin/wf-billing': wfBilling,
   });
   const nav = load('lib/admin/nav-config.ts', {
     '@/lib/admin/navigation-access': navigation,

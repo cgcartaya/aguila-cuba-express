@@ -1,3 +1,4 @@
+import { canUseWfBilling } from "@/lib/admin/wf-billing";
 import { isAssignmentOnlyPath, type AccessStore, type StoreMembership } from "@/lib/admin/access";
 import {
   hasShippingPermission,
@@ -64,7 +65,7 @@ export function providerAccess(
     isSuperAdmin || (membership?.active && membership.store_id === store.id && ["OWNER", "ADMIN"].includes(membership.role))
   ));
   return {
-    folios: manager && store?.slug === "luxury-travel-point",
+    folios: manager && (store?.slug === "luxury-travel-point" || canUseWfBilling(store, membership, isSuperAdmin)),
     shipping: manager && (isSuperAdmin || (
       membership?.permissions?.["shipping.view"] !== false &&
       membership?.permissions?.["shipping.settings"] !== false &&
