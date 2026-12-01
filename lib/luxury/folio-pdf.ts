@@ -115,6 +115,22 @@ export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint
   });
   y += 44 + Math.max(...columns.map(lines => lines.length)) * 12;
 
+  const recipients = new Map<string, string>();
+  const recipientKeys = invoice.lines.map(line => {
+    const stored = line.recipientId ? invoice.recipient_contacts?.[line.recipientId] : undefined;
+    const [name, ...address] = (line.destination ?? "").split(" · ");
+    const text = [stored?.name || name, stored?.address || address.join(" · "), stored?.phone]
+      .filter(Boolean).join(" · ");
+    const key = line.recipientId || line.destination;
+    if (key && text) recipients.set(key, text);
+    return key;
+  });
+  if (wf && recipients.size) {
+    heading(recipients.size === 1 ? "DATOS DEL DESTINATARIO" : "DATOS DE LOS DESTINATARIOS");
+    for (const text of recipients.values()) paragraph(text);
+    y += 8;
+  }
+
   function tableHeader() {
     ensure(42);
     pdf.setFillColor(navy).rect(left, y - 12, bodyWidth, 22, "F");
@@ -127,15 +143,19 @@ export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint
   }
 
   tableHeader();
-  for (const line of invoice.lines) {
+  for (const [index, line] of invoice.lines.entries()) {
     font(9, true);
     const titles = wrap(line.description, 315);
     const recipient = line.recipientId ? invoice.recipient_contacts?.[line.recipientId] : undefined;
     const recipientText = recipient?.name
       ? [recipient.name, recipient.address, recipient.phone].filter(Boolean).join(" · ")
       : line.recipientId ? line.destination : undefined;
-    const extra = folioLineDetails(line);
-    if (recipientText) extra.unshift(`Destinatario · ${recipientText}`);
+    const extra = folioLineDetails(wf ? { ...line, destination: undefined } : line);
+    const recipientKey = recipientKeys[index];
+    const lineRecipient = wf
+      ? recipients.size > 1 && recipientKey ? recipients.get(recipientKey) : undefined
+      : recipientText;
+    if (lineRecipient) extra.unshift(`Destinatario · ${lineRecipient}`);
     font(8, false, slate);
     const details = extra.flatMap(value => wrap(value, 315));
     if (ensure((titles.length + details.length) * 11 + 16)) tableHeader();
