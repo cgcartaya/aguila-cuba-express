@@ -152,7 +152,7 @@ export async function createCountry(
     store_id: storeId,
     name: name.trim(),
     code: code.trim().toUpperCase(),
-  });
+  }).select("id").single<Pick<ShippingCountry, "id">>();
 }
 
 export async function createProvince(
@@ -211,6 +211,11 @@ export async function createServiceType(
     legacy_prefix: legacyPrefix.trim(),
     billing_mode: billingMode,
   });
+}
+
+export async function renameShippingServiceType(storeId: string, serviceId: string, name: string) {
+  return supabase.from("shipping_service_types").update({ name: name.trim() })
+    .eq("store_id", storeId).eq("id", serviceId).select("id").single();
 }
 
 export async function upsertShippingRate(input: {

@@ -2,7 +2,8 @@
   "git": {
     "deploymentEnabled": {
       "feat/agency-provider-directory": false,
-      "codex/provider-shipping-rate-assignments": false
+      "codex/provider-shipping-rate-assignments": false,
+      "codex/simplify-shipping-rate-settings": false
     }
   },
   "crons": [
