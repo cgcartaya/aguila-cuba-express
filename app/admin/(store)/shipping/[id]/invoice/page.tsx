@@ -20,6 +20,7 @@ import {
   WalletCards,
 } from "lucide-react";
 
+import SenderSignaturePanel from "@/components/admin/shipping/SenderSignaturePanel";
 import InvoiceActions from "@/components/admin/shipping/InvoiceActions";
 import PrintInvoiceButton from "@/components/admin/shipping/PrintInvoiceButton";
 import { useAdminAccess } from "@/hooks/useAdminAccess";
@@ -235,6 +236,8 @@ export default function ShippingInvoicePage({
               <PrintInvoiceButton />
             </div>
           </div>
+
+          <SenderSignaturePanel key={shipment.id} storeId={shipment.store_id} shipmentId={shipment.id} />
 
           {useCompactInvoice ? <AlvarezInvoice shipment={shipment} items={items} name={brand.name} date={formatDate(shipment.created_at)} website={brand.website} logoUrl={printBrand.logoUrl} addressLines={printBrand.addressLines} physicalStoreLabel={brand.slug === "xpress" ? "Tienda física" : undefined} /> : <article className="invoice-document overflow-hidden rounded-[26px] border border-slate-200 bg-white shadow-xl">
             <header className="bg-[#061b3a] px-7 py-6 text-white">

@@ -108,6 +108,7 @@ export async function upsertShippingSettings(
     .upsert(
       {
         store_id: storeId,
+        ...(input.sender_signature_enabled === undefined ? {} : { sender_signature_enabled: input.sender_signature_enabled }),
         default_country_id: input.default_country_id || null,
         default_province_id: input.default_province_id || null,
         currency: input.currency || "USD",

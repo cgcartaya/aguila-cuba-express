@@ -270,6 +270,7 @@ export type ShipmentFeeSelection = {
 };
 
 export type ShippingSettings = {
+  sender_signature_enabled?: boolean;
   id: string;
   store_id: string;
   default_country_id: string | null;
