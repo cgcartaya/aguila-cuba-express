@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { supabase } from "@/lib/supabase";
 import {
-  folioDocumentInfo, folioDocumentNumber, folioDocumentPath, folioDocumentUrl, luxuryFolioLogo,
+  folioDocumentInfo, folioDocumentNumber, folioDocumentPath, folioDocumentUrl, luxuryFolioLogo, wfFolioLogo,
   type FolioDocumentDetails,
 } from "@/lib/luxury/folio-document";
 import type { Folio } from "./LuxuryInvoicePreview";
@@ -34,8 +34,8 @@ export default function LuxuryFolioDocumentActions({ storeId, invoice, canEdit, 
     try {
       if (invoice.is_test) {
         const { createLuxuryFolioPdf } = await import("@/lib/luxury/folio-pdf");
-        const response = await fetch(luxuryFolioLogo);
-        if (!response.ok) throw new Error("No se pudo cargar el logo de Luxury.");
+        const response = await fetch(invoice.agency ? wfFolioLogo : luxuryFolioLogo);
+        if (!response.ok) throw new Error("No se pudo cargar el logo de la agencia.");
         const image = await createImageBitmap(await response.blob());
         const canvas = document.createElement("canvas");
         canvas.width = 480;
@@ -50,7 +50,7 @@ export default function LuxuryFolioDocumentActions({ storeId, invoice, canEdit, 
         const url = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
         const link = document.createElement("a");
         link.href = url;
-        link.download = `luxury-prueba-${folioDocumentNumber(invoice.folio)}.pdf`;
+        link.download = `${invoice.agency ?? "luxury"}-prueba-${folioDocumentNumber(invoice.folio)}.pdf`;
         link.click();
         window.setTimeout(() => URL.revokeObjectURL(url), 10000);
       } else {
@@ -87,7 +87,7 @@ export default function LuxuryFolioDocumentActions({ storeId, invoice, canEdit, 
 
   async function copyLink() {
     try {
-      await navigator.clipboard.writeText(folioDocumentUrl(token));
+      await navigator.clipboard.writeText(folioDocumentUrl(token, invoice.agency));
       setFeedback({ error: false, text: "Enlace privado copiado." });
     } catch {
       setFeedback({ error: true, text: "Selecciona y copia el enlace que aparece abajo." });
@@ -109,7 +109,7 @@ export default function LuxuryFolioDocumentActions({ storeId, invoice, canEdit, 
     {token && !dirty && <details className="text-sm">
       <summary className="cursor-pointer font-semibold">Ver enlace para compartir</summary>
       <label className="block pt-2">Cualquier persona con el enlace puede consultar esta factura.
-        <input readOnly className={field} value={folioDocumentUrl(token)} onFocus={event => event.target.select()} />
+        <input readOnly className={field} value={folioDocumentUrl(token, invoice.agency)} onFocus={event => event.target.select()} />
       </label>
     </details>}
     {canEdit && <details className="border-t border-slate-200 pt-3">
@@ -133,7 +133,7 @@ export default function LuxuryFolioDocumentActions({ storeId, invoice, canEdit, 
         </label>
         <fieldset className="grid gap-2 text-sm sm:col-span-2 sm:grid-cols-2">
           <legend className="mb-2 font-bold">Incluir en el PDF</legend>
-          {toggles.map(([key, label]) => <label key={key} className="flex items-center gap-2">
+          {toggles.filter(([key]) => !invoice.agency || key === "showSignature").map(([key, label]) => <label key={key} className="flex items-center gap-2">
             <input type="checkbox" checked={Boolean(details[key])}
               onChange={event => setDetails(current => ({ ...current, [key]: event.target.checked }))} />{label}
           </label>)}

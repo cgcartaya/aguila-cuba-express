@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
 import { supabaseAdmin } from "@/lib/supabase-admin";
-import { folioDocumentNumber, folioDocumentUrl, luxuryFolioLogo, type FolioDocument } from "@/lib/luxury/folio-document";
+import { folioDocumentNumber, folioDocumentUrl, luxuryFolioLogo, wfFolioLogo, type FolioDocument } from "@/lib/luxury/folio-document";
 import { createLuxuryFolioPdf } from "@/lib/luxury/folio-pdf";
 
 export const runtime = "nodejs";
@@ -15,11 +15,15 @@ const privateHeaders = {
   "X-Content-Type-Options": "nosniff",
 };
 
-let logo: Promise<Buffer> | undefined;
-function invoiceLogo() {
-  logo ??= readFile(join(process.cwd(), "public", luxuryFolioLogo))
+const logos = new Map<string, Promise<Buffer>>();
+function invoiceLogo(agency: FolioDocument["agency"]) {
+  const path = agency === "wf-cago" ? wfFolioLogo : luxuryFolioLogo;
+  const cached = logos.get(path);
+  if (cached) return cached;
+  const logo = readFile(join(process.cwd(), "public", path))
     .then(data => sharp(data).resize(480).png().toBuffer())
-    .catch(error => { logo = undefined; throw error; });
+    .catch(error => { logos.delete(path); throw error; });
+  logos.set(path, logo);
   return logo;
 }
 
@@ -32,13 +36,13 @@ export async function GET(request: Request, context: { params: Promise<{ token: 
     if (error) throw new Error(error.message);
     if (!data) return unavailable();
     const invoice = data as FolioDocument;
-    const pdf = await createLuxuryFolioPdf(invoice, await invoiceLogo(), folioDocumentUrl(token));
+    const pdf = await createLuxuryFolioPdf(invoice, await invoiceLogo(invoice.agency), folioDocumentUrl(token, invoice.agency));
     const disposition = new URL(request.url).searchParams.get("descargar") === "1" ? "attachment" : "inline";
     return new Response(pdf, {
       headers: {
         ...privateHeaders,
         "Content-Type": "application/pdf",
-        "Content-Disposition": `${disposition}; filename="luxury-folio-${folioDocumentNumber(invoice.folio)}.pdf"`,
+        "Content-Disposition": `${disposition}; filename="${invoice.agency ?? "luxury"}-folio-${folioDocumentNumber(invoice.folio)}.pdf"`,
       },
     });
   } catch {

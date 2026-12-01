@@ -20,7 +20,9 @@ export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint
   const pdf = new jsPDF({ unit: "pt", format: "letter", compress: true });
   const number = folioDocumentNumber(invoice.folio);
   const info = folioDocumentInfo(invoice);
-  pdf.setProperties({ title: `Factura Luxury Travel Point · Folio ${number}` });
+  const wf = invoice.agency === "wf-cago";
+  const company = wf ? "WF Cargo" : "Luxury Travel Point & Services LLC";
+  pdf.setProperties({ title: `Factura ${company} · Folio ${number}` });
   let y = 0;
 
   function font(size: number, bold = false, color = navy) {
@@ -35,12 +37,15 @@ export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint
 
   function header(firstPage: boolean) {
     const logoHeight = firstPage ? 55 : 32;
-    pdf.addImage(logoPng, "PNG", left, 33, logoHeight * 1008 / 659, logoHeight, "luxury-logo");
+    const image = pdf.getImageProperties(logoPng);
+    const width = Math.min(110, logoHeight * image.width / image.height);
+    pdf.addImage(logoPng, "PNG", left, 33, width, width * image.height / image.width, "agency-logo");
     font(firstPage ? 12 : 10, true);
-    pdf.text("Luxury Travel Point & Services LLC", 299, 45, { align: "center" });
+    pdf.text(company, 299, 45, { align: "center" });
     if (firstPage) {
       font(8.5, false, slate);
-      [contact.address, `Tel. y WhatsApp +1 ${contact.phone}`, contact.email, "www.LuxuryTravelPoint.com"]
+      const contactLines = wf ? ["wfcargoenviospsl.com"] : [contact.address, `Tel. y WhatsApp +1 ${contact.phone}`, contact.email, "www.LuxuryTravelPoint.com"];
+      contactLines
         .forEach((line, index) => pdf.text(line, 299, 60 + index * 12, { align: "center" }));
     }
     font(firstPage ? 16 : 12, true);
@@ -51,7 +56,7 @@ export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint
       font(9, false, slate);
       pdf.text((folioPaymentDate(invoice.issued_on) || folioIssueDate(invoice.created_at)), right, 78, { align: "right" });
       if (invoice.is_test) pdf.text("Folio de prueba", right, 92, { align: "right" });
-      if (info.travel) {
+      if (info.travel && !wf) {
         font(8, true);
         pdf.text("Seller of Travel · Registro ST46096", 299, 111, { align: "center" });
       }
@@ -216,7 +221,7 @@ export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint
     pdf.setPage(page);
     pdf.setDrawColor(gold).setLineWidth(0.7).line(left, 759, right, 759);
     font(8, false, slate);
-    pdf.text(`Luxury Travel Point & Services LLC · Folio #${number}`, left, 775);
+    pdf.text(`${company} · Folio #${number}`, left, 775);
     pdf.text(`Página ${page} de ${pages}`, right, 775, { align: "right" });
   }
   return pdf.output("arraybuffer");

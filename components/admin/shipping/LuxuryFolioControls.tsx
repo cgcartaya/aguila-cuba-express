@@ -7,6 +7,7 @@ import type { Folio } from "./LuxuryInvoicePreview";
 export type FolioSettings = {
   nextNumber: number | null;
   canManage: boolean;
+  disabledServices?: string[];
   closedMonths: Record<string, string>;
 };
 

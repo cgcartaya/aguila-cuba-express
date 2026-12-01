@@ -1,4 +1,5 @@
 import { luxuryOrigin } from "./hosts";
+import { wfCargoOrigin } from "../saas/wfcargo-hosts";
 import { luxuryShippingTerms } from "./folio-shipping-terms";
 
 export type FolioPrintContact = { name?: string; phone?: string | null; address?: string | null };
@@ -42,6 +43,7 @@ export type FolioDocumentLine = {
 };
 
 export type FolioDocument = {
+  agency?: "wf-cago" | null;
   folio: number;
   customer_name: string;
   sender_contact?: FolioPrintContact | null;
@@ -62,7 +64,9 @@ export type FolioDocument = {
 const travelServices = new Set(["flight_cuba", "flight_international", "flight_domestic", "hotel", "hotel_cuba", "car_rental", "cruise", "group_travel"]);
 export const luxuryFolioLogo = "/luxury/footer-logo-transparent.webp";
 export const folioDocumentPath = (token: string) => `/api/luxury/facturas/${token}`;
-export const folioDocumentUrl = (token: string) => luxuryOrigin + folioDocumentPath(token);
+export const wfFolioLogo = "/wfcargo/logo.webp";
+export const folioDocumentUrl = (token: string, agency?: FolioDocument["agency"]) =>
+  (agency === "wf-cago" ? wfCargoOrigin : luxuryOrigin) + folioDocumentPath(token);
 export const folioDocumentNumber = (folio: number) => String(folio).padStart(6, "0");
 export const folioMoney = (cents: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
 const issueDate = new Intl.DateTimeFormat("es-US", { dateStyle: "medium", timeZone: "America/New_York" });
@@ -72,6 +76,7 @@ export const folioPaymentDate = (date?: string | null) => date ? folioIssueDate(
 export function folioDocumentInfo(invoice: FolioDocument) {
   const kinds = new Set(invoice.lines.map(line => line.kind));
   const shipping = kinds.has("shipment");
+  const luxury = invoice.agency !== "wf-cago";
   const travel = [...kinds].some(kind => travelServices.has(kind));
   const details = invoice.document_details ?? {};
   const paid = invoice.paid_cents ?? 0;
@@ -92,11 +97,11 @@ export function folioDocumentInfo(invoice: FolioDocument) {
   return {
     travel, categories, paid, saldo, status,
     details: {
-      ...details, office: details.office || "Lehigh Acres",
-      terms: details.terms ?? (shipping ? luxuryShippingTerms : ""),
-      showTracking: details.showTracking ?? shipping,
-      showTiming: details.showTiming ?? shipping,
-      showRates: details.showRates ?? shipping,
+      ...details, office: details.office || (luxury ? "Lehigh Acres" : ""),
+      terms: details.terms ?? (luxury && shipping ? luxuryShippingTerms : ""),
+      showTracking: luxury && (details.showTracking ?? shipping),
+      showTiming: luxury && (details.showTiming ?? shipping),
+      showRates: luxury && (details.showRates ?? shipping),
       showSignature: details.showSignature ?? signature,
     },
   };
