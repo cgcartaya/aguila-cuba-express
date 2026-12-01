@@ -4,6 +4,7 @@ import { getCityOptions } from "@/lib/geo/location-catalog";
 import { cityKey, localDate, validateItinerary, type ItineraryGroup } from "@/lib/pickups/itinerary";
 
 import { LUXURY_PICKUP_STORE_SLUG, splitPickupArea } from "@/lib/pickups/luxury-coverage";
+import { supportsPublicPickupCheckpoints } from "@/lib/pickups/public-checkpoints";
 import { luxuryZipPoints } from "@/lib/pickups/luxury-zip-points";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +17,7 @@ export async function GET(request: NextRequest) {
   const { data: settings } = await supabaseAdmin.from("pickup_service_settings").select("timezone,country_code,region_code").eq("store_id", store.id).maybeSingle();
   const today = localDate(settings?.timezone || "America/New_York");
   const luxury = slug === LUXURY_PICKUP_STORE_SLUG;
+  const showCheckpoint = supportsPublicPickupCheckpoints(slug);
   const [{ data, error }, { data: zoneRows }] = await Promise.all([
     supabaseAdmin.from("pickup_routes")
       .select(`id,name,route_date,status,public_summary,color,public_itinerary,public_itinerary_managed,poster_image_url,public_checkpoint,pickup_route_stops(stop_order,pickup_requests(city))`)
@@ -44,11 +46,11 @@ export async function GET(request: NextRequest) {
       cities = Array.from(new Set(names)).map((name, index) => publicCity(name, index + 1));
     }
     const checkpoint = route.public_checkpoint as import("@/lib/pickups/luxury-coverage").RouteCheckpoint | null;
-    const publishedCheckpoint = luxury && route.status === "in_progress" && checkpoint &&
+    const publishedCheckpoint = showCheckpoint && route.status === "in_progress" && checkpoint &&
       cities.some((city) => city.name === checkpoint.area)
       ? { area: checkpoint.area, phase: checkpoint.phase, updated_at: checkpoint.updated_at }
       : null;
-    return { ...(luxury ? { checkpoint: publishedCheckpoint } : {}), id: route.id, name: route.name, route_date: route.route_date, status: route.status, public_summary: route.public_summary, color: route.color, poster_image_url: route.poster_image_url, cities };
+    return { ...(showCheckpoint ? { checkpoint: publishedCheckpoint } : {}), id: route.id, name: route.name, route_date: route.route_date, status: route.status, public_summary: route.public_summary, color: route.color, poster_image_url: route.poster_image_url, cities };
   });
   const coverageCities = (zoneRows || []).filter((row) => (row.pickup_zones as unknown as { is_active: boolean } | null)?.is_active !== false)
     .map((row) => {

@@ -18,6 +18,7 @@ import {
   updatePickupRouteStatus,
   updatePickupRouteStopStatus,
 } from "@/lib/services/pickups";
+import { supportsPublicPickupCheckpoints } from "@/lib/pickups/public-checkpoints";
 import PublicItineraryEditor from "@/components/pickups/PublicItineraryEditor";
 import RouteSocialPoster from "@/components/pickups/RouteSocialPoster";
 import ManualPickupStopModal from "@/components/pickups/ManualPickupStopModal";
@@ -37,6 +38,7 @@ export default function PickupRouteDetailPage({ params }: { params: Promise<{ id
   const { store: accessStore, isSuperAdmin, loading: accessLoading } = useAdminAccess();
   const store = isSuperAdmin ? selectedStore || accessStore : accessStore;
   const isLuxury = store?.slug === LUXURY_PICKUP_STORE_SLUG;
+  const showCheckpoint = supportsPublicPickupCheckpoints(store?.slug);
   const [checkpointArea, setCheckpointArea] = useState("");
   const [route, setRoute] = useState<PickupRoute | null>(null);
   const [loading, setLoading] = useState(true);
@@ -279,7 +281,7 @@ export default function PickupRouteDetailPage({ params }: { params: Promise<{ id
       readOnly={["completed", "cancelled"].includes(route.status)} saveError={error} saveSuccess={success} />
 
 
-    {isLuxury && route.status === "in_progress" && route.is_public && (
+    {showCheckpoint && route.status === "in_progress" && route.is_public && (
       <section className="space-y-4 rounded-3xl border border-blue-100 bg-white p-5">
         <h2 className="text-xl font-black">Actualizar avance público</h2>
         <div className="flex flex-wrap items-end gap-3">

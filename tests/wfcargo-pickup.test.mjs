@@ -107,6 +107,7 @@ const wf = load("components/landing/wfcargo/PickupForm.tsx", {
     received = props;
     return props.renderTrigger(() => {});
   },
+  "@/lib/saas/wfcargo-hosts": load("lib/saas/wfcargo-hosts.ts"),
   "./Language": load("components/landing/wfcargo/Language.ts"),
   "./content": { contact: { whatsapp: "17725771507" } },
   "./wfcargo.module.css": {},

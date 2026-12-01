@@ -9,6 +9,7 @@ import PromotionSlider from "./PromotionSlider";
 import ShippingCalculator from "./ShippingCalculator";
 import { TrackingButton, TrackingDialog } from "./TrackingDialog";
 import ManagedProcedures from "./ManagedProcedures";
+import UpcomingPickupRoutes from "@/components/pickups/UpcomingPickupRoutes";
 import PickupForm from "./PickupForm";
 import { wfRemittancesHref } from "./remittances";
 import AboutSection from "./AboutSection";
@@ -161,6 +162,7 @@ export default async function WfCargoLanding({ locale, lockersEnabled = true }: 
         {procedureStore && <ManagedProcedures locale={locale} />}
         <Benefits locale={locale} />
         <PickupForm locale={locale} />
+        <UpcomingPickupRoutes storeSlug={wfSlug} hideWhenEmpty />
         <Branches locale={locale} />
         <FaqSection locale={locale} />
         <AboutSection locale={locale} />

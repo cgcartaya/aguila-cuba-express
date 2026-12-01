@@ -2,6 +2,7 @@
 import { wfCopy, type WfLocale } from "./Language";
 import { Truck, ArrowUpRight } from "lucide-react";
 import PickupPlannerHero from "@/components/pickups/PickupPlannerHero";
+import { wfCargoStoreSlug } from "@/lib/saas/wfcargo-hosts";
 import { contact } from "./content";
 import s from "./wfcargo.module.css";
 export default function PickupForm({ locale }: { locale: WfLocale }) {
@@ -25,7 +26,7 @@ export default function PickupForm({ locale }: { locale: WfLocale }) {
         </p>
       </div>
       <PickupPlannerHero
-        storeSlug="wf-cago"
+        storeSlug={wfCargoStoreSlug}
         locale={locale}
         storeName="WF Cargo Envíos"
         whatsappPhone={contact.whatsapp}

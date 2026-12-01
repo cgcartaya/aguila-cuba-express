@@ -1,10 +1,11 @@
+import { wfCargoStoreSlug as wfSlug } from "@/lib/saas/wfcargo-hosts";
 import { supabaseAdmin as db } from "@/lib/supabase-admin";
 import { z } from "zod";
 import { resolveStoreByHost } from "@/lib/saas/store-metadata";
 import { normalizeStoreHost } from "@/lib/saas/store-metadata";
 import type { CatalogEntry } from "./catalog";
 
-export const wfSlug = "wf-cago";
+export { wfSlug };
 
 export async function wfStore() {
   const { data } = await db.from("stores").select("id,domain").eq("slug", wfSlug)
