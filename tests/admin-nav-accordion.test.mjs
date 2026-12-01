@@ -10,9 +10,9 @@ const require=createRequire(import.meta.url);
 function load(path,deps={}){const module={exports:{}};const source=ts.transpileModule(fs.readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText;vm.runInNewContext(source,{module,exports:module.exports,require:n=>n in deps?deps[n]:require(n)});return module.exports;}
 const access=load('lib/admin/access.ts');
 const permissions=load('lib/shipping/permissions.ts');
-const navigationAccess=load('lib/admin/navigation-access.ts',{'@/lib/admin/access':access,'@/lib/shipping/permissions':permissions});
 const wfHosts=load('lib/saas/wfcargo-hosts.ts');
 const wfBilling=load('lib/admin/wf-billing.ts',{'@/lib/saas/wfcargo-hosts':wfHosts,'@/lib/shipping/permissions':permissions});
+const navigationAccess=load('lib/admin/navigation-access.ts',{'@/lib/admin/access':access,'@/lib/shipping/permissions':permissions,'@/lib/admin/wf-billing':wfBilling});
 const nav=load('lib/admin/nav-config.ts',{'@/lib/admin/navigation-access':navigationAccess,'@/lib/admin/wf-billing':wfBilling});
 const accordion=load('components/admin/nav/AdminNavAccordion.tsx',{'@/lib/admin/nav-config':nav});
 const store={slug:'alvarez-travel',module_store_enabled:true,module_shipping_enabled:true};
@@ -80,6 +80,10 @@ test('WF Cargo billing entry is tenant-scoped and requires permission to create 
     nav.getVisibleAdminSections(agency, superAdmin, member)
       .some(section => section.links.some(link => link.href === wfBilling.wfBillingHref));
   assert.equal(hasBilling(wf, operator), true);
+  const section = member => nav.getVisibleAdminSections(wf, false, member).find(item => item.title === 'Facturación');
+  assert.equal(section({ ...operator, role: 'OWNER' }).links.map(link => link.label).join('|'),
+    'Facturas con folio|Finanzas|Estadísticas|Proveedores|Formas de pago');
+  assert.equal(section(operator).links.map(link => link.label).join('|'), 'Facturas con folio|Estadísticas');
   assert.equal(hasBilling(wf, { ...operator, role: 'VIEWER' }), false);
   assert.equal(hasBilling(wf, { ...operator, store_id: 'other' }), false);
   assert.equal(hasBilling(wf, { ...operator, permissions: { 'shipping.create': false } }), false);

@@ -143,9 +143,10 @@ export const adminNavSections: AdminSection[] = [
     title: "Facturación",
     module: "shipping",
     links: [
-      { href: wfBillingHref, label: "Nueva factura", icon: ClipboardCheck },
+      { href: wfBillingHref, label: "Facturas con folio", icon: ClipboardCheck },
       { href: wfBillingHref + "/finanzas", label: "Finanzas", icon: CircleDollarSign },
       { href: wfBillingHref + "/estadisticas", label: "Estadísticas", icon: ChartNoAxesCombined },
+      { href: wfBillingHref + "/proveedores", label: "Proveedores", icon: Users },
       { href: wfBillingHref + "/formas-de-pago", label: "Formas de pago", icon: CircleDollarSign },
     ],
   },
@@ -303,6 +304,7 @@ export function getVisibleAdminSections(
       ...section,
       links: section.links.filter((link) => {
         if (link.href === wfBillingHref || link.href.startsWith(wfBillingHref + "/")) {
+          if (link.href === wfBillingHref + "/proveedores") return providers.folios && canUseWfBilling(store, membership, isSuperAdmin);
           return canUseWfBilling(store, membership, isSuperAdmin)
             && (![wfBillingHref + "/finanzas", wfBillingHref + "/formas-de-pago"].includes(link.href) || isSuperAdmin
               || ["OWNER", "ADMIN"].includes(membership?.role ?? ""));
