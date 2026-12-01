@@ -517,9 +517,6 @@ export default function ShipmentForm(props: Props) {
         <p className="mt-3 text-sm text-emerald-900">Escribe el importe de la oferta acordada con el cliente. Se resta una sola vez del total y aparece en la factura. Deja 0 si no hay rebaja.</p>
       </div>
       <div className="grid gap-4 md:grid-cols-3">
-        <Input label="Subtotal antes de la rebaja (USD)" value={((form.contains_package ? form.weight_subtotal : 0) + (form.contains_money ? form.money_total : 0) + form.extra_fees_total + (form.store_products_total || 0) + (form.physical_products_total || 0)).toFixed(2)} readOnly />
-        <Input label="Cargos adicionales (USD)" value={form.extra_fees_total.toFixed(2)} readOnly />
-        <Input label="Total final (USD)" value={form.service_price.toFixed(2)} readOnly />
         {canMarkRemittancePrepaid && <label className="flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950 md:col-span-2">
           <input type="checkbox" checked={paymentReceived} onChange={event => setPaymentReceived(event.target.checked)} className="mt-1" />
           <span><strong>Pago recibido antes de registrar la remesa</strong><span className="mt-1 block">Se guardará pagada por el total de la factura, con saldo cero. Desmarca si necesitas registrar un pago parcial o pendiente.</span></span>
@@ -527,14 +524,76 @@ export default function ShipmentForm(props: Props) {
         {prepaidRemittance
           ? <Input label="Pagado (USD)" value={form.amount_paid.toFixed(2)} readOnly />
           : <NumberInput label="Pagado (USD)" value={form.amount_paid} onChange={v=>set("amount_paid",v)} />}
-        <Input label="Saldo (USD)" value={form.balance_due.toFixed(2)} readOnly />
       </div>
+    </Section>
+
+    <Section title={shipment ? "Resumen de la operación" : "Revisión antes de crear la operación"}>
+      <div className="grid gap-4 text-sm sm:grid-cols-2">
+        <div className="min-w-0">
+          <p className="font-semibold">Remitente</p>
+          <p className="break-words">{form.sender_name.trim() || "Sin indicar"}</p>
+        </div>
+        <div className="min-w-0">
+          <p className="font-semibold">Destinatario</p>
+          <p className="break-words">{form.recipient_name.trim() || "Sin indicar"}</p>
+          {form.recipient_address.trim() && <p className="break-words text-slate-600">{form.recipient_address}</p>}
+          <p className="break-words text-slate-600">{[
+            filteredMunicipalities.find(item => item.id === form.municipality_id)?.name,
+            filteredProvinces.find(item => item.id === form.province_id)?.name,
+            countries.find(item => item.id === form.country_id)?.name,
+          ].filter(Boolean).join(", ")}</p>
+        </div>
+      </div>
+      {form.contains_package && !form.products_only && (
+        <p className="text-sm text-slate-700">
+          <strong>Paquete</strong> · {[
+            form.service_type_name || "Modalidad sin indicar",
+            form.weight_lb > 0 && `${form.weight_lb} lb`,
+            form.package_quantity && `${form.package_quantity} cajas`,
+          ].filter(Boolean).join(" · ")}
+        </p>
+      )}
+      <ShipmentCostSummary form={form} customs={showCustomsCharges ? customsChargesTotal(customsCharges) : 0} />
     </Section>
 
     {error && <div className="rounded-2xl border border-red-200 bg-red-50 p-4 font-bold text-red-700">{error}</div>}
 
     <button type="submit" disabled={submitting || props.saveBlocked} className="inline-flex items-center gap-2 rounded-2xl bg-[#061b3a] px-6 py-3 font-black text-white disabled:opacity-50">{submitting?<Loader2 className="animate-spin"/>:<Save/>}{shipment?"Guardar cambios":"Crear operación"}</button>
   </form>;
+}
+
+const usd = new Intl.NumberFormat("es-US", { style: "currency", currency: "USD" });
+
+function ShipmentCostSummary({ form, customs }: { form: ShipmentInput; customs: number }) {
+  let totals: ReturnType<typeof shipmentInvoiceTotals>;
+  try {
+    totals = shipmentInvoiceTotals(form);
+  } catch (error) {
+    return <p className="text-sm font-semibold text-red-700">{error instanceof Error ? error.message : "Revisa los importes de la operación."}</p>;
+  }
+
+  const delivery = form.package_delivery_fee ?? 0;
+  const otherFees = Math.round(form.extra_fees_total * 100) - Math.round(delivery * 100) - Math.round(customs * 100);
+  const charges: [string, number][] = [
+    ["Transporte del paquete", form.contains_package ? form.weight_subtotal : 0],
+    ["Remesa", form.contains_money ? form.money_total : 0],
+    ["Productos de la tienda virtual", form.store_products_total ?? 0],
+    ["Productos de la tienda física", form.physical_products_total ?? 0],
+    ["Entrega", delivery],
+    ["Aranceles aduanales", customs],
+    ["Cargos adicionales", otherFees / 100],
+  ];
+
+  return <dl className="space-y-2 rounded-2xl bg-slate-50 p-4 text-sm text-slate-900">
+    {charges.filter(([, amount]) => amount !== 0).map(([label, amount]) => (
+      <div key={label} className="flex justify-between gap-3"><dt>{label}</dt><dd>{usd.format(amount)}</dd></div>
+    ))}
+    <div className="flex justify-between gap-3"><dt>Subtotal</dt><dd>{usd.format(totals.subtotal)}</dd></div>
+    {totals.discount > 0 && <div className="flex justify-between gap-3"><dt>Rebaja</dt><dd>{usd.format(-totals.discount)}</dd></div>}
+    <div className="flex justify-between gap-3 border-t border-slate-200 pt-2 text-base font-bold"><dt>Total</dt><dd>{usd.format(totals.total)}</dd></div>
+    <div className="flex justify-between gap-3"><dt>Pagado</dt><dd>{usd.format(totals.paid)}</dd></div>
+    <div className="flex justify-between gap-3 font-semibold"><dt>Saldo pendiente</dt><dd>{usd.format(totals.balance)}</dd></div>
+  </dl>;
 }
 
 const inputClass="w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold outline-none";
