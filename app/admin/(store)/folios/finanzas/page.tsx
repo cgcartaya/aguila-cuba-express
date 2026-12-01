@@ -11,6 +11,7 @@ import LuxuryOutflowFields, {
 } from "@/components/admin/shipping/LuxuryOutflowFields";
 
 type MoneyReport = {
+  discounts?: number; rounding?: number; giftCosts?: number;
   billed: number; received: number; undatedReceipts: number; customerDue: number;
   supplierCosts: number; supplierPaid: number; supplierDue: number; expenses: number;
   providers: { provider_id: string; provider: string; cents: number; paid: number; due: number }[];
@@ -27,7 +28,7 @@ const dueStatus = { overdue: "Vencido", soon: "Vence en 7 días o menos", pendin
 type Expense = { id: string; description: string; category: string; cents: number; paid_on: string; method: string; reference?: string };
 const serviceNames: Record<string, string> = {
   remittance: "Remesas", product: "Tienda física", customs: "Aduana", pickup: "Recogida",
-  discount: "Descuentos", tax: "Impuestos", surcharge: "Suplementos", other: "Otros servicios",
+  discount: "Descuentos", rounding: "Ajuste de centavos", tax: "Impuestos", surcharge: "Suplementos", other: "Otros servicios",
   ...Object.fromEntries(Object.entries(luxuryFolioServices).map(([key, service]) => [key, service.label])),
 };
 
@@ -115,7 +116,10 @@ function FinanceReport({ storeId }: { storeId: string }) {
       <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         {([
           ["Facturado", report.billed], ["Cobrado en el período", report.received],
-          ["Costo de los folios emitidos", report.supplierCosts], ["Pagado a proveedores", report.supplierPaid],
+          ["Descuentos", report.discounts ?? 0], ["Ajustes de centavos", report.rounding ?? 0],
+          ["Costo de obsequios", report.giftCosts ?? 0],
+          ["Margen tras costos registrados", report.billed - report.supplierCosts - (report.giftCosts ?? 0)],
+          ["Costos de proveedores", report.supplierCosts], ["Pagado a proveedores", report.supplierPaid],
           ["Gastos operativos", report.expenses], ["Flujo neto registrado", report.received - report.supplierPaid - report.expenses],
           ["Por cobrar a la fecha", report.customerDue], ["Por pagar a la fecha", report.supplierDue],
         ] as const).map(([label, value]) => <div className="rounded-xl border border-slate-200 bg-white p-3" key={label}>

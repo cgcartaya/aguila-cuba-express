@@ -116,6 +116,8 @@ test('Luxury operational folios preserve their number, payments and audit throug
       .replaceAll('now()', "current_setting('test.clock')::timestamptz"));
     await db.exec(readFileSync(new URL('../supabase/migrations/20261130030000_luxury_shipping_offer_weight_reference.sql', import.meta.url), 'utf8')
       .replaceAll('now()', "current_setting('test.clock')::timestamptz"));
+    await db.exec(readFileSync(new URL('../supabase/migrations/20261201163000_luxury_folio_adjustments.sql', import.meta.url), 'utf8')
+      .replaceAll('now()', "current_setting('test.clock')::timestamptz"));
     const scalar = async (sql, params = []) => (await db.query(`select ${sql} as value`, params)).rows[0].value;
     const getService = code => scalar("(select id from shipping_service_types where store_id=$1 and code=$2)", [store,code]);
     const seaPromo = await getService('luxury-offer-sea-55');
@@ -624,6 +626,51 @@ test('Luxury operational folios preserve their number, payments and audit throug
       assert.equal(await scalar('(select active from luxury_folio_options where id=$1)', [supplier]), false);
       assert.equal(await scalar('(select name from shipping_logistics_providers where id=$1)', [supplier]), 'Proveedor actualizado');
       assert.equal(await scalar('(select active from luxury_folio_options where id=$1)', [method]), true);
+    });
+    await t.test('folio rebates preserve remittances, stock, cash and gift cost', async () => {
+      await asUser(owner);
+      const before = await statistics();
+      const stock = () => scalar('(select stock from physical_store_products where id=$1)', [physicalProduct]);
+      const originalStock = await stock();
+      const remittance = { kind: 'remittance', unitPrice: 100 };
+      const discounted = { ...service, unitPrice: 95.37, discountFixedCents: 500 };
+      const rounding = { kind: 'rounding', unitPrice: -0.37 };
+      const gift = { kind: 'product', productId: physicalProduct, units: 1, gift: true, giftUnitCostCents: 800 };
+      const percent = { kind: 'discount', unitPrice: 0, invoiceDiscountBps: 1000 };
+      await assert.rejects(write(randomUUID(), [remittance, rounding], 10963), /remesas se cobran completas/i);
+      await assert.rejects(write(randomUUID(), [{ ...remittance, discountBps: 100 }], 10890), /remesas se cobran completas/i);
+      await assert.rejects(write(randomUUID(), [discounted, remittance, { kind: 'discount', unitPrice: -91 }], 10937),
+        /remesas se cobran completas/i);
+      const id = randomUUID();
+      const paidFolio = await write(id, [discounted, remittance, gift, rounding, percent], 19096,
+        null, null, [payment(19096, '2027-04-30')]);
+      assert.equal(paidFolio.total_cents - paidFolio.paid_cents, 0);
+      assert.deepEqual(paidFolio.lines.map(line => line.cents), [9037, 11000, 0, -37, -904]);
+      assert.equal(await stock(), originalStock - 1);
+      const edited = await write(id, paidFolio.lines.map((line, existingIndex) => ({ ...line, existingIndex })),
+        19096, null, paidFolio.revision);
+      assert.equal(edited.lines[0].grossCents, 9537);
+      assert.equal(edited.lines[2].giftUnitCostCents, 800);
+      assert.equal(await stock(), originalStock - 1);
+      const after = await statistics();
+      assert.equal(after.discounts - before.discounts, 1404);
+      assert.equal(after.rounding - before.rounding, 37);
+      assert.equal(after.giftCosts - before.giftCosts, 800);
+      assert.equal(after.paid - before.paid, 19096);
+      const finance = await scalar('get_luxury_finance_report($1)', [store]);
+      assert.equal(finance.giftCosts, after.giftCosts);
+      const token = await getLink(id);
+      await db.exec('reset role; set role service_role');
+      const document = await readDocument(token);
+      await asUser(owner);
+      assert.equal(document.lines[2].gift, true);
+      assert.equal(document.lines[2].giftUnitCostCents, undefined);
+      // Use an unpaid folio to exercise the existing cancellation policy.
+      const unpaid = await write(randomUUID(), [service, gift], 20000);
+      assert.equal(await stock(), originalStock - 2);
+      await status(unpaid, 'cancelled');
+      assert.equal(await stock(), originalStock - 1);
+      assert.equal((await statistics()).giftCosts, after.giftCosts);
     });
   } finally {
     await db.close();

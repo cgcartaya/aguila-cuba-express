@@ -136,7 +136,7 @@ export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint
     if (ensure((titles.length + details.length) * 11 + 16)) tableHeader();
     font(9, true);
     pdf.text(`${line.units} ${line.unit === "unidad" ? "ud." : line.unit}`, 419, y, { align: "right" });
-    pdf.text(line.returningOffer ? "—" : folioMoney(Math.round(line.unitPrice * 100)), 489, y, { align: "right" });
+    pdf.text(line.gift ? folioMoney(0) : line.returningOffer ? "—" : folioMoney(Math.round(line.unitPrice * 100)), 489, y, { align: "right" });
     pdf.text(folioMoney(line.cents), right - 8, y, { align: "right" });
     for (const title of titles) {
       pdf.text(title, left + 8, y);
