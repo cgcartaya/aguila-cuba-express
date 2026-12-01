@@ -48,6 +48,7 @@ function getSubdomain(host: string) {
 function shouldIgnorePath(pathname: string) {
   return (
     pathname.startsWith("/api") ||
+    pathname === "/firmar-envio" ||
     pathname === "/casillero" || pathname.startsWith("/casillero/") ||
     pathname === "/restaurante" || pathname.startsWith("/restaurante/") ||
     pathname.startsWith("/r/") ||

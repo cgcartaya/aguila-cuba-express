@@ -1021,6 +1021,15 @@ function AgencyShippingSettings({ activeStore, canManageProviders }: {
               </label>
             </div>
 
+            <label className="mb-4 flex items-start gap-3 rounded-xl border bg-white p-4 text-sm">
+              <input type="checkbox" className="mt-1" checked={settings.sender_signature_enabled ?? false}
+                onChange={event => setSettings(current => current ? { ...current, sender_signature_enabled: event.target.checked } : current)} />
+              <span>
+                <strong className="block">Habilitar firma del remitente</strong>
+                Permite solicitar una firma desde la factura de envío, en mostrador o mediante enlace.
+              </span>
+            </label>
+
             <button
               disabled={saving}
               onClick={() =>

@@ -20,7 +20,7 @@ export default function MetaPixel() {
 
           var isGestor = window.location.pathname === '/gestores' || window.location.pathname.indexOf('/gestores/') === 0;
           var isDriver = /^\\/repartidores(?:\\/|$)/.test(window.location.pathname);
-          if (!isAguilaDomain || isAdmin || isGestor || isDriver) return;
+          if (!isAguilaDomain || isAdmin || isGestor || isDriver || window.location.pathname === "/firmar-envio") return;
           if (window.fbq) return;
 
           !function(f,b,e,v,n,t,s)
