@@ -30,6 +30,7 @@ import {
   CircleDollarSign,
 } from "lucide-react";
 
+import { canUseWfBilling, wfBillingHref } from "@/lib/admin/wf-billing";
 import { canAccessAdminPath, folioProvidersHref, providerAccess, providersHref } from "@/lib/admin/navigation-access";
 import type { AccessStore, StoreMembership } from "@/lib/admin/access";
 
@@ -137,6 +138,11 @@ export const adminNavSections: AdminSection[] = [
       { href: "/admin/portal/cotizador", label: "Cotizador público", icon: Calculator },
       { href: "/admin/portal/cotizaciones", label: "Cotizaciones", icon: ClipboardCheck },
     ],
+  },
+  {
+    title: "Facturación",
+    module: "shipping",
+    links: [{ href: wfBillingHref, label: "Nueva factura", icon: ClipboardCheck }],
   },
   {
     title: "Envíos",
@@ -291,6 +297,7 @@ export function getVisibleAdminSections(
     .map((section) => ({
       ...section,
       links: section.links.filter((link) => {
+        if (link.href === wfBillingHref) return canUseWfBilling(store, membership, isSuperAdmin);
         if (link.href === folioProvidersHref) return providers.folios;
         if (link.href === providersHref) return providers.folios || providers.shipping;
         return (!link.storeSlugs || link.storeSlugs.includes(store?.slug || ""))

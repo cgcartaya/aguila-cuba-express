@@ -36,7 +36,7 @@ function database(replies, { user = { id: actor }, rpc = { data: true, error: nu
 }
 const response = (data, status = 200) => Response.json(data, { status });
 function server(db, resolver = async () => ({ id: store })) {
-  return load('lib/procedures/server.ts', { '@/lib/supabase-admin': { supabaseAdmin: db }, '@/lib/saas/store-metadata': { normalizeStoreHost: value => value, resolveStoreByHost: resolver } });
+  return load('lib/procedures/server.ts', { '@/lib/saas/wfcargo-hosts': load('lib/saas/wfcargo-hosts.ts'), '@/lib/supabase-admin': { supabaseAdmin: db }, '@/lib/saas/store-metadata': { normalizeStoreHost: value => value, resolveStoreByHost: resolver } });
 }
 const req = (method = 'GET', input, selected = store) => new Request('https://company.perlamarketplace.com/api/admin/procedures', { method, headers: { Authorization: 'Bearer fixture', ...(selected ? { 'x-store-id': selected } : {}), 'Content-Type': 'application/json' }, ...(input ? { body: JSON.stringify(input) } : {}) });
 function admin(db, { staff = { id: actor, store, slug: 'example', name: 'Empresa', supervisor: true }, entries = [entry] } = {}) {
@@ -177,7 +177,14 @@ test('module navigation is tenant-independent and disappears when disabled, incl
     '@/lib/admin/access': access,
     '@/lib/shipping/permissions': permissions,
   });
-  const nav = load('lib/admin/nav-config.ts', { '@/lib/admin/navigation-access': navigation });
+  const wfBilling = load('lib/admin/wf-billing.ts', {
+    '@/lib/saas/wfcargo-hosts': load('lib/saas/wfcargo-hosts.ts'),
+    '@/lib/shipping/permissions': permissions,
+  });
+  const nav = load('lib/admin/nav-config.ts', {
+    '@/lib/admin/navigation-access': navigation,
+    '@/lib/admin/wf-billing': wfBilling,
+  });
   for(const isSuper of [false,true]) for(const slug of ['wf-cago','example']) {
     const links=enabled=>nav.getVisibleAdminSections({slug,module_procedures_enabled:enabled},isSuper).flatMap(section=>section.links);
     assert.equal(links(true).some(link=>link.href==='/admin/tramites'),true);
