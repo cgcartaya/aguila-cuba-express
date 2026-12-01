@@ -779,6 +779,30 @@ test('Luxury operational folios preserve their number, payments and audit throug
       assert.equal(await scalar('(select count(*) from luxury_folio_supplier_costs where folio_id=$1)', [later.id]), 1);
       assert.equal(await scalar('(select cents from luxury_folio_supplier_costs where folio_id=$1)', [later.id]), 0);
       assert.equal((await period()).find(row => row.provider_id === fergo).pending, 1);
+      await db.exec('reset role');
+      await runMigration('20261201220000_wf_folio_test_mode');
+      const nextBefore = await scalar('(select next_number from private.luxury_folio_sequences where store_id=$1)', [wf]);
+      await asUser(operator);
+      const testId = randomUUID();
+      const writeTest = (id, agency = wf) => scalar(
+        'to_jsonb(write_wf_test_folio($1,$2,$3,null,$4::jsonb,$5))',
+        [id, agency, wfClient, JSON.stringify(lines), 10980],
+      );
+      const example = await writeTest(testId);
+      assert.equal(example.is_test, true);
+      assert.equal(example.lines[0].testSupplierCostCents, undefined);
+      assert.equal(example.lines[1].testSupplierCostCents, 0);
+      assert.equal((await writeTest(testId)).folio, example.folio);
+      await assert.rejects(issue(lines, 10980, testId), /otro modo/);
+      await assert.rejects(scalar('delete_wf_test_folio($1,$2)', [wf, testId]), /administrador/);
+      await asUser(owner);
+      assert.equal((await period()).find(row => row.provider_id === fergo).pending, 1);
+      await assert.rejects(scalar('delete_wf_test_folio($1,$2)', [wf, billed.id]), /no se encontró/i);
+      await scalar('delete_wf_test_folio($1,$2)', [wf, testId]);
+      await db.exec('reset role');
+      assert.equal(await scalar('(select next_number from private.luxury_folio_sequences where store_id=$1)', [wf]), nextBefore);
+      assert.equal(await scalar('(select count(*) from luxury_service_folios where id=$1)', [testId]), 0);
+      await asUser(owner);
       const privateToken = await scalar('get_luxury_folio_document_link($1,$2)', [wf, billed.id]);
       await db.exec('reset role; set role service_role');
       const publicInvoice = await readDocument(privateToken);

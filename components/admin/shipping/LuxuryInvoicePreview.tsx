@@ -44,6 +44,7 @@ type Line = {
   productId?: string;
   providerId?: string;
   quotedRateId?: string;
+  testSupplierCostCents?: number;
   providerName?: string;
   groupId?: string;
   recipientId?: string;
@@ -168,6 +169,7 @@ export default function LuxuryInvoicePreview({
   const [issuedOn, setIssuedOn] = useState("");
   const [customerDueOn, setCustomerDueOn] = useState("");
   const [quickStatusAction, setQuickStatusAction] = useState<"cancelled" | "reopened" | null>(null);
+  const [testMode, setTestMode] = useState(false);
   const [editing, setEditing] = useState<Folio | null>(null);
   const [folioNumber, setFolioNumber] = useState("");
   const [folioSettings, setFolioSettings] = useState<FolioSettings | null>(null);
@@ -254,6 +256,7 @@ export default function LuxuryInvoicePreview({
   }, [loadSettings]);
 
   function startEdit(invoice: Folio) {
+    setTestMode(false);
     setIssuedOn(invoice.issued_on);
     setCustomerDueOn(invoice.customer_due_on ?? "");
     setEditing(invoice);
@@ -337,10 +340,14 @@ export default function LuxuryInvoicePreview({
     setError("");
     request.current ??= editing?.id ?? crypto.randomUUID();
     try {
-      const { data, error: cause } = await supabase.rpc("write_luxury_service_folio_schedule", {
+      const draft = {
         p_id: request.current, p_store: picker.storeId, p_customer: customer.id,
         p_trip: lines.some(line => line.kind === "shipment") ? tripId || null : null,
         p_lines: lines.map(line => ({ ...line, providerId: providerFor(line) })), p_total_cents: total,
+      };
+      const { data, error: cause } = await (testMode
+        ? supabase.rpc("write_wf_test_folio", draft)
+        : supabase.rpc("write_luxury_service_folio_schedule", { ...draft,
         p_number: editing || !folioNumber ? null : Number(folioNumber),
         p_revision: editing?.revision ?? null,
         p_issued_on: issuedOn || null,
@@ -349,7 +356,7 @@ export default function LuxuryInvoicePreview({
           id: payment.id, methodId: payment.methodId, publicMethod: payment.publicMethod,
           receivedOn: payment.receivedOn, cents: paymentCents[index], reference: payment.reference,
         })),
-      }).single<Folio>();
+      })).single<Folio>();
       if (cause || !data) throw new Error(cause?.message || "No se pudo guardar la factura.");
       clearDraft();
       setSaved(data);
@@ -576,6 +583,24 @@ export default function LuxuryInvoicePreview({
     setRecipientId(selection.recipient_id || "");
   }
 
+  async function deleteTestInvoice(invoice: Folio) {
+    if (savingRef.current || !window.confirm("¿Borrar esta factura de prueba?")) return;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      const { error: cause } = await supabase.rpc("delete_wf_test_folio", { p_store: picker.storeId, p_id: invoice.id });
+      if (cause) throw new Error(cause.message);
+      setSaved(null);
+      setFilters(current => ({ ...current, scope: "test" }));
+      await loadHistory(0, { ...appliedFilters, scope: "test" });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "No se pudo borrar la factura de prueba.");
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }
+
   return <div className="space-y-5">
     <header className="flex flex-wrap items-center justify-between gap-3 print:hidden">
       <h1 className="text-3xl font-black text-[#061b3a]">{wf ? "Facturación" : "Facturas con folio"}</h1>
@@ -586,6 +611,16 @@ export default function LuxuryInvoicePreview({
       {(!history || saved) && <button type="button" className={button} disabled={saving || loadingHistory} onClick={() => void loadHistory(history ? page : 0, appliedFilters)}>Historial de folios</button>}
       </div>
     </header>
+    {wf && !saved && !history && !editing && <label className="flex items-center gap-2 text-sm font-bold print:hidden">
+      <input type="checkbox" checked={testMode} disabled={saving} onChange={event => {
+        request.current = null;
+        setTestMode(event.target.checked);
+        setPayments([]);
+        setError("");
+      }} />
+      Modo de prueba
+      {testMode && <span className="font-normal">Guarda ejemplos en Historial → De prueba.</span>}
+    </label>}
     <div className="print:hidden">
       {settingsError && <p role="alert" className="text-sm text-red-700">{settingsError}</p>}
       {folioSettings?.canManage && !saved && !history && !editing && <FolioServicesSettings
@@ -609,6 +644,15 @@ export default function LuxuryInvoicePreview({
         canEdit={Boolean(folioSettings && !saved.is_test && !saved.cancelled_at && !folioIsClosed(saved, folioSettings))} />
       {folioSettings?.canManage && !saved.is_test && <LuxuryFolioSupplierCosts key={saved.id} storeId={picker.storeId} invoice={saved}
         canEditCost={!saved.cancelled_at && !folioIsClosed(saved, folioSettings)} />}
+      {wf && saved.is_test && <section className={card + " print:hidden"}>
+        <h2 className="font-black">Costos y margen de prueba</h2>
+        {saved.lines.filter(line => line.kind === "shipment").map((line, index) =>
+          <p key={index}>{line.description} · {line.providerName || "Sin proveedor"} · {line.testSupplierCostCents == null
+            ? "Costo pendiente de registrar"
+            : `Costo ${currency.format(line.testSupplierCostCents / 100)} · Margen ${currency.format(((line.cents ?? 0) - line.testSupplierCostCents) / 100)}`}</p>)}
+        {folioSettings?.canManage && <button type="button" className={button} disabled={saving}
+          onClick={() => void deleteTestInvoice(saved)}>Borrar factura de prueba</button>}
+      </section>}
       <CompactInvoice invoice={wf ? { ...saved, agency: "wf-cago" } : saved} />
     </> : history ? <section className="space-y-5" aria-label="Historial de folios">
       <form className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4"
@@ -731,7 +775,7 @@ export default function LuxuryInvoicePreview({
       <p className="font-bold">Editar folio {folioLabel(editing.folio)} · {editing.customer_name}</p>
       <p className="text-sm text-slate-600">Puedes quitar, agregar o sustituir conceptos y cambiar su proveedor. Para agregar conceptos, selecciona de nuevo al mismo cliente.</p>
       <button type="button" className="rounded-lg border px-3 py-2" onClick={() => { clearDraft(); setSaved(editing); setError(""); }}>Salir de la edición</button>
-    </div> : <div className={card}>
+    </div> : !testMode && <div className={card}>
       <label className="block max-w-xs text-sm font-bold">Número de folio
         <input className={field} type="text" inputMode="numeric" pattern="[0-9]{1,9}" maxLength={9} value={folioNumber}
           placeholder={folioSettings?.nextNumber ? String(folioSettings.nextNumber) : "Sin configurar"}
@@ -1017,7 +1061,7 @@ export default function LuxuryInvoicePreview({
         <p className="text-xl font-black">Total {currency.format(total / 100)}</p>
       </div>
       {optionsError && <p role="alert" className="text-sm text-red-700">{optionsError}</p>}
-      {!editing && <div className="space-y-3 border-t pt-4">
+      {!editing && !testMode && <div className="space-y-3 border-t pt-4">
         <h3 className="font-black">Pagos registrados</h3>
         {payments.map(payment => <div key={payment.id} className="grid gap-2 sm:grid-cols-4 sm:items-end">
           <label className="text-sm font-bold">Cuenta interna
@@ -1050,8 +1094,8 @@ export default function LuxuryInvoicePreview({
         {payments.length > 0 && <p className="text-sm font-bold">Pagado {currency.format(paid / 100)} · Saldo {currency.format((total - paid) / 100)}</p>}
       </div>}
       {error && <p role="alert" className="text-sm font-bold text-red-700">{error}</p>}
-      <button type="button" className={button} disabled={saving || !lines.length || total <= 0 || Boolean(adjustmentError) || invalidLineQuantity || Boolean(lineType) || Boolean(customsShipmentId) || (!editing && (!folioSettings?.nextNumber || (folioNumber !== "" && Number(folioNumber) < 1)))} onClick={() => void saveFolio()}>
-        {saving ? "Guardando…" : editing ? "Guardar cambios" : "Guardar factura"}
+      <button type="button" className={button} disabled={saving || !lines.length || total <= 0 || Boolean(adjustmentError) || invalidLineQuantity || Boolean(lineType) || Boolean(customsShipmentId) || (!editing && !testMode && (!folioSettings?.nextNumber || (folioNumber !== "" && Number(folioNumber) < 1)))} onClick={() => void saveFolio()}>
+        {saving ? "Guardando…" : editing ? "Guardar cambios" : testMode ? "Guardar factura de prueba" : "Guardar factura"}
       </button>
       {invalidLineQuantity && <p role="alert" className="text-sm text-red-700">La cantidad de cada producto debe estar entre 1 y 999.</p>}
       {lineType && lines.length > 0 && <p className="text-sm text-slate-600">Agrega el concepto abierto o ciérralo antes de guardar.</p>}
