@@ -1,7 +1,9 @@
+import { wfCargoStoreSlug } from "@/lib/saas/wfcargo-hosts";
+import { lookup as lookupZip } from "zipcodes";
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { getCityOptions } from "@/lib/geo/location-catalog";
-import { cityKey, localDate, validateItinerary, type ItineraryGroup } from "@/lib/pickups/itinerary";
+import { cityKey, localDate, pickupAreaLabel, validateItinerary, type ItineraryGroup } from "@/lib/pickups/itinerary";
 
 import { LUXURY_PICKUP_STORE_SLUG, splitPickupArea } from "@/lib/pickups/luxury-coverage";
 import { supportsPublicPickupCheckpoints } from "@/lib/pickups/public-checkpoints";
@@ -16,23 +18,26 @@ export async function GET(request: NextRequest) {
   if (!store?.module_pickups_enabled) return NextResponse.json({ routes: [], coverageCities: [] }, { status: 404 });
   const { data: settings } = await supabaseAdmin.from("pickup_service_settings").select("timezone,country_code,region_code").eq("store_id", store.id).maybeSingle();
   const today = localDate(settings?.timezone || "America/New_York");
+  const wfCargo = slug === wfCargoStoreSlug;
   const luxury = slug === LUXURY_PICKUP_STORE_SLUG;
   const showCheckpoint = supportsPublicPickupCheckpoints(slug);
   const [{ data, error }, { data: zoneRows }] = await Promise.all([
     supabaseAdmin.from("pickup_routes")
-      .select(`id,name,route_date,status,public_summary,color,public_itinerary,public_itinerary_managed,poster_image_url,public_checkpoint,pickup_route_stops(stop_order,pickup_requests(city))`)
+      .select(`id,name,route_date,status,public_summary,color,public_itinerary,public_itinerary_managed,poster_image_url,public_checkpoint,pickup_route_stops(stop_order,pickup_requests(city,postal_code))`)
       .eq("store_id", store.id).eq("is_public", true).in("status", ["published", "in_progress"])
       .gte("route_date", today).order("status", { ascending: true }).order("route_date", { ascending: true }).limit(4),
     supabaseAdmin.from("pickup_zone_cities").select("city_name,pickup_zones(name,color,is_active)").eq("store_id", store.id),
   ]);
   if (error) return NextResponse.json({ routes: [], coverageCities: [], error: "No se pudieron cargar las rutas." }, { status: 500 });
-  // Public coordinates are city centres from the catalog, NEVER customer coordinates.
-  const catalog = new Map(getCityOptions(settings?.country_code || "US", settings?.region_code || "SC").map((city) => [cityKey(city.label), city]));
+  // Public markers use city or ZIP centres. Customer coordinates are never queried.
+  const catalog = new Map(getCityOptions(settings?.country_code || "US", settings?.region_code || (wfCargo ? "FL" : "SC")).map((city) => [cityKey(city.label), city]));
   const publicCity = (name: string, order: number, start?: string | null, end?: string | null) => {
-    const area = luxury ? splitPickupArea(name) : { city: name, zip: null };
+    const area = luxury || wfCargo ? splitPickupArea(name) : { city: name, zip: null };
     const city = catalog.get(cityKey(area.city));
-    const point = area.zip ? luxuryZipPoints[area.zip] : undefined;
-    return { name, order, latitude: point?.[0] ?? (city?.latitude ? Number(city.latitude) : null), longitude: point?.[1] ?? (city?.longitude ? Number(city.longitude) : null), start_time: start || null, end_time: end || null };
+    const zip = wfCargo && area.zip ? lookupZip(area.zip) : undefined;
+    const point = zip?.country === "US" ? [zip.latitude, zip.longitude] : luxury && area.zip ? luxuryZipPoints[area.zip] : undefined;
+    const cityFallback = !wfCargo || !area.zip ? city : undefined;
+    return { name, order, latitude: point?.[0] ?? (cityFallback?.latitude ? Number(cityFallback.latitude) : null), longitude: point?.[1] ?? (cityFallback?.longitude ? Number(cityFallback.longitude) : null), start_time: start || null, end_time: end || null };
   };
   const routes = (data || []).map((route) => {
     let groups: ItineraryGroup[] = [];
@@ -42,7 +47,10 @@ export async function GET(request: NextRequest) {
       cities = groups.flatMap((group) => group.cities.map((name) => ({ name, start: group.start_time, end: group.end_time }))).map((city, index) => publicCity(city.name, index + 1, city.start, city.end));
     } else {
       const names = (route.pickup_route_stops || []).sort((a, b) => a.stop_order - b.stop_order)
-        .map((stop) => (stop.pickup_requests as unknown as { city: string } | null)?.city?.trim()).filter((city): city is string => Boolean(city));
+        .map((stop) => {
+          const pickup = stop.pickup_requests as unknown as { city: string; postal_code?: string } | null;
+          return pickupAreaLabel(pickup?.city, wfCargo ? pickup?.postal_code : undefined);
+        }).filter(Boolean);
       cities = Array.from(new Set(names)).map((name, index) => publicCity(name, index + 1));
     }
     const checkpoint = route.public_checkpoint as import("@/lib/pickups/luxury-coverage").RouteCheckpoint | null;

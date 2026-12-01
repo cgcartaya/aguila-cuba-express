@@ -18,6 +18,8 @@ import {
   updatePickupRouteStatus,
   updatePickupRouteStopStatus,
 } from "@/lib/services/pickups";
+import { wfCargoStoreSlug } from "@/lib/saas/wfcargo-hosts";
+import { pickupAreaLabel } from "@/lib/pickups/itinerary";
 import { supportsPublicPickupCheckpoints } from "@/lib/pickups/public-checkpoints";
 import PublicItineraryEditor from "@/components/pickups/PublicItineraryEditor";
 import RouteSocialPoster from "@/components/pickups/RouteSocialPoster";
@@ -38,6 +40,8 @@ export default function PickupRouteDetailPage({ params }: { params: Promise<{ id
   const { store: accessStore, isSuperAdmin, loading: accessLoading } = useAdminAccess();
   const store = isSuperAdmin ? selectedStore || accessStore : accessStore;
   const isLuxury = store?.slug === LUXURY_PICKUP_STORE_SLUG;
+  const wfCargo = store?.slug === wfCargoStoreSlug;
+  const allowZip = isLuxury || wfCargo;
   const showCheckpoint = supportsPublicPickupCheckpoints(store?.slug);
   const [checkpointArea, setCheckpointArea] = useState("");
   const [route, setRoute] = useState<PickupRoute | null>(null);
@@ -64,7 +68,7 @@ export default function PickupRouteDetailPage({ params }: { params: Promise<{ id
     if (loaded && !loaded.public_itinerary_managed && !loaded.public_itinerary?.length) {
       const legacyCities = Array.from(new Set((loaded.stops || []).flatMap(({ pickup_request: pickup }) => {
         if (!pickup?.city) return [];
-        return [isLuxury && pickup.postal_code ? `${pickup.city} ${pickup.postal_code.slice(0, 5)}` : pickup.city];
+        return [pickupAreaLabel(pickup.city, allowZip ? pickup.postal_code : undefined)];
       })));
       loaded.public_itinerary = legacyCities.map((city) => ({ cities: [city], start_time: null, end_time: null }));
     }
@@ -275,7 +279,7 @@ export default function PickupRouteDetailPage({ params }: { params: Promise<{ id
     {error && <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 font-bold text-red-700">{error}</div>}
 
     {success && <p role="status" className="rounded-2xl bg-emerald-50 p-4 font-bold text-emerald-800">{success}</p>}
-    <PublicItineraryEditor storeId={store.id} allowZip={isLuxury} groups={route.public_itinerary || []}
+    <PublicItineraryEditor storeId={store.id} allowZip={allowZip} zipExample={wfCargo ? "Ej. Port Saint Lucie 34952" : undefined} groups={route.public_itinerary || []}
       onChange={(groups) => { setRoute({ ...route, public_itinerary: groups }); setSuccess(""); }}
       onSave={saveInfo} saving={saving} isPublic={route.is_public}
       readOnly={["completed", "cancelled"].includes(route.status)} saveError={error} saveSuccess={success} />
@@ -305,7 +309,7 @@ export default function PickupRouteDetailPage({ params }: { params: Promise<{ id
             (zip && pickup.postal_code?.slice(0, 5) !== zip)) return [];
           const phone = pickup.phone.replace(/\D/g, "");
           if (!phone) return [];
-          const message = `Hola ${pickup.customer_name}, somos Luxury Travel Point. Vamos en camino para tu recogida ${pickup.request_code} en ${checkpointArea}.`;
+          const message = `Hola ${pickup.customer_name}, somos ${wfCargo ? "WF Cargo Envíos" : "Luxury Travel Point"}. Vamos en camino para tu recogida ${pickup.request_code} en ${checkpointArea}.`;
           return [<li key={stop.id}>
             <a className="font-bold text-emerald-700 underline" href={`https://wa.me/${phone}?text=${encodeURIComponent(message)}`} target="_blank" rel="noreferrer">
               Avisar por WhatsApp a {pickup.customer_name}
