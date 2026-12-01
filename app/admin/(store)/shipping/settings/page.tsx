@@ -1583,6 +1583,9 @@ function AgencyShippingSettings({ activeStore, canManageProviders }: {
             </div>
             {editingRate && <RatePriceEditor key={editingRate.id} rate={editingRate}
               service={serviceTypes.find(service => service.id === editingRate.service_type_id)}
+              onAddDestination={serviceTypes.some(service => service.id === editingRate.service_type_id && rateServices(service))
+                ? () => startRateForService(editingRate.service_type_id, editingRate.transport_mode)
+                : undefined}
               saving={saving} onCancel={() => setEditingRate(null)} onSave={async values => {
                 const saved = await runAction(
                   () => updateShippingRatePricing(activeStore.id, editingRate.id, values),
