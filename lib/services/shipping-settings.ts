@@ -10,7 +10,18 @@ import type {
   ShippingSettings,
 } from "@/lib/shipping/types";
 
-export async function getShippingConfiguration(storeId: string) {
+async function getProviderCatalogRates(storeId: string) {
+  const rates: ShippingRate[] = [];
+  for (let from = 0; ; from += 500) {
+    const { data, error } = await supabase.from("shipping_rates").select("*")
+      .eq("store_id", storeId).order("id").range(from, from + 499).returns<ShippingRate[]>();
+    if (error) return { data: null, error };
+    rates.push(...data);
+    if (data.length < 500) return { data: rates, error: null };
+  }
+}
+
+export async function getShippingConfiguration(storeId: string, { includeInactiveRates = false } = {}) {
   const [
     settings,
     countries,
@@ -62,7 +73,7 @@ export async function getShippingConfiguration(storeId: string) {
       .order("sort_order")
       .returns<ShippingServiceType[]>(),
 
-    supabase
+    includeInactiveRates ? getProviderCatalogRates(storeId) : supabase
       .from("shipping_rates")
       .select("*")
       .eq("store_id", storeId)

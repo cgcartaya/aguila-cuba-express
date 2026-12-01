@@ -70,3 +70,65 @@ test("shipping configuration isolates tenants, restricts costs, and preserves ra
     await db.close();
   }
 });
+
+
+test("a provider can link multiple retail rates atomically with optional costs", async () => {
+  const db = new PGlite();
+  const store = "10000000-0000-0000-0000-000000000001";
+  const otherStore = "10000000-0000-0000-0000-000000000002";
+  const provider = "20000000-0000-0000-0000-000000000001";
+  const maritime = "30000000-0000-0000-0000-000000000001";
+  const box = "30000000-0000-0000-0000-000000000002";
+  const foreignRate = "30000000-0000-0000-0000-000000000003";
+
+  try {
+    await db.exec(`
+      create schema private;
+      create role anon;
+      create role authenticated;
+      create function private.can_manage_shipping_provider_costs(store_id uuid) returns boolean
+        language sql as 'select store_id::text = current_setting(''test.store_id'', true)';
+      create table public.shipping_logistics_providers (
+        store_id uuid, id uuid, use_shipping boolean, is_active boolean, primary key (store_id, id)
+      );
+      create table public.shipping_rates (store_id uuid, id uuid primary key, price numeric);
+      insert into shipping_logistics_providers values ('${store}', '${provider}', true, true);
+      insert into shipping_rates values
+        ('${store}', '${maritime}', 0.99), ('${store}', '${box}', 45), ('${otherStore}', '${foreignRate}', 12);
+    `);
+    await db.exec(await readFile(new URL("../supabase/migrations/20261201193000_provider_shipping_rate_assignments.sql", import.meta.url), "utf8"));
+
+    const save = (changes, storeId = store) => db.query(
+      "select save_shipping_provider_rate_assignments($1, $2, $3::jsonb)",
+      [storeId, provider, JSON.stringify(changes)],
+    );
+    const selected = async () => (await db.query(
+      "select rate_id, base_cost_usd from shipping_provider_rate_assignments order by rate_id",
+    )).rows;
+    await db.exec("set role authenticated");
+    await db.query("select set_config('test.store_id', $1, false)", [store]);
+    await save([{ rate_id: maritime, assigned: true, base_cost_usd: "0.75" }, { rate_id: box, assigned: true }]);
+    const expected = [{ rate_id: maritime, base_cost_usd: "0.750000" }, { rate_id: box, base_cost_usd: null }];
+    assert.deepEqual(await selected(), expected);
+
+    await assert.rejects(save([
+      { rate_id: maritime, assigned: false },
+      { rate_id: foreignRate, assigned: true, base_cost_usd: 5 },
+    ]), { code: "23503" });
+    assert.deepEqual(await selected(), expected);
+
+    await db.query("select set_config('test.store_id', $1, false)", [otherStore]);
+    assert.deepEqual(await selected(), []);
+    await assert.rejects(save([{ rate_id: maritime, assigned: false }]), { code: "42501" });
+    await db.query("select set_config('test.store_id', $1, false)", [store]);
+    await save([{ rate_id: maritime, assigned: false }, { rate_id: box, assigned: true, base_cost_usd: 0 }]);
+    assert.deepEqual(await selected(), [{ rate_id: box, base_cost_usd: "0.000000" }]);
+
+    await db.exec("reset role");
+    assert.deepEqual((await db.query("select price from shipping_rates where id = $1", [box])).rows, [{ price: "45" }]);
+    await db.query("delete from shipping_rates where id = $1", [box]);
+    assert.deepEqual(await selected(), []);
+  } finally {
+    await db.close();
+  }
+});
