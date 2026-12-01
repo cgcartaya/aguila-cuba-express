@@ -118,6 +118,8 @@ test('Luxury operational folios preserve their number, payments and audit throug
       .replaceAll('now()', "current_setting('test.clock')::timestamptz"));
     await db.exec(readFileSync(new URL('../supabase/migrations/20261201163000_luxury_folio_adjustments.sql', import.meta.url), 'utf8')
       .replaceAll('now()', "current_setting('test.clock')::timestamptz"));
+    await db.exec(readFileSync(new URL('../supabase/migrations/20261201180500_wf_folio_billing.sql', import.meta.url), 'utf8')
+      .replaceAll('now()', "current_setting('test.clock')::timestamptz"));
     const scalar = async (sql, params = []) => (await db.query(`select ${sql} as value`, params)).rows[0].value;
     const getService = code => scalar("(select id from shipping_service_types where store_id=$1 and code=$2)", [store,code]);
     const seaPromo = await getService('luxury-offer-sea-55');
@@ -671,6 +673,55 @@ test('Luxury operational folios preserve their number, payments and audit throug
       await status(unpaid, 'cancelled');
       assert.equal(await stock(), originalStock - 1);
       assert.equal((await statistics()).giftCosts, after.giftCosts);
+    });
+    await t.test('WF Cargo uses agency folios and service activation without changing Luxury', async () => {
+      const wf = randomUUID();
+      const wfClient = randomUUID();
+      const wfCountry = randomUUID();
+      const wfRecipient = randomUUID();
+      const wfService = randomUUID();
+      await db.exec(`reset role;
+        insert into stores (id,slug,is_active,module_shipping_enabled) values ('${wf}','wf-cago',true,true);
+        insert into store_users (store_id,user_id,role,active) values ('${wf}','${owner}','OWNER',true), ('${wf}','${operator}','OPERATIONS',true);
+        insert into shipping_customers (id,store_id,name,is_active) values ('${wfClient}','${wf}','Cliente WF',true);
+        insert into shipping_countries values ('${wfCountry}','${wf}','CU');
+        insert into shipping_recipients (id,store_id,country_id,name,is_active)
+          values ('${wfRecipient}','${wf}','${wfCountry}','Destinatario WF',true);
+        insert into shipping_service_types (id,store_id,code,name,billing_mode,is_active)
+          values ('${wfService}','${wf}','sea','Marítimo WF','per_lb',true);
+        insert into shipping_rates (store_id,service_type_id,is_active,scope_type,country_id,rate_per_lb)
+          values ('${wf}','${wfService}',true,'country','${wfCountry}',3);
+      `);
+      await asUser(owner);
+      const setEnabled = (agency, kind, enabled) => scalar('set_folio_service_enabled($1,$2,$3)', [agency, kind, enabled]);
+      const wfSettings = () => scalar('luxury_folio_settings($1)', [wf]);
+      await scalar('manage_luxury_folio_settings($1,$2,null)', [wf, 42]);
+      assert.deepEqual((await wfSettings()).disabledServices, []);
+      const issue = (lines, total, id = randomUUID(), revision = null) =>
+        scalar("to_jsonb(write_luxury_service_folio($1,$2,$3,null,$4::jsonb,$5,'[]'::jsonb,null,$6))",
+          [id, wf, wfClient, JSON.stringify(lines), total, revision]);
+      const passport = { kind: 'passport', unitPrice: 25 };
+      const shipment = { kind: 'shipment', serviceId: wfService, recipientId: wfRecipient, units: 5 };
+      const remittance = { kind: 'remittance', unitPrice: 100 };
+      const issued = await issue([passport, shipment, remittance], 14000);
+      assert.equal(issued.folio, 42);
+      assert.deepEqual(issued.lines.map(line => line.cents), [2500, 1500, 10000]);
+      await setEnabled(wf, 'passport', false);
+      assert.deepEqual((await wfSettings()).disabledServices, ['passport']);
+      assert.deepEqual((await settings()).disabledServices, []);
+      await assert.rejects(issue([passport], 2500), /servicio está desactivado/i);
+      const saved = await issue(issued.lines.map((_, existingIndex) => ({ existingIndex })), 14000, issued.id, issued.revision);
+      assert.equal(saved.lines[0].kind, 'passport');
+      const token = await scalar('get_luxury_folio_document_link($1,$2)', [wf, issued.id]);
+      await db.exec('reset role; set role service_role');
+      assert.equal((await readDocument(token)).agency, 'wf-cago');
+      await asUser(operator);
+      await assert.rejects(setEnabled(wf, 'passport', true), /administrador/);
+      await asUser(outsider);
+      await assert.rejects(wfSettings(), /No tienes acceso/);
+      await asUser(owner);
+      await setEnabled(wf, 'passport', true);
+      assert.equal((await issue([passport], 2500)).lines[0].kind, 'passport');
     });
   } finally {
     await db.close();

@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { Plus, Search } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
 import { supabase } from "@/lib/supabase";
@@ -10,6 +11,7 @@ import { decimalToCents, folioAdjustmentEligible } from "@/lib/luxury/folio-adju
 import { lineChoices, lineTypes, luxuryFolioServices, type LineType, type LuxuryFolioService } from "@/lib/luxury/folio-services";
 import LuxuryFolioDocumentActions from "./LuxuryFolioDocumentActions";
 import { folioPaymentDate, folioDocumentInfo, folioShippingBlocks, folioTotals, type FolioDocumentDetails } from "@/lib/luxury/folio-document";
+import FolioServicesSettings from "./FolioServicesSettings";
 import LuxuryFolioSupplierCosts from "./LuxuryFolioSupplierCosts";
 import CustomsCatalog from "./CustomsCatalog";
 import PhysicalProductsEditor from "./PhysicalProductsEditor";
@@ -21,6 +23,7 @@ import LuxuryFolioRecipientSelect, { type FolioRecipient } from "./LuxuryFolioRe
 import type { ShippingRate, ShippingServiceType, ShippingTrip } from "@/lib/shipping/types";
 
 type Props = Omit<ComponentProps<typeof CustomerRecipientPicker>, "onApply"> & {
+  wf?: boolean;
   trips: ShippingTrip[];
   services: ShippingServiceType[];
   rates: ShippingRate[];
@@ -71,6 +74,7 @@ type PrintContact = { name?: string; phone?: string | null; address?: string | n
 type FolioOption = { id: string; name: string; kind: "provider" | "method"; active: boolean };
 type PaymentDraft = { id: string; methodId: string; publicMethod: string; receivedOn: string; amount: string; reference: string };
 export type Folio = {
+  agency?: "wf-cago";
   document_details?: FolioDocumentDetails | null;
   is_test: boolean;
   revision: number;
@@ -135,7 +139,7 @@ function lineCents(line: Line, eligible = 0) {
 }
 
 export default function LuxuryInvoicePreview({
-  trips, services, rates, ...picker
+  trips, services, rates, wf = false, ...picker
 }: Props) {
   const [tripId, setTripId] = useState("");
   const [contact, setContact] = useState<CustomerSelection | null>(null);
@@ -194,6 +198,7 @@ export default function LuxuryInvoicePreview({
     if (line.gift || ["customs", "tax", "discount", "surcharge", "rounding"].includes(line.kind)) return "";
     const configured = providerRules[line.kind];
     if (configured) return configured.find(id => activeProviders.some(option => option.id === id)) ?? "";
+    if (wf) return "";
     const definition = luxuryFolioServices[line.kind as LuxuryFolioService];
     const preferred = definition && "provider" in definition ? definition.provider
       : preferredProvider[line.kind as LineType];
@@ -292,6 +297,10 @@ export default function LuxuryInvoicePreview({
 
   async function saveFolio() {
     if (!customer || !lines.length || savingRef.current) return;
+    if (lines.some(line => line.existingIndex === undefined && folioSettings?.disabledServices?.includes(line.kind))) {
+      setError("Quita de la factura los conceptos de servicios desactivados o vuelve a activarlos.");
+      return;
+    }
     if (adjustmentError) {
       setError(adjustmentError);
       return;
@@ -382,11 +391,13 @@ export default function LuxuryInvoicePreview({
     return () => window.clearTimeout(timer);
   }, [loadHistory]);
 
-  const availableServices = services.filter(service => service.is_active && service.code.startsWith("luxury-"));
+  const availableServices = services.filter(service => service.is_active && (wf
+    ? service.code.toLowerCase() !== "money" && ["per_lb", "fixed"].includes(service.billing_mode)
+    : service.code.startsWith("luxury-")));
   const service = availableServices.find(item => item.id === serviceId);
   const fixed = service?.billing_mode === "fixed";
   const recipient = recipients.find(item => item.id === recipientId && item.is_active);
-  const country = recipient?.country_id || picker.countries.find(item => item.code === "CU")?.id;
+  const country = recipient?.country_id || (wf ? undefined : picker.countries.find(item => item.code === "CU")?.id);
   const rate = luxuryCountryRate(rates, service?.id, country);
   const price = Number(fixed ? rate?.fixed_fee : rate?.rate_per_lb);
   const invalidLineQuantity = lines.some(line => line.kind === "product"
@@ -428,7 +439,7 @@ export default function LuxuryInvoicePreview({
   };
   const sameCustomer = !customer || contact?.customer_id === customer.id;
   const quantity = Number(units);
-  const isOffer = Boolean(service?.code.startsWith("luxury-offer-"));
+  const isOffer = !wf && Boolean(service?.code.startsWith("luxury-offer-"));
   const regularRate = rate && isOffer ? luxuryOfferRegularRate(rate, rates, availableServices) : undefined;
   const durable = Boolean(service?.code.endsWith("-durable"));
   const offerAllowsDurable = Boolean(service?.code.endsWith("-luxury"));
@@ -437,8 +448,8 @@ export default function LuxuryInvoicePreview({
   const validRemittance = principal > 0 && principal <= 100_000_000;
   const structuredService = lineType && Object.hasOwn(luxuryFolioServices, lineType)
     ? luxuryFolioServices[lineType as LuxuryFolioService] : undefined;
-  const freePickup = lineType === "pickup" && localPickup;
-  const remittanceFee = validRemittance ? remittanceFeeCents(principal) : 0;
+  const freePickup = !wf && lineType === "pickup" && localPickup;
+  const remittanceFee = !wf && validRemittance ? remittanceFeeCents(principal) : 0;
   const validBoxWeight = !boxWeight || (quantity === 1 && Number(boxWeight) >= 0.01 && Number(boxWeight) <= 100000
     && Math.abs(Number(boxWeight) * 100 - Math.round(Number(boxWeight) * 100)) < 0.000001);
   const validQuantity = Number.isFinite(quantity) && quantity > 0 && (!fixed || Number.isInteger(quantity));
@@ -554,7 +565,7 @@ export default function LuxuryInvoicePreview({
 
   return <div className="space-y-5">
     <header className="flex flex-wrap items-center justify-between gap-3 print:hidden">
-      <h1 className="text-3xl font-black text-[#061b3a]">Facturas con folio</h1>
+      <h1 className="text-3xl font-black text-[#061b3a]">{wf ? "Facturación" : "Facturas con folio"}</h1>
       <div className="flex flex-wrap gap-2">
       {(saved || history) && <button type="button" className={button} onClick={() => { setSaved(null); setHistory(null); setError(""); }}>
         <span className="inline-flex items-center gap-2"><Plus size={18} aria-hidden="true" />{editing || lines.length ? "Volver a la factura en curso" : "Nueva factura"}</span>
@@ -564,6 +575,8 @@ export default function LuxuryInvoicePreview({
     </header>
     <div className="print:hidden">
       {settingsError && <p role="alert" className="text-sm text-red-700">{settingsError}</p>}
+      {folioSettings?.canManage && !saved && !history && !editing && <FolioServicesSettings
+        storeId={picker.storeId} settings={folioSettings} onUpdate={loadSettings} />}
       {folioSettings && !saved && !editing && <LuxuryFolioControls storeId={picker.storeId}
         settings={folioSettings} onSettings={setFolioSettings} methods={methods} />}
       {providerRulesError && !saved && !history && <p role="alert" className="text-sm text-red-700">{providerRulesError}</p>}
@@ -579,11 +592,11 @@ export default function LuxuryInvoicePreview({
       {folioSettings && <LuxuryFolioControls key={saved.id} storeId={picker.storeId} settings={folioSettings}
         invoice={saved} initialStatusAction={quickStatusAction} methods={methods} onSettings={setFolioSettings} onUpdate={setSaved}
         onEdit={!editing && !lines.length ? startEdit : undefined} />}
-      <LuxuryFolioDocumentActions key={saved.id} storeId={picker.storeId} invoice={saved} onUpdate={setSaved}
+      <LuxuryFolioDocumentActions key={saved.id} storeId={picker.storeId} invoice={wf ? { ...saved, agency: "wf-cago" } : saved} onUpdate={setSaved}
         canEdit={Boolean(folioSettings && !saved.is_test && !saved.cancelled_at && !folioIsClosed(saved, folioSettings))} />
       {folioSettings?.canManage && !saved.is_test && <LuxuryFolioSupplierCosts key={saved.id} storeId={picker.storeId} invoice={saved}
         canEditCost={!saved.cancelled_at && !folioIsClosed(saved, folioSettings)} />}
-      <CompactInvoice invoice={saved} />
+      <CompactInvoice invoice={wf ? { ...saved, agency: "wf-cago" } : saved} />
     </> : history ? <section className="space-y-5" aria-label="Historial de folios">
       <form className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4"
         onSubmit={event => { event.preventDefault(); void loadHistory(0, filters); }}>
@@ -742,8 +755,8 @@ export default function LuxuryInvoicePreview({
       </div>
       {!contact?.customer_id && <p className="text-sm text-slate-600">Selecciona un cliente para agregar envíos o servicios.</p>}
       <div className="flex flex-wrap gap-2">
-        {lineChoices.filter(([type]) => type !== "discount").map(([type, label]) => (
-          <button key={type} type="button" disabled={!contact?.customer_id || !sameCustomer || Boolean(customsShipmentId)}
+        {lineChoices.filter(([type]) => type !== "discount" && !folioSettings?.disabledServices?.includes(type)).map(([type, label]) => (
+          <button key={type} type="button" disabled={!folioSettings || !contact?.customer_id || !sameCustomer || Boolean(customsShipmentId)}
             aria-pressed={lineType === type} onClick={() => { if (type !== lineType) { setProducts([]); setCustoms([]); setShowCustomsCatalog(false); setLineError(""); setServiceDetails({}); setLocalPickup(true); setAmount(""); setNotes(""); setLineType(type); } }}
             className={`rounded-xl border px-4 py-2.5 text-sm font-bold disabled:opacity-40 ${lineType === type ? "border-blue-700 bg-blue-50 text-blue-900" : "border-slate-300 text-slate-700"}`}>
             + {label}
@@ -757,7 +770,7 @@ export default function LuxuryInvoicePreview({
             {trips.map(trip => <option key={trip.id} value={trip.id}>{trip.trip_number} · {trip.name}</option>)}
           </select>
         </label>
-        <LuxuryFolioRecipientSelect key={contact?.customer_id} storeId={picker.storeId} label="Destinatario de este envío (opcional)"
+        <LuxuryFolioRecipientSelect key={contact?.customer_id} storeId={picker.storeId} label={wf ? "Destinatario de este envío" : "Destinatario de este envío (opcional)"}
           recipients={recipients} value={recipientId} onSelect={setRecipientId} onAdd={selectDirectoryRecipient} />
         <label className="block text-sm font-bold">Modalidad
           <select className={field} value={serviceId} onChange={event => { setServiceId(event.target.value); setUnits("1"); setCargoType("general"); setBoxWeight(""); }}>
@@ -765,7 +778,7 @@ export default function LuxuryInvoicePreview({
             {availableServices.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
         </label>
-        {service && <label className="block text-sm font-bold">{fixed ? "Cantidad de cajas" : "Peso en libras"}
+        {service && <label className="block text-sm font-bold">{fixed ? (wf ? "Cantidad" : "Cantidad de cajas") : "Peso en libras"}
           <input className={field} type="number" min={fixed ? "1" : "0.01"} step={fixed ? "1" : "0.01"}
             value={units} onChange={event => setUnits(event.target.value)} />
         </label>}
@@ -782,7 +795,7 @@ export default function LuxuryInvoicePreview({
               : !regularRate ? "Configura la tarifa regular que corresponde a esta oferta."
               : "Indica un peso válido con hasta dos decimales."}</p>}
         </div>}
-        {fixed && <label className="block text-sm font-bold">Peso real de la caja dorada (lb, opcional)
+        {fixed && !wf && <label className="block text-sm font-bold">Peso real de la caja dorada (lb, opcional)
           <input className={field} type="number" min="0.01" step="0.01" value={boxWeight} onChange={event => setBoxWeight(event.target.value)} />
           {boxWeight && quantity !== 1 && <span className="font-normal">Agrega una caja por renglón para guardar su peso individual.</span>}
         </label>}
@@ -792,19 +805,22 @@ export default function LuxuryInvoicePreview({
         <label className="block text-sm font-bold">HBL (opcional)
           <input className={field} value={hbl} maxLength={80} onChange={event => setHbl(event.target.value)} />
         </label>
+        {wf && <p className="text-sm text-slate-600 sm:col-span-2">
+          Aquí registras el concepto en la factura. Las guías y el rastreo se gestionan en <Link href="/admin/shipping/shipments" className="font-semibold underline">Envíos</Link>.
+        </p>}
         {service && !isOffer && <p className="text-sm text-slate-600">
-          {Number.isFinite(price) ? currency.format(price) + (fixed ? " por caja" : " por libra")
+          {Number.isFinite(price) ? currency.format(price) + (fixed ? (wf ? " por unidad" : " por caja") : " por libra")
             : "Configura una tarifa para el destino del envío."}
         </p>}
-        <details className="space-y-3 rounded-xl border p-4 sm:col-span-2" open={products.length > 0 || undefined}>
+        {!folioSettings?.disabledServices?.includes("product") && <details className="space-y-3 rounded-xl border p-4 sm:col-span-2" open={products.length > 0 || undefined}>
           <summary className="cursor-pointer font-bold">Productos de la tienda física en este envío</summary>
           <PhysicalProductsEditor storeId={picker.storeId} tracksStock luxuryStock value={products} onChange={setProducts}
             onUseWeight={fixed ? undefined : weight => setUnits(String(weight))} />
-        </details>
+        </details>}
         {customsEditor}
         <button type="button" className={button}
           disabled={!sameCustomer
-            || !validProducts || !service || !Number.isFinite(price) || price <= 0 || !validQuantity
+            || (wf && !recipient?.country_id) || !validProducts || !service || !Number.isFinite(price) || price <= 0 || !validQuantity
             || (isOffer && !offer) || (fixed && !validBoxWeight)}
           onClick={() => {
             if (!service) return;
@@ -812,11 +828,11 @@ export default function LuxuryInvoicePreview({
               const destination = recipient ? [recipient.name, recipient.address].filter(Boolean).join(" · ") : undefined;
               addLines({ kind: "shipment", recipientId: recipient?.id, serviceId: service.id,
                 description: service.name,
-                destination, units: quantity, unit: fixed ? "caja" : "lb", unitPrice: offer?.regularRate ?? price,
+                destination, units: quantity, unit: fixed ? (wf ? "unidad" : "caja") : "lb", unitPrice: offer?.regularRate ?? price,
                 cargoType: durable ? "durable" : offerAllowsDurable ? cargoType : fixed ? undefined : "general",
                 guide: guide.trim(), hbl: hbl.trim(), boxWeightLb: fixed && boxWeight ? Number(boxWeight) : undefined,
                 ...(offer ? { ...offer, returningOffer: true } : {}) },
-              ...productLines(destination, recipient?.id), ...normalizeCustomsCharges(customs).map(charge => ({
+              ...(folioSettings?.disabledServices?.includes("product") ? [] : productLines(destination, recipient?.id)), ...normalizeCustomsCharges(customs).map(charge => ({
                 kind: "customs" as const, recipientId: recipient?.id, destination, notes: charge.description,
                 description: "Aduana · " + charge.description, units: 1, unit: "cargo", unitPrice: charge.amount,
               })));
@@ -834,12 +850,12 @@ export default function LuxuryInvoicePreview({
         {lineType === "remittance" && <LuxuryFolioRecipientSelect key={contact?.customer_id} storeId={picker.storeId}
           label="Destinatario de la remesa (opcional)" recipients={recipients} value={recipientId}
           onSelect={setRecipientId} onAdd={selectDirectoryRecipient} />}
-        {lineType === "pickup" && <label className="block text-sm font-bold">Zona de recogida
+        {!wf && lineType === "pickup" && <label className="block text-sm font-bold">Zona de recogida
           <select className={field} value={localPickup ? "local" : "outside"} onChange={event => setLocalPickup(event.target.value === "local")}>
             <option value="local">Lehigh Acres</option><option value="outside">Otra zona</option>
           </select>
         </label>}
-        <label className="block text-sm font-bold">{lineType === "remittance" ? "Importe de la remesa (USD)" : "Importe a facturar (USD)"}
+        <label className="block text-sm font-bold">{lineType === "remittance" && !wf ? "Importe de la remesa (USD)" : "Importe a facturar (USD)"}
           <input className={field} type="number" min={freePickup ? "0" : "0.01"} step="0.01" value={freePickup ? "0.00" : amount}
             disabled={freePickup} onChange={event => setAmount(event.target.value)} />
         </label>
@@ -847,24 +863,24 @@ export default function LuxuryInvoicePreview({
           <input className={field} value={serviceDetails[label] ?? ""} maxLength={160}
             onChange={event => setServiceDetails(current => ({ ...current, [label]: event.target.value }))} />
         </label>)}
-        <label className="block text-sm font-bold">{lineType === "other" ? "Nombre del servicio" : lineType === "pickup" && !localPickup ? "Lugar de recogida" : "Detalle o referencia externa (opcional)"}
+        <label className="block text-sm font-bold">{lineType === "other" ? "Nombre del servicio" : lineType === "pickup" && (wf || !localPickup) ? "Lugar de recogida" : "Detalle o referencia externa (opcional)"}
           <input className={field} value={notes} onChange={event => setNotes(event.target.value)} maxLength={200} />
         </label>
-        {lineType === "remittance" && validRemittance && <p className="self-end text-sm" aria-live="polite">
+        {!wf && lineType === "remittance" && validRemittance && <p className="self-end text-sm" aria-live="polite">
           Cargo de remesa {currency.format(remittanceFee / 100)} · Total {currency.format((principal + remittanceFee) / 100)}
         </p>}
         <button type="button" className={button} disabled={!contact?.customer_id || !sameCustomer || (!freePickup && !validRemittance)
-          || ((lineType === "other" || (lineType === "pickup" && !localPickup)) && !notes.trim())}
+          || ((lineType === "other" || (lineType === "pickup" && (wf || !localPickup))) && !notes.trim())}
           onClick={() => {
             const label = structuredService?.label ?? lineTypes[lineType as keyof typeof lineTypes];
             const description = [lineType === "other" ? "" : label, freePickup ? "Lehigh Acres" : "", notes.trim()].filter(Boolean).join(" · ");
             const details = Object.fromEntries(Object.entries(serviceDetails).map(([key, value]) => [key, value.trim()]).filter(([, value]) => value));
             addLines({ kind: lineType, notes: notes.trim(), description, units: 1, unit: "servicio",
               unitPrice: freePickup ? 0 : (lineType === "discount" ? -principal : principal) / 100,
-              serviceDetails: lineType === "pickup" ? { Zona: localPickup ? "Lehigh Acres" : notes.trim() } : details,
+              serviceDetails: lineType === "pickup" ? { Zona: freePickup ? "Lehigh Acres" : notes.trim() } : details,
               ...(lineType === "remittance" ? {
                 recipientId: recipient?.id, destination: recipient ? [recipient.name, recipient.address].filter(Boolean).join(" · ") : undefined,
-                cents: principal + remittanceFee, remittanceFeeCents: remittanceFee,
+                cents: principal + remittanceFee, remittanceFeeCents: wf ? undefined : remittanceFee,
               } : {}) });
           }}>Agregar servicio</button>
       </div>}
@@ -1053,15 +1069,16 @@ function CompactInvoice({ invoice }: { invoice: Folio }) {
 
   return <article id="luxury-folio-print" className="mx-auto max-w-4xl rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-950 sm:p-6">
     <header className="grid gap-3 border-b border-amber-700 pb-3 sm:grid-cols-[1fr_2fr_1fr]">
-      <Image src="/luxury/footer-logo-transparent.webp" alt="Luxury Travel Point"
+      <Image src={invoice.agency ? "/wfcargo/logo.webp" : "/luxury/footer-logo-transparent.webp"} alt={invoice.agency ? "WF Cargo" : "Luxury Travel Point"}
         width={1008} height={659} unoptimized loading="eager"
         className="h-20 w-auto max-w-[50%] object-contain object-left print:h-[16mm]" />
       <div className="text-xs text-slate-700 sm:text-center">
+        {invoice.agency ? <><h3 className="text-sm font-black text-[#102743]">WF Cargo</h3><p>wfcargoenviospsl.com</p></> : <>
         <h3 className="text-sm font-black text-[#102743]">Luxury Travel Point &amp; Services LLC</h3>
         <p>3418 51st St W, Lehigh Acres, FL 33971</p>
         <p>Tel. y WhatsApp +1 (239) 265-7294</p>
         <p>sales@luxurytravelpoint.com</p><p>www.LuxuryTravelPoint.com</p>
-        {info.travel && <p className="font-bold">Seller of Travel · Registro ST46096</p>}
+        {info.travel && <p className="font-bold">Seller of Travel · Registro ST46096</p>}</>}
       </div>
       <div className="shrink-0 sm:text-right">
         <p className="font-black">Factura · Folio {folioLabel(invoice.folio)}</p>
@@ -1079,7 +1096,7 @@ function CompactInvoice({ invoice }: { invoice: Folio }) {
       <section className="min-w-0 break-words">
         <h3 className="text-xs font-black uppercase">Datos del servicio</h3>
         {info.categories.length > 0 && <p>Categoría · {info.categories.join(", ")}</p>}
-        <p>Oficina · {info.details.office}</p>
+        {info.details.office && <p>Oficina · {info.details.office}</p>}
         {info.details.attendedBy && <p>Atendido por · {info.details.attendedBy}</p>}
         <p className="font-bold">{info.status}</p>
         {invoice.customer_due_on && info.saldo > 0 && !invoice.cancelled_at &&

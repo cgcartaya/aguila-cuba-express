@@ -1,8 +1,5 @@
-import { Suspense } from "react";
-import NewShipmentWorkspace from "@/components/admin/shipping/NewShipmentWorkspace";
+import FolioBillingPage from "@/components/admin/shipping/FolioBillingPage";
 
 export default function BillingPage() {
-  return <Suspense fallback={<p className="p-6" role="status">Cargando facturación…</p>}>
-    <NewShipmentWorkspace billing />
-  </Suspense>;
+  return <FolioBillingPage wf />;
 }
