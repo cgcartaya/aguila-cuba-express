@@ -8,6 +8,7 @@ import {
 } from "./provider-ui";
 import type { CarrierProfile } from "@/lib/shipping/carrier-documents";
 import FolioProviderSettings from "./FolioProviderSettings";
+import ProviderShippingRates from "./ProviderShippingRates";
 import { supabase } from "@/lib/supabase";
 
 const fields = [
@@ -184,7 +185,12 @@ export default function ProviderDirectory({ storeId, modules, initialUse }: {
         return;
       }
       updateList(data);
-      closeProvider();
+      if (modules.shipping && data.use_shipping) {
+        setEditor(data);
+        setView("details");
+      } else {
+        closeProvider();
+      }
     } finally {
       setSaving(false);
     }
@@ -345,7 +351,9 @@ export default function ProviderDirectory({ storeId, modules, initialUse }: {
           <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
             <fieldset disabled={saving || !isEditing} className={`${panelClass} p-4 md:p-5`} aria-labelledby="provider-uses">
               <h2 id="provider-uses" className="mb-2 flex items-center gap-3 text-lg font-bold"><span className={iconClass}><Container size={20} aria-hidden="true" /></span>Uso del proveedor</h2>
-              <p className="mb-4 text-sm text-slate-600">Selecciona dónde se puede usar el proveedor.</p>
+              <p className="mb-4 text-sm text-slate-600">
+                {modules.shipping ? "Habilita Envíos para poder asignar tarifas al proveedor desde su ficha." : "Selecciona dónde se puede usar el proveedor."}
+              </p>
               <div className="flex flex-wrap gap-2">
                 {(modules.folios || provider?.use_folios) && <label className="flex min-h-11 items-center gap-2 rounded-lg bg-blue-50 px-3 text-sm font-medium">
                   <input type="checkbox" name="use_folios" disabled={!modules.folios} className="size-4 accent-blue-700"
@@ -402,6 +410,8 @@ export default function ProviderDirectory({ storeId, modules, initialUse }: {
         </aside>}
       </div>
     </form>}
+    {view === "details" && modules.shipping && provider?.use_shipping &&
+      <ProviderShippingRates key={provider.id} storeId={storeId} providerId={provider.id} editable={provider.is_active} />}
     {view === "directory" && <div className="space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div><h1 className={headingClass}>Proveedores</h1><p className="mt-1 text-sm text-slate-600">Administra el directorio, los usos y las condiciones de cada proveedor.</p></div>
