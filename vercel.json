@@ -4,7 +4,8 @@
       "feat/agency-provider-directory": false,
       "codex/provider-shipping-rate-assignments": false,
       "codex/simplify-shipping-rate-settings": false,
-      "codex/perla-shipping-tariffs-modalities-ui": false
+      "codex/perla-shipping-tariffs-modalities-ui": false,
+      "codex/wf-folio-provider-costs": false
     }
   },
   "crons": [
