@@ -287,3 +287,18 @@ export const wfZasCustomsData: readonly (readonly [string, string, string, ZasCu
   ["Ventanas", "PINTURAS, BARNICES Y ARTÍCULOS PARA EL HOGAR Y DE FERRETERÍA", "U", 300, 300, 250],
   ["Ventiladores", "EQUIPOS ELECTRODOMÉSTICOS", "U", 300, 300, 250],
 ];
+
+// Tarifa de venta fija informativa por artículo y modalidad, en centavos.
+export const wfZasFixedSaleReferences: Partial<Record<number, readonly [number | null, number | null, number | null]>> = {
+  35: [null, 3400, null],
+  36: [null, 4900, null],
+  37: [null, 5900, null],
+  38: [null, 6900, null],
+  39: [null, 7400, null],
+  99: [4500, 4500, 4500],
+  100: [7500, 7500, 7500],
+  101: [3000, 3000, 2000],
+  183: [7500, 7500, 7500],
+  254: [5000, 5000, 5000],
+  259: [2000, 2000, 2000],
+};
