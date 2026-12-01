@@ -5,7 +5,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 
 import { cityKey, itineraryCities, validateItinerary } from "@/lib/pickups/itinerary";
-import { LUXURY_PICKUP_STORE_SLUG, splitPickupArea } from "@/lib/pickups/luxury-coverage";
+import { supportsPublicPickupCheckpoints } from "@/lib/pickups/public-checkpoints";
+import { splitPickupArea } from "@/lib/pickups/luxury-coverage";
 
 const WRITE_ROLES = new Set(["OWNER", "ADMIN", "OPERATIONS", "DISPATCHER"]);
 const TERMINAL_STOP_STATUSES = new Set(["picked_up", "failed", "skipped"]);
@@ -220,7 +221,7 @@ export async function POST(request: NextRequest) {
   if (action === "checkpoint") {
     const { data: store } = await supabaseAdmin.from("stores")
       .select("slug,module_pickups_enabled").eq("id", storeId).maybeSingle();
-    if (store?.slug !== LUXURY_PICKUP_STORE_SLUG || !store.module_pickups_enabled) {
+    if (!store?.module_pickups_enabled || !supportsPublicPickupCheckpoints(store.slug)) {
       return fail("Los avisos de avance no están disponibles para esta tienda.", 403);
     }
     if (route.status !== "in_progress" || !route.is_public) {

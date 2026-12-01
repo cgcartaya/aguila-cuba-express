@@ -3,20 +3,25 @@ const {NextRequest,NextResponse}=require('next/server');
 const itineraryModule={exports:{}};
 vm.runInNewContext(ts.transpileModule(fs.readFileSync('lib/pickups/itinerary.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText,{module:itineraryModule,exports:itineraryModule.exports,Intl,Date,Set});
 const itin=itineraryModule.exports;
-function loadHelper(path) {
+function loadHelper(path, dependencies = {}) {
  const module = {exports:{}};
- vm.runInNewContext(ts.transpileModule(fs.readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText,{module,exports:module.exports});
+ vm.runInNewContext(ts.transpileModule(fs.readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText,{module,exports:module.exports,require:name=>dependencies[name]||require(name)});
  return module.exports;
 }
 const luxuryCoverage = loadHelper('lib/pickups/luxury-coverage.ts');
 const luxuryZipPoints = loadHelper('lib/pickups/luxury-zip-points.ts');
+const wfCargoHosts = loadHelper('lib/saas/wfcargo-hosts.ts');
+const publicCheckpoints = loadHelper('lib/pickups/public-checkpoints.ts', {
+  '@/lib/pickups/luxury-coverage': luxuryCoverage,
+  '@/lib/saas/wfcargo-hosts': wfCargoHosts,
+});
 function database(replies){
  const calls=[];
  return {calls,from(table){const expected=replies.shift();assert.ok(expected,`unexpected query ${table}`);assert.equal(table,expected.table);const call={table,methods:[]};calls.push(call);const builder={};for(const method of ['select','eq','gte','in','order','limit','not','insert','update','delete'])builder[method]=(...args)=>{call.methods.push([method,...args]);return builder;};builder.maybeSingle=builder.single=()=>Promise.resolve(expected.value);builder.then=(resolve,reject)=>Promise.resolve(expected.value).then(resolve,reject);return builder;}};
 }
 function load(path,db,{denied=null,env={},fetcher=()=>{throw Error('unexpected external request')}}={}){
  const module={exports:{}};
- const mocks={'next/server':{NextResponse},'@/lib/supabase-admin':{supabaseAdmin:db},'@/lib/pickups/route-access':{requirePickupRouteWrite:async()=>denied},'@/lib/pickups/itinerary':itin,'@/lib/pickups/luxury-coverage':luxuryCoverage,'@/lib/pickups/luxury-zip-points':luxuryZipPoints,'@/lib/pickups/route-image':{prepareRouteImage:async()=>Buffer.from('fixture')},'@/lib/geo/location-catalog':{getCityOptions:()=>[{label:'Conway',latitude:'33.836',longitude:'-79.047'},{label:'Little River',latitude:'33.873',longitude:'-78.614'}]}};
+ const mocks={'next/server':{NextResponse},'@/lib/supabase-admin':{supabaseAdmin:db},'@/lib/pickups/route-access':{requirePickupRouteWrite:async()=>denied},'@/lib/pickups/itinerary':itin,'@/lib/pickups/public-checkpoints':publicCheckpoints,'@/lib/pickups/luxury-coverage':luxuryCoverage,'@/lib/pickups/luxury-zip-points':luxuryZipPoints,'@/lib/pickups/route-image':{prepareRouteImage:async()=>Buffer.from('fixture')},'@/lib/geo/location-catalog':{getCityOptions:()=>[{label:'Conway',latitude:'33.836',longitude:'-79.047'},{label:'Little River',latitude:'33.873',longitude:'-78.614'}]}};
  vm.runInNewContext(ts.transpileModule(fs.readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{module,exports:module.exports,require:name=>mocks[name]||require(name),process:{env},Date,Intl,Set,Map,Buffer,FormData,File,AbortSignal,crypto:globalThis.crypto,fetch:fetcher});return module.exports;
 }
 const storeId='11111111-1111-4111-8111-111111111111',id='22222222-2222-4222-8222-222222222222';
@@ -121,4 +126,21 @@ test('Luxury can publish different ZIP stops in one city, with only public point
  const payload = await (await GET(new NextRequest('https://example.test/api/pickups/routes/public?store=luxury-travel-point'))).json();
  assert.deepEqual(payload.routes[0].checkpoint,checkpoint);
  assert.notEqual(payload.routes[0].cities[0].latitude,payload.routes[0].cities[1].latitude);
+});
+
+test('WF Cargo exposes a confirmed city checkpoint on its own public route', async () => {
+  const checkpoint = {area:'Conway',phase:'arrived',updated_at:'2099-10-26T14:00:00Z'};
+  const db = database([
+    {table:'stores',value:{data:{id:storeId,module_pickups_enabled:true}}},
+    {table:'pickup_service_settings',value:{data:{}}},
+    {table:'pickup_routes',value:{data:[{id,status:'in_progress',public_itinerary:[group],public_checkpoint:checkpoint}]}},
+    {table:'pickup_zone_cities',value:{data:[]}},
+  ]);
+  const {GET} = load('app/api/pickups/routes/public/route.ts',db);
+  const response = await GET(new NextRequest('https://example.test/api/pickups/routes/public?store=wf-cago'));
+  assert.equal(response.status,200);
+  const {routes} = await response.json();
+  assert.deepEqual(routes[0].checkpoint,checkpoint);
+  assert.deepEqual(routes[0].cities.map(city=>city.name),['Conway','Little River']);
+  assert.ok(db.calls[2].methods.some(method=>method[0]==='eq' && method[1]==='store_id' && method[2]===storeId));
 });

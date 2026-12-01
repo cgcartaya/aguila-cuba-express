@@ -61,6 +61,9 @@ test("prefill bounds count and rejects malformed dates without treating street n
   assert.equal(p.selectedDates.length, 0);
 });
 const planner = load("components/pickups/PickupPlannerHero.tsx", {
+  "@/components/landing/wfcargo/Language": load("components/landing/wfcargo/Language.ts"),
+  "@/lib/pickups/itinerary": load("lib/pickups/itinerary.ts"),
+  "@/lib/pickups/luxury-coverage": load("lib/pickups/luxury-coverage.ts"),
   "./CityAutocomplete": () => null,
   "@/components/maps/LocationPickerMap": () => null,
   "@/lib/pickups/planner-prefill": prefill,
@@ -107,6 +110,7 @@ const wf = load("components/landing/wfcargo/PickupForm.tsx", {
     received = props;
     return props.renderTrigger(() => {});
   },
+  "@/lib/saas/wfcargo-hosts": load("lib/saas/wfcargo-hosts.ts"),
   "./Language": load("components/landing/wfcargo/Language.ts"),
   "./content": { contact: { whatsapp: "17725771507" } },
   "./wfcargo.module.css": {},
