@@ -3,7 +3,7 @@ import QRCode from "qrcode";
 import { contact } from "../../components/landing/luxury/content";
 import {
   folioDocumentInfo, folioDocumentNumber, folioIssueDate, folioLineDetails, folioMoney,
-  folioPaymentDate, folioShippingBlocks, folioTotals, type FolioDocument,
+  folioPaymentDate, folioRecipientContact, folioRecipientGeography, folioShippingBlocks, folioTotals, type FolioDocument,
 } from "./folio-document";
 
 const navy = "#102743";
@@ -117,9 +117,8 @@ export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint
 
   const recipients = new Map<string, string>();
   const recipientKeys = invoice.lines.map(line => {
-    const stored = line.recipientId ? invoice.recipient_contacts?.[line.recipientId] : undefined;
-    const [name, ...address] = (line.destination ?? "").split(" · ");
-    const text = [stored?.name || name, stored?.address || address.join(" · "), stored?.phone]
+    const contact = folioRecipientContact(invoice, line);
+    const text = [contact.name, contact.address, folioRecipientGeography(contact), contact.phone]
       .filter(Boolean).join(" · ");
     const key = line.recipientId || line.destination;
     if (key && text) recipients.set(key, text);
@@ -185,15 +184,18 @@ export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint
     totals.push(["Total pagado", info.paid]);
     if (!invoice.cancelled_at) totals.push(["Saldo pendiente", info.saldo]);
   }
-  ensure(Math.max(shareUrl ? 85 : 0, 36 + totals.length * 15));
+  const testQr = wf && invoice.is_test ? `WF Cargo · Factura de prueba · Folio ${number}` : undefined;
+  const qrValue = shareUrl || testQr;
+  ensure(Math.max(qrValue ? 85 : 0, 36 + totals.length * 15));
   const totalsStart = y;
-  if (shareUrl) {
-    const qr = await QRCode.toDataURL(shareUrl, { width: 280, margin: 4, errorCorrectionLevel: "M" });
+  if (qrValue) {
+    const qr = await QRCode.toDataURL(qrValue, { width: 280, margin: 4, errorCorrectionLevel: "M" });
     pdf.addImage(qr, "PNG", left, totalsStart - 11, 72, 72);
     font(8.5, true);
-    pdf.textWithLink("Consultar factura y saldo", left + 76, totalsStart + 14, { url: shareUrl });
+    if (shareUrl) pdf.textWithLink("Consultar factura y saldo", left + 76, totalsStart + 14, { url: shareUrl });
+    else pdf.text("QR de prueba · Folio " + number, left + 76, totalsStart + 14);
     font(8, false, slate);
-    pdf.text("Escanea el QR o abre el enlace.", left + 76, totalsStart + 29);
+    pdf.text(shareUrl ? "Escanea el QR o abre el enlace." : "Identifica el ejemplo al escanearlo.", left + 76, totalsStart + 29);
   }
   const totalsX = 365;
   pdf.setFillColor(light).roundedRect(totalsX - 10, y - 11, right - totalsX + 10, totals.length * 15 + 10, 4, 4, "F");
@@ -203,7 +205,7 @@ export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint
     pdf.text(folioMoney(amount), right - 10, y, { align: "right" });
     y += 15;
   }
-  y = Math.max(y + 13, shareUrl ? totalsStart + 74 : 0);
+  y = Math.max(y + 13, qrValue ? totalsStart + 74 : 0);
 
   if (invoice.payments?.length) {
     heading("PAGOS REGISTRADOS");
