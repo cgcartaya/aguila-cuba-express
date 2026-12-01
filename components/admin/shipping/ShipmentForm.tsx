@@ -9,6 +9,8 @@ import { deliveryParts, productsTotal } from "@/lib/shipping/remittance-delivery
 import ShipmentExtraFees from "@/components/admin/shipping/ShipmentExtraFees";
 import { customsChargesTotal, normalizeCustomsCharges } from "@/lib/shipping/customs-charges";
 import { calculateExtraFee, extraFeeQuantity } from "@/lib/shipping/extra-fee-calculation";
+import PackagePiecesEditor from "./PackagePiecesEditor";
+import { normalizePackagePieces, packagePiecesWeight, type PackagePiece } from "@/lib/shipping/package-pieces";
 import PackageContentsEditor from "@/components/admin/shipping/PackageContentsEditor";
 import { normalizePackageContents } from "@/lib/shipping/package-label";
 import { xpressFixedDeliveryService, xpressShipmentPrice } from "@/lib/shipping/xpress-quote";
@@ -62,6 +64,7 @@ export default function ShipmentForm(props: Props) {
   const [draft, setForm] = useState<ShipmentInput>({
     package_billing_mode: shipment?.package_billing_mode || "weight",
     package_contents: shipment?.package_contents || [],
+    package_pieces: shipment?.package_pieces || [],
     customer_id: shipment?.customer_id || null,
     recipient_id: shipment?.recipient_id || null,
     recipient_identity_card: shipment?.recipient_identity_card || "",
@@ -117,7 +120,14 @@ export default function ShipmentForm(props: Props) {
   const [selectingBox, setSelectingBox] = useState(false);
   const [packageQuantity, setPackageQuantity] = useState(props.initialPackageQuantity ?? 1);
 
-  const baseForm: ShipmentInput = props.operationType ? { ...draft, ...operationContent(props.operationType), status: (props.operationType === "money" || props.operationType === "products") && !(MONEY_DELIVERY_STATUSES as readonly string[]).includes(draft.status) ? "preparing" : draft.status } : draft;
+  const operation: ShipmentInput = props.operationType ? { ...draft, ...operationContent(props.operationType), status: (props.operationType === "money" || props.operationType === "products") && !(MONEY_DELIVERY_STATUSES as readonly string[]).includes(draft.status) ? "preparing" : draft.status } : draft;
+  const pieces = operation.package_pieces || [];
+  const selectedService = serviceTypes.find(item => item.id === operation.service_type_id);
+  const canUsePieces = operation.contains_package && !operation.products_only
+    && operation.package_billing_mode !== "fees_only" && !!selectedService
+    && selectedService.billing_mode !== "fixed" && !selectedService.code.startsWith("luxury-offer-");
+  const hasPieces = pieces.length > 0;
+  const baseForm = canUsePieces && hasPieces ? { ...operation, weight_lb: packagePiecesWeight(pieces) } : operation;
   const showCustomsCharges = baseForm.contains_package && !baseForm.products_only && baseForm.package_billing_mode !== "fees_only";
   const customsCharges = baseForm.customs_charges || [];
   const feesOnly = baseForm.contains_package && baseForm.package_billing_mode === "fees_only";
@@ -126,7 +136,6 @@ export default function ShipmentForm(props: Props) {
     && baseForm.contains_money && !baseForm.contains_package;
   const prepaidRemittance = canMarkRemittancePrepaid && paymentReceived;
   const moneyOnly = !!baseForm.products_only || baseForm.contains_money && !baseForm.contains_package;
-  const selectedService = serviceTypes.find(item => item.id === baseForm.service_type_id);
   const usesLuxuryPromotion = props.allowLuxuryPhysicalProducts && selectedService?.code.startsWith("luxury-offer-");
   const luxuryPromotionRate = usesLuxuryPromotion ? luxuryCountryRate(rates, selectedService?.id, baseForm.country_id) : undefined;
   const luxuryRegular = luxuryPromotionRate ? luxuryOfferRegularRate(luxuryPromotionRate, rates, serviceTypes) : undefined;
@@ -286,6 +295,13 @@ export default function ShipmentForm(props: Props) {
   const filteredLocations = locations.filter(x => !form.municipality_id || x.municipality_id === form.municipality_id);
 
   const set = <K extends keyof ShipmentInput>(key: K, value: ShipmentInput[K]) => setForm(current => ({ ...current, [key]: value }));
+  function updatePieces(next: PackagePiece[]) {
+    setForm(current => ({
+      ...current, package_pieces: next,
+      weight_lb: next.length ? current.weight_lb : packagePiecesWeight(current.package_pieces || []),
+    }));
+  }
+
   const phone = (value: string) => value.replace(/\D/g, "").slice(0, settings?.phone_digits_max || 15);
 
 
@@ -300,6 +316,7 @@ export default function ShipmentForm(props: Props) {
     if (submitting || props.saveBlocked) return;
     setError("");
     if (!form.contains_package && !form.contains_money) return setError("Selecciona paquete, dinero o ambos.");
+    if (hasPieces && !canUsePieces) return setError("Selecciona una tarifa regular por peso o quita los bultos para cambiar el tipo de operación.");
     if (xpressRateError) return setError(xpressRateError);
     if (xpress && showCustomsCharges && !usesXpressRate && (!selectedService || selectedService.code.startsWith("xpress-") || shipment?.service_type_id !== form.service_type_id)) {
       return setError("Selecciona la modalidad y el artículo o tamaño de caja.");
@@ -335,7 +352,7 @@ export default function ShipmentForm(props: Props) {
       shipmentInvoiceTotals(normalized);
       const contents = normalized.contains_package && !normalized.products_only ? normalizePackageContents(normalized.package_contents) : [];
       const charges = showCustomsCharges ? normalizeCustomsCharges(customsCharges) : [];
-      await onSubmit({ ...normalized, package_contents: contents, customs_charges: charges });
+      await onSubmit({ ...normalized, package_contents: contents, customs_charges: charges, package_pieces: normalizePackagePieces(pieces) });
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo guardar.");
       requestAnimationFrame(() => errorRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }));
@@ -450,7 +467,7 @@ export default function ShipmentForm(props: Props) {
         <div className="grid gap-4 md:grid-cols-3">{fixedXpress ? <>
           <NumberInput label={choosingBox ? "Cantidad de cajas" : "Cantidad de unidades"} value={packageQuantity} step="1" onChange={setPackageQuantity} />
           <Input label="Precio por unidad (USD)" value={unitPrice?.toFixed(2) ?? ""} readOnly />
-        </> : <><NumberInput label={fixedPackage ? "Peso (lb, opcional)" : "Peso (lb)"} value={form.weight_lb} onChange={v=>set('weight_lb',v)} />{fixedPackage
+        </> : <>{canUsePieces && hasPieces ? <Input label="Peso total de los bultos (lb)" value={form.weight_lb.toFixed(2)} readOnly /> : <NumberInput label={fixedPackage ? "Peso (lb, opcional)" : "Peso (lb)"} value={form.weight_lb} onChange={v=>set('weight_lb',v)} />}{fixedPackage
           ? <Input label="Precio fijo por caja (USD)" value={form.weight_subtotal.toFixed(2)} readOnly />
           : !usesLuxuryPromotion && <Input label="Tarifa por libra" value={form.rate_per_lb.toFixed(2)} readOnly />}</>}<Input label="Subtotal paquete" value={form.weight_subtotal.toFixed(2)} readOnly /></div>
         {usesXpressRate && (xpressRateError
@@ -486,12 +503,22 @@ export default function ShipmentForm(props: Props) {
         }} />}
     </Section>}
 
+    {(canUsePieces || hasPieces) && <Section title="Bultos del envío">
+      {hasPieces ? <>
+        {!canUsePieces && <p className="text-sm font-semibold text-amber-800">Para conservar los bultos, selecciona una tarifa regular por peso.</p>}
+        <PackagePiecesEditor pieces={pieces} packageNumber={shipment?.package_number} onChange={updatePieces} />
+      </> : <button type="button" className="rounded-xl border border-blue-200 px-4 py-2 text-sm font-bold text-blue-800"
+        onClick={() => updatePieces([
+          { id: crypto.randomUUID().slice(0, 8), weight_lb: form.weight_lb, description: "", hbl: "" },
+          { id: crypto.randomUUID().slice(0, 8), weight_lb: 0, description: "", hbl: "" },
+        ])}>Dividir en bultos</button>}
+    </Section>}
     {form.contains_package && !form.products_only && <Section title="Contenido del paquete"><PackageContentsEditor value={form.package_contents || []} onChange={value => set("package_contents", value)} /></Section>}
 
     {(canAddPhysicalProducts || !!form.physical_products?.length) &&
       <Section title="Productos tienda física">
         <PhysicalProductsEditor key={storeId} storeId={storeId} tracksStock={!props.allowLuxuryPhysicalProducts} isXpress={xpress} value={form.physical_products || []}
-          onUseWeight={props.allowLuxuryPhysicalProducts && form.contains_package && !form.products_only && !feesOnly && !fixedPackage
+          onUseWeight={props.allowLuxuryPhysicalProducts && form.contains_package && !form.products_only && !feesOnly && !fixedPackage && !hasPieces
             ? weight => set("weight_lb", weight) : undefined} onChange={value => set("physical_products", value)} />
       </Section>}
 

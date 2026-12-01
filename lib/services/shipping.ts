@@ -1,3 +1,4 @@
+import { normalizePackagePieces, packagePiecesWeight } from "@/lib/shipping/package-pieces";
 import { customsChargesTotal, normalizeCustomsCharges } from "@/lib/shipping/customs-charges";
 import { normalizePackageBilling, packageInvoiceUnits } from "@/lib/shipping/package-billing";
 import { extraFeeQuantity } from "@/lib/shipping/extra-fee-calculation";
@@ -198,6 +199,11 @@ async function replaceItems(storeId: string, shipmentId: string, input: Shipment
 async function save(storeId: string, shipmentId: string | null, input: ShipmentInput, userId?: string | null) {
   const now = new Date().toISOString();
   input = normalizePackageBilling(input);
+  const pieces = input.package_pieces === undefined ? undefined : normalizePackagePieces(input.package_pieces);
+  if (pieces?.length && (!input.contains_package || input.products_only || input.package_billing_mode === "fees_only"
+    || packagePiecesWeight(pieces) !== Number(input.weight_lb))) {
+    throw new Error("El peso del envío debe coincidir con el peso de sus bultos.");
+  }
   const selectedFees = input.selected_fees.map(fee => {
     const quantity = extraFeeQuantity(fee.quantity);
     if (!Number.isFinite(fee.calculated_amount) || fee.calculated_amount < 0) throw new Error("El importe del cargo no es válido.");
@@ -239,6 +245,7 @@ async function save(storeId: string, shipmentId: string | null, input: ShipmentI
     store_id: storeId,
     package_billing_mode: input.package_billing_mode || "weight",
     ...(input.package_contents !== undefined || !input.contains_package ? { package_contents: input.contains_package ? normalizePackageContents(input.package_contents) : [] } : {}),
+    ...(pieces?.length || shipmentId && pieces !== undefined ? { package_pieces: pieces } : {}),
     customer_id: input.customer_id,
     recipient_id: input.recipient_id,
     location: input.location,
@@ -304,7 +311,9 @@ async function save(storeId: string, shipmentId: string | null, input: ShipmentI
 
     // V21: Supabase asigna order_number una sola vez y, cuando hay viaje,
     // asigna trip_order independientemente.
-    const result = await supabase.rpc((input.products_only || !!input.store_products?.length || !!input.physical_products?.length || input.contains_money && (input.money_delivery_currency === "CUP" || input.money_delivery_currency === "MIXED")) ? "create_remittance_numbered_shipment" : "create_numbered_shipment", {
+    const numberedRpc = (input.products_only || !!input.store_products?.length || !!input.physical_products?.length || input.contains_money && (input.money_delivery_currency === "CUP" || input.money_delivery_currency === "MIXED")) ? "create_remittance_numbered_shipment" : "create_numbered_shipment";
+    const result = await supabase.rpc(pieces?.length ? "create_numbered_shipment_with_pieces" : numberedRpc, {
+      ...(pieces?.length ? { p_use_remittance_rpc: numberedRpc === "create_remittance_numbered_shipment" } : {}),
       p_store_id: storeId,
       p_id: ids.id,
       p_tracking_code: ids.trackingCode,

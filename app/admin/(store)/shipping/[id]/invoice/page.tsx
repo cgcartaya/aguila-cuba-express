@@ -5,6 +5,7 @@ import { packageInvoiceUnits } from "@/lib/shipping/package-billing";
 import AlvarezInvoice from "@/components/shipping/AlvarezInvoice";
 import { packageNumber } from "@/lib/shipping/package-label";
 import RemittanceDeliveryDetails from "@/components/shipping/RemittanceDeliveryDetails";
+import { packagePieceReference } from "@/lib/shipping/package-pieces";
 import PackageContentsList from "@/components/shipping/PackageContentsList";
 import { use, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -334,7 +335,7 @@ export default function ShippingInvoicePage({
                     <span className="text-right">Importe</span>
                   </div>
 
-                  {rows.map((item: any) => (
+                  {rows.map((item) => (
                     <InvoiceRow
                       key={item.id}
                       item={item}
@@ -356,6 +357,15 @@ export default function ShippingInvoicePage({
                 )}</ul>
               </div>}
               {(shipment.contains_money || !!shipment.store_products?.length) && <RemittanceDeliveryDetails value={shipment} />}
+              {!!shipment.package_pieces?.length && <div className="mt-5 text-sm">
+                <h2 className="font-bold">Bultos del envío ({shipment.package_pieces.length})</h2>
+                <ul className="mt-2 space-y-1">
+                  {shipment.package_pieces.map(piece => <li key={piece.id} className="break-words">
+                    <strong>{packagePieceReference(shipment.package_number, piece)}</strong> · {piece.weight_lb.toFixed(2)} lb · {piece.description}
+                    {piece.hbl && <> · HBL {piece.hbl}</>}
+                  </li>)}
+                </ul>
+              </div>}
               {shipment.contains_package && <><p className="mt-5 text-sm font-bold text-slate-700">N.º de paquete: {packageNumber(shipment.package_number)}</p><PackageContentsList items={shipment.package_contents} /></>}
 
               <section className="invoice-avoid-break mt-5 grid items-start gap-5 md:grid-cols-[1fr_330px]">
@@ -564,7 +574,7 @@ function InvoiceRow({
   item,
   moneyDiscount,
 }: {
-  item: any;
+  item: Partial<ShipmentItem>;
   moneyDiscount: number;
 }) {
   const isMoney = item.item_type === "MONEY";
@@ -610,7 +620,7 @@ function InvoiceRow({
       <p className="text-right text-sm font-bold text-slate-600">
         {isMoney
           ? `${Number(item.unit_price || 0).toFixed(2)}%`
-          : currency(item.unit_price)}
+          : currency(item.unit_price ?? 0)}
       </p>
 
       <p
@@ -620,7 +630,7 @@ function InvoiceRow({
             : "text-slate-900"
         }`}
       >
-        {currency(item.total)}
+        {currency(item.total ?? 0)}
       </p>
     </div>
   );

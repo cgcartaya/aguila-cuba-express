@@ -32,6 +32,14 @@ try {
   await page.screenshot({ path: '/tmp/perla-package-label.png', fullPage: true });
   const label = await page.locator('.package-label').boundingBox();
   assert.ok(label.height <= 577, `4x6 label is too tall: ${label.height}`);
+  await page.setContent(html(false, {
+    ...data, pieceReference: 'PKG-00002693-15ABC012', hbl: 'WF-HBL-01', weightLb: 25.11,
+    contents: [{ quantity: 1, description: 'Ropa y artículos de aseo' }],
+  }));
+  assert.equal(await page.locator('.package-label h1').innerText(), 'PKG-00002693-15ABC012');
+  assert.match(await page.locator('.package-route').innerText(), /25\.11 lb[\s\S]*WF-HBL-01/);
+  assert.ok((await page.locator('.package-label').boundingBox()).height <= 577);
+  assert.equal(await page.locator('.package-qr img').getAttribute('src'), qr);
   await page.emulateMedia({ media: 'print' });
   await page.pdf({ path: '/tmp/perla-package-label.pdf', preferCSSPageSize: true, printBackground: true });
   await page.setContent(html(true, { ...data, contents: Array.from({ length: 100 }, (_, index) => ({ quantity: index + 1, description: `Artículo de comprobación ${index + 1}` })) }));

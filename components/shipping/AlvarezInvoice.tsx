@@ -1,3 +1,4 @@
+import { packagePieceReference } from "@/lib/shipping/package-pieces";
 import { packageNumber } from "@/lib/shipping/package-label";
 import { deliveryLabel, remittanceItemKey } from "@/lib/shipping/remittance-delivery";
 import type { Shipment, ShipmentItem } from "@/lib/shipping/types";
@@ -131,6 +132,15 @@ export default function AlvarezInvoice({ shipment, items, name, date, website, l
           <td className="number">{amount(item.unit_price)}</td>
           <td className="number">{amount(item.quantity * item.unit_price)}</td>
         </tr>)}
+        {!!shipment.package_pieces?.length && <>
+          <tr><th colSpan={4}>Bultos del envío ({shipment.package_pieces.length})</th></tr>
+          {shipment.package_pieces.map(piece => <tr key={piece.id}>
+            <td>{piece.weight_lb.toFixed(2)} lb</td>
+            <td colSpan={3}>{packagePieceReference(shipment.package_number, piece)} · {piece.description}
+              {piece.hbl && <> · HBL {piece.hbl}</>}
+            </td>
+          </tr>)}
+        </>}
         {shipment.contains_package && !!shipment.package_contents?.length && <>
           <tr><th colSpan={4}>Contenido declarado del paquete</th></tr>
           {shipment.package_contents.map((item, index) => <tr key={index}><td>{item.quantity}</td><td colSpan={3}>{item.description}</td></tr>)}
