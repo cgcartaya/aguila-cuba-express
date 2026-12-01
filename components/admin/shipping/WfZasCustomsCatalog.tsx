@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { wfZasCustomsData } from "@/lib/shipping/wf-zas-customs-data";
+import { wfZasCustomsData, wfZasFixedSaleReferences } from "@/lib/shipping/wf-zas-customs-data";
 
 const modes = { air: "Aéreo", sea: "Marítimo", express: "Express" } as const;
 type Mode = keyof typeof modes;
@@ -20,6 +20,7 @@ export default function WfZasCustomsCatalog({ transportMode, onSelect }: {
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<number | null>(null);
   const [quantity, setQuantity] = useState("1");
+  const [unitPrice, setUnitPrice] = useState("");
   const mode = onSelect ? transportMode : browseMode;
   if (mode !== "air" && mode !== "sea" && mode !== "express") {
     return <p className="text-sm text-slate-600">Selecciona una modalidad aérea, marítima o express para ver sus aranceles.</p>;
@@ -27,7 +28,7 @@ export default function WfZasCustomsCatalog({ transportMode, onSelect }: {
 
   const terms = normalize(query).trim().split(/\s+/).filter(Boolean);
   const results = articles.filter(article => terms.every(term => article.search.includes(term)));
-  const resetSelection = () => { setPage(0); setSelected(null); setQuantity("1"); };
+  const resetSelection = () => { setPage(0); setSelected(null); setQuantity("1"); setUnitPrice(""); };
   const units = Number(quantity);
 
   return <div className="space-y-3 rounded-2xl border bg-white p-4">
@@ -50,25 +51,40 @@ export default function WfZasCustomsCatalog({ transportMode, onSelect }: {
       {results.slice(page * pageSize, (page + 1) * pageSize).map(({ row, id }) => {
         const [name, category, unit] = row;
         const value = row[columns[mode]];
+        const fixedSale = wfZasFixedSaleReferences[id]?.[columns[mode] - 3];
         const fixed = typeof value === "number";
-        const total = fixed ? Math.round(value * units) / 100 : 0;
+        const suggestedCents = fixedSale ?? (fixed ? value : null);
+        const priceCents = Math.round(Number(unitPrice) * 100);
+        const total = Math.round(priceCents * units) / 100;
+        const canAdd = /^\d+(?:\.\d{1,2})?$/.test(unitPrice) && units >= 0.01 && units <= 999
+          && (unit !== "U" || Number.isInteger(units)) && total > 0 && total <= 1_000_000;
         return <li key={id} className="space-y-1 py-2">
           <p className="text-sm font-semibold">{name}</p>
           <p className="text-xs text-slate-600">{category} · {fixed ? `${money.format(value / 100)} / ${unit}`
             : value === "restricted" ? "Restringido en esta modalidad"
-            : value ? `Coeficiente de peso ${value.slice(7)} · Cálculo manual` : "Sin cargo fijo aplicable"}</p>
-          {onSelect && fixed && (selected === id ? <div className="flex flex-wrap items-end gap-2">
+            : value ? `Coeficiente de peso ${value.slice(7)} · Cálculo manual` : "Sin arancel fijo en el PDF"}</p>
+          {fixedSale != null && <p className="text-xs text-slate-600">Tarifa de venta fija de ZAS: {money.format(fixedSale / 100)} / {unit}</p>}
+          {onSelect && (selected === id ? <div className="flex flex-wrap items-end gap-2">
             <label className="text-sm">Cantidad ({unit})
               <input type="number" className="ml-2 w-24 rounded border p-1" min={unit === "U" ? 1 : 0.01}
                 max={999} step={unit === "U" ? 1 : 0.01} value={quantity} onChange={event => setQuantity(event.target.value)} />
             </label>
+            <label className="text-sm">Importe por {unit} (USD)
+              <input type="number" className="ml-2 w-28 rounded border p-1" min="0.01" step="0.01"
+                value={unitPrice} onChange={event => setUnitPrice(event.target.value)}
+                onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }} />
+            </label>
             <button type="button" className="rounded border px-2 py-1 text-sm font-bold disabled:opacity-50"
-              disabled={units > 999 || total <= 0 || (unit === "U" && !Number.isInteger(units))}
+              disabled={!canAdd}
               onClick={() => onSelect((units === 1 ? name : `${units} × ${name}`).slice(0, 160), total)}>
-              Agregar {money.format(total)}
+              {canAdd ? `Agregar ${money.format(total)}` : "Agregar cargo"}
             </button>
           </div> : <button type="button" className="rounded border px-2 py-1 text-sm"
-            onClick={() => { setSelected(id); setQuantity("1"); }}>Seleccionar</button>)}
+            onClick={() => {
+              setSelected(id);
+              setQuantity("1");
+              setUnitPrice(suggestedCents == null ? "" : (suggestedCents / 100).toFixed(2));
+            }}>Seleccionar</button>)}
         </li>;
       })}
     </ul>
