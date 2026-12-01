@@ -11,7 +11,9 @@ function load(path,deps={}){const module={exports:{}};const source=ts.transpileM
 const access=load('lib/admin/access.ts');
 const permissions=load('lib/shipping/permissions.ts');
 const navigationAccess=load('lib/admin/navigation-access.ts',{'@/lib/admin/access':access,'@/lib/shipping/permissions':permissions});
-const nav=load('lib/admin/nav-config.ts',{'@/lib/admin/navigation-access':navigationAccess});
+const wfHosts=load('lib/saas/wfcargo-hosts.ts');
+const wfBilling=load('lib/admin/wf-billing.ts',{'@/lib/saas/wfcargo-hosts':wfHosts,'@/lib/shipping/permissions':permissions});
+const nav=load('lib/admin/nav-config.ts',{'@/lib/admin/navigation-access':navigationAccess,'@/lib/admin/wf-billing':wfBilling});
 const accordion=load('components/admin/nav/AdminNavAccordion.tsx',{'@/lib/admin/nav-config':nav});
 const store={slug:'alvarez-travel',module_store_enabled:true,module_shipping_enabled:true};
 test('store sections combine analytics and reports without dropping links',()=>{
@@ -68,4 +70,21 @@ test('provider entries share a directory and follow the active agency and user p
   assert.equal(hrefs({ ...luxury, id: 'other' }, owner).includes(path), false);
   assert.equal(hrefs(luxury, { ...owner, role: 'OPERATIONS' }).includes(path), false);
   assert.equal(hrefs({ ...luxury, module_shipping_enabled: false }, null, true).includes(path), false);
+});
+
+
+test('WF Cargo billing entry is tenant-scoped and requires permission to create shipments', () => {
+  const wf = { ...store, id: 'wf', slug: wfHosts.wfCargoStoreSlug };
+  const operator = { store_id: wf.id, role: 'OPERATIONS', active: true };
+  const hasBilling = (agency, member, superAdmin = false) =>
+    nav.getVisibleAdminSections(agency, superAdmin, member)
+      .some(section => section.links.some(link => link.href === wfBilling.wfBillingHref));
+  assert.equal(hasBilling(wf, operator), true);
+  assert.equal(hasBilling(wf, { ...operator, role: 'VIEWER' }), false);
+  assert.equal(hasBilling(wf, { ...operator, store_id: 'other' }), false);
+  assert.equal(hasBilling(wf, { ...operator, permissions: { 'shipping.create': false } }), false);
+  assert.equal(hasBilling({ ...wf, module_shipping_enabled: false }, null, true), false);
+  for (const slug of ['aguila', 'alvarez-travel', 'luxury-travel-point']) {
+    assert.equal(hasBilling({ ...wf, slug }, null, true), false);
+  }
 });

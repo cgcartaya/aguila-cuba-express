@@ -29,6 +29,7 @@ import type {
 import { buildLegacyLocation, calculateMoneyCommission, getShippingStatusLabel, SHIPPING_STATUSES } from "@/lib/shipping/types";
 
 type Props = {
+  invoiceEntry?: boolean;
   allowRemittanceExtras?: boolean;
   allowLuxuryPhysicalProducts?: boolean;
   allowMoneyDeliveryOptions?: boolean;
@@ -534,7 +535,7 @@ export default function ShipmentForm(props: Props) {
       <div className="rounded-2xl bg-emerald-50 p-4 font-bold text-emerald-900">{form.money_amount > 0 && form.money_amount < Number(settings?.money_fixed_fee_below ?? 0) ? `Cargo fijo de ${Number(settings?.money_fixed_fee ?? 0).toFixed(2)} para montos menores de ${settings?.money_fixed_fee_below}.` : form.money_amount >= Number(settings?.money_threshold ?? 1000) ? `${settings?.money_rate_at_or_above_threshold ?? 5}% sobre todo el monto.` : `${settings?.money_rate_below_threshold ?? 8}% sobre el monto.`}</div>
     </Section>}
 
-    <Section title="Rebaja y total de la factura">
+    <Section title={props.invoiceEntry ? "Cargos adicionales y total de la factura" : "Rebaja y total de la factura"}>
       <ShipmentExtraFees fees={feesOnly ? extraFees.filter(fee => fee.calculation_type === "fixed") : extraFees} value={form.selected_fees} onChange={value => set("selected_fees", value)} />
       <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
         <div className="grid gap-4 md:grid-cols-2">
@@ -585,7 +586,7 @@ export default function ShipmentForm(props: Props) {
 
     {error && <div className="rounded-2xl border border-red-200 bg-red-50 p-4 font-bold text-red-700">{error}</div>}
 
-    <button type="submit" disabled={submitting || props.saveBlocked} className="inline-flex items-center gap-2 rounded-2xl bg-[#061b3a] px-6 py-3 font-black text-white disabled:opacity-50">{submitting?<Loader2 className="animate-spin"/>:<Save/>}{shipment?"Guardar cambios":"Crear operación"}</button>
+    <button type="submit" disabled={submitting || props.saveBlocked} className="inline-flex items-center gap-2 rounded-2xl bg-[#061b3a] px-6 py-3 font-black text-white disabled:opacity-50">{submitting?<Loader2 className="animate-spin"/>:<Save/>}{shipment?"Guardar cambios":props.invoiceEntry?"Emitir factura":"Crear operación"}</button>
   </form>;
 }
 
