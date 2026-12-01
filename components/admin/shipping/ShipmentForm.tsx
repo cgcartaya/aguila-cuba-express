@@ -146,6 +146,7 @@ export default function ShipmentForm(props: Props) {
     && shipment.weight_subtotal > 0);
   const usesLuxuryRate = props.allowLuxuryPhysicalProducts && selectedService?.code.startsWith("luxury-");
   const xpress = props.storeSlug === "xpress";
+  const wf = props.storeSlug === "wf-cago";
   const xpressBaseRates = xpress ? rates.filter(rate => rate.is_active && rate.scope_type === "country"
     && countries.some(country => country.id === rate.country_id && country.is_active && country.code.toUpperCase() === "CU")) : [];
   const xpressServices = serviceTypes.flatMap(service => {
@@ -306,7 +307,8 @@ export default function ShipmentForm(props: Props) {
 
 
   const canAddVirtualProducts = xpress && form.contains_package && !form.products_only;
-  const canAddPhysicalProducts = xpress ? !!shipment?.physical_products?.length && form.contains_package && !form.products_only
+  const canAddPhysicalProducts = wf ? form.contains_package && !form.products_only
+    : xpress ? !!shipment?.physical_products?.length && form.contains_package && !form.products_only
     : props.allowLuxuryPhysicalProducts
     ? form.products_only || (form.contains_package ? props.hasTrip : form.contains_money)
     : props.allowRemittanceExtras && props.hasTrip && form.contains_package && !form.products_only;
@@ -518,7 +520,7 @@ export default function ShipmentForm(props: Props) {
     {(canAddPhysicalProducts || !!form.physical_products?.length) &&
       <Section title="Productos tienda física">
         <PhysicalProductsEditor key={storeId} storeId={storeId} tracksStock={!props.allowLuxuryPhysicalProducts} isXpress={xpress} value={form.physical_products || []}
-          onUseWeight={props.allowLuxuryPhysicalProducts && form.contains_package && !form.products_only && !feesOnly && !fixedPackage && !hasPieces
+          onUseWeight={(props.allowLuxuryPhysicalProducts || wf) && selectedService?.billing_mode !== "fixed" && form.contains_package && !form.products_only && !feesOnly && !fixedPackage && !hasPieces
             ? weight => set("weight_lb", weight) : undefined} onChange={value => set("physical_products", value)} />
       </Section>}
 
