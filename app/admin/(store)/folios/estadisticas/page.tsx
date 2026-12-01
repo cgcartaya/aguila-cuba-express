@@ -9,6 +9,7 @@ import { supabase } from "@/lib/supabase";
 
 type Entry = { label: string; count: number; cents: number };
 type Statistics = {
+  discounts?: number; rounding?: number; giftCosts?: number; giftUnits?: number;
   count: number; billed: number; paid: number; due: number; openCount: number;
   unrecorded: number; unrecordedCount: number;
   services: Entry[]; methods: Entry[]; debts: Entry[]; monthly: Entry[];
@@ -18,6 +19,7 @@ const money = new Intl.NumberFormat("es-US", { style: "currency", currency: "USD
 const usd = (cents: number) => money.format(cents / 100);
 const serviceLabels: Record<string, string> = {
   shipment: "Envíos", product: "Tienda física", customs: "Cargos aduanales",
+  discount: "Descuentos", rounding: "Ajustes de centavos",
   passport: "Pasaportes", remittance: "Remesas externas", other: "Otros servicios",
 };
 const panel = "rounded-2xl border border-slate-200 bg-white p-4 sm:p-5";
@@ -101,6 +103,11 @@ function StatisticsReport({ storeId }: { storeId: string }) {
           <dd className="mt-1 text-2xl font-black tabular-nums">{value}</dd>
           <dd className="mt-1 text-xs text-slate-300">{note}</dd>
         </div>)}
+      </dl>
+      <dl className="grid grid-cols-1 gap-4 rounded-2xl border bg-white p-4 sm:grid-cols-3">
+        <div><dt>Descuentos</dt><dd className="font-bold">{usd(result.discounts ?? 0)}</dd></div>
+        <div><dt>Ajustes de centavos</dt><dd className="font-bold">{usd(result.rounding ?? 0)}</dd></div>
+        <div><dt>Costo de obsequios</dt><dd className="font-bold">{usd(result.giftCosts ?? 0)} · {result.giftUnits ?? 0} unidades</dd></div>
       </dl>
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
         <ServiceBars entries={result.services} total={result.billed} />

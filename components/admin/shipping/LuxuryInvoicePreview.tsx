@@ -6,9 +6,10 @@ import { useCallback, useEffect, useRef, useState, type ComponentProps } from "r
 import { supabase } from "@/lib/supabase";
 import LuxuryFolioControls, { easternToday, earliestFolioPaymentDate, publicPaymentMethods, type FolioSettings, folioIsClosed } from "./LuxuryFolioControls";
 import { luxuryCountryRate, luxuryOfferRegularRate, quoteLuxuryBulto, remittanceFeeCents } from "@/lib/luxury/folio-pricing";
+import { decimalToCents, folioAdjustmentEligible } from "@/lib/luxury/folio-adjustments";
 import { lineChoices, lineTypes, luxuryFolioServices, type LineType, type LuxuryFolioService } from "@/lib/luxury/folio-services";
 import LuxuryFolioDocumentActions from "./LuxuryFolioDocumentActions";
-import { folioPaymentDate, folioDocumentInfo, folioShippingBlocks, type FolioDocumentDetails } from "@/lib/luxury/folio-document";
+import { folioPaymentDate, folioDocumentInfo, folioShippingBlocks, folioTotals, type FolioDocumentDetails } from "@/lib/luxury/folio-document";
 import LuxuryFolioSupplierCosts from "./LuxuryFolioSupplierCosts";
 import CustomsCatalog from "./CustomsCatalog";
 import PhysicalProductsEditor from "./PhysicalProductsEditor";
@@ -27,7 +28,14 @@ type Props = Omit<ComponentProps<typeof CustomerRecipientPicker>, "onApply"> & {
 
 type Line = {
   id: string;
-  kind: LineType | "customs";
+  kind: LineType | "customs" | "rounding";
+  grossCents?: number;
+  discountCents?: number;
+  discountFixedCents?: number;
+  discountBps?: number;
+  invoiceDiscountBps?: number;
+  gift?: boolean;
+  giftUnitCostCents?: number;
   existingIndex?: number;
   financeKey?: string;
   cents?: number;
@@ -93,7 +101,7 @@ const preferredProvider: Partial<Record<LineType, string>> = {
   pickup: "LTP USA",
 };
 
-const historyServiceChoices = [...lineChoices, ["customs", "Cargo aduanal"]];
+const historyServiceChoices = [...lineChoices, ["customs", "Cargo aduanal"], ["rounding", "Ajuste de centavos"]];
 const paymentStatuses = {
   paid: "Pagado", partial: "Pago parcial", pending: "Pendiente", unrecorded: "Sin registro de pago",
 };
@@ -111,8 +119,19 @@ const field = "mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2
 const card = "space-y-4 rounded-2xl border border-slate-200 bg-white p-5";
 const button = "rounded-xl bg-[#061b3a] px-4 py-2.5 font-bold text-white disabled:opacity-40";
 
-function lineCents(line: Line) {
-  return line.cents ?? Math.round(line.units * Math.round(line.unitPrice * 100));
+function grossLineCents(line: Line) {
+  if (line.kind === "product") return Math.round(line.units * Math.round(line.unitPrice * 100));
+  return line.grossCents ?? line.cents ?? Math.round(line.units * Math.round(line.unitPrice * 100));
+}
+
+function itemDiscountCents(line: Line) {
+  return line.discountFixedCents ?? Math.round(grossLineCents(line) * (line.discountBps ?? 0) / 10000);
+}
+
+function lineCents(line: Line, eligible = 0) {
+  if (line.invoiceDiscountBps) return -Math.round(eligible * line.invoiceDiscountBps / 10000);
+  if (line.gift) return 0;
+  return grossLineCents(line) - itemDiscountCents(line);
 }
 
 export default function LuxuryInvoicePreview({
@@ -121,6 +140,8 @@ export default function LuxuryInvoicePreview({
   const [tripId, setTripId] = useState("");
   const [contact, setContact] = useState<CustomerSelection | null>(null);
   const [customer, setCustomer] = useState<{ id: string; name: string } | null>(null);
+  const [adjustmentMode, setAdjustmentMode] = useState("fixed");
+  const [adjustmentAmount, setAdjustmentAmount] = useState("");
   const [lines, setLines] = useState<Line[]>([]);
   const [recipients, setRecipients] = useState<FolioRecipient[]>([]);
   const [recipientId, setRecipientId] = useState("");
@@ -170,7 +191,7 @@ export default function LuxuryInvoicePreview({
 
   function providerFor(line: Line) {
     if (line.providerId !== undefined || line.existingIndex !== undefined) return line.providerId || "";
-    if (["customs", "tax", "discount", "surcharge"].includes(line.kind)) return "";
+    if (line.gift || ["customs", "tax", "discount", "surcharge", "rounding"].includes(line.kind)) return "";
     const configured = providerRules[line.kind];
     if (configured) return configured.find(id => activeProviders.some(option => option.id === id)) ?? "";
     const definition = luxuryFolioServices[line.kind as LuxuryFolioService];
@@ -242,6 +263,8 @@ export default function LuxuryInvoicePreview({
     setCustomerDueOn("");
     setFolioNumber("");
     setLines([]);
+    setAdjustmentAmount("");
+    setAdjustmentMode("fixed");
     setPayments([]);
     setCustomer(null);
     setContact(null);
@@ -269,6 +292,10 @@ export default function LuxuryInvoicePreview({
 
   async function saveFolio() {
     if (!customer || !lines.length || savingRef.current) return;
+    if (adjustmentError) {
+      setError(adjustmentError);
+      return;
+    }
     if (payments.some((payment, index) => !payment.methodId || !payment.publicMethod || !payment.receivedOn || !/^\d+(?:\.\d{1,2})?$/.test(payment.amount)
       || !Number.isSafeInteger(paymentCents[index]) || paymentCents[index] <= 0) || paid > total) {
       setError("Completa cada pago con una forma y un importe válido. La suma no puede superar el total.");
@@ -364,7 +391,41 @@ export default function LuxuryInvoicePreview({
   const price = Number(fixed ? rate?.fixed_fee : rate?.rate_per_lb);
   const invalidLineQuantity = lines.some(line => line.kind === "product"
     && (!Number.isInteger(line.units) || line.units < 1 || line.units > 999));
-  const total = lines.reduce((sum, line) => sum + lineCents(line), 0);
+  const eligible = lines.reduce((sum, line) => sum + (folioAdjustmentEligible(line.kind) ? lineCents(line) : 0), 0);
+  const calculatedLines = lines.map(line => ({ ...line, cents: lineCents(line, eligible), discountCents: itemDiscountCents(line) }));
+  const total = calculatedLines.reduce((sum, line) => sum + line.cents, 0);
+  const reductions = calculatedLines.reduce((sum, line) => sum - (["discount", "rounding"].includes(line.kind) ? line.cents : 0), 0);
+  const rounded = calculatedLines.reduce((sum, line) => sum - (line.kind === "rounding" ? line.cents : 0), 0);
+  const adjustmentError = lines.some(line => line.gift && (line.giftUnitCostCents === undefined || !Number.isSafeInteger(line.giftUnitCostCents)
+    || line.giftUnitCostCents < 0 || line.giftUnitCostCents > 100_000_000))
+    ? "Indica el costo unitario de cada obsequio."
+    : lines.some(line => itemDiscountCents(line) > grossLineCents(line) && folioAdjustmentEligible(line.kind) ||
+      (line.discountBps ?? 0) > 10000)
+      ? "El descuento supera el importe del concepto."
+      : rounded > 99 || reductions > eligible
+        ? "Las rebajas se limitan al importe elegible y el ajuste de centavos a $0.99. Las remesas se cobran completas."
+        : lines.some(line => line.invoiceDiscountBps && lineCents(line, eligible) === 0)
+          ? "El descuento porcentual requiere conceptos elegibles."
+          : "";
+  const adjustmentValue = decimalToCents(adjustmentAmount);
+  const adjustmentLimit = adjustmentMode === "rounding" ? Math.min(99 - rounded, eligible - reductions) : eligible - reductions;
+  const newReduction = adjustmentMode === "percent" ? Math.round(eligible * adjustmentValue / 10000) : adjustmentValue;
+  const canAddAdjustment = lines.length < 100 && Number.isSafeInteger(adjustmentValue) && newReduction > 0
+    && newReduction <= adjustmentLimit && (adjustmentMode !== "percent" || adjustmentValue <= 10000);
+  const updateLine = (id: string, patch: Partial<Line>) =>
+    setLines(current => current.map(line => line.id === id ? { ...line, ...patch } : line));
+  const addAdjustment = () => {
+    if (!canAddAdjustment) return;
+    const rounding = adjustmentMode === "rounding";
+    const percent = adjustmentMode === "percent";
+    setLines(current => [...current, {
+      id: crypto.randomUUID(), kind: rounding ? "rounding" : "discount",
+      description: rounding ? "Ajuste de centavos" : "Descuento",
+      units: 1, unit: "servicio", unitPrice: percent ? 0 : -adjustmentValue / 100,
+      invoiceDiscountBps: percent ? adjustmentValue : undefined,
+    }]);
+    setAdjustmentAmount("");
+  };
   const sameCustomer = !customer || contact?.customer_id === customer.id;
   const quantity = Number(units);
   const isOffer = Boolean(service?.code.startsWith("luxury-offer-"));
@@ -681,7 +742,7 @@ export default function LuxuryInvoicePreview({
       </div>
       {!contact?.customer_id && <p className="text-sm text-slate-600">Selecciona un cliente para agregar envíos o servicios.</p>}
       <div className="flex flex-wrap gap-2">
-        {lineChoices.map(([type, label]) => (
+        {lineChoices.filter(([type]) => type !== "discount").map(([type, label]) => (
           <button key={type} type="button" disabled={!contact?.customer_id || !sameCustomer || Boolean(customsShipmentId)}
             aria-pressed={lineType === type} onClick={() => { if (type !== lineType) { setProducts([]); setCustoms([]); setShowCustomsCatalog(false); setLineError(""); setServiceDetails({}); setLocalPickup(true); setAmount(""); setNotes(""); setLineType(type); } }}
             className={`rounded-xl border px-4 py-2.5 text-sm font-bold disabled:opacity-40 ${lineType === type ? "border-blue-700 bg-blue-50 text-blue-900" : "border-slate-300 text-slate-700"}`}>
@@ -817,10 +878,10 @@ export default function LuxuryInvoicePreview({
       <p className="text-sm text-slate-600">{customer?.name || contact?.sender_name || "Selecciona un cliente"}</p>
       {lines.length === 0 && <p className="text-sm text-slate-600">Agrega un envío o un servicio para ver el detalle.</p>}
       <ul className="divide-y divide-slate-200">
-        {lines.map(line => <li key={line.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+        {calculatedLines.map(line => <li key={line.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
           <div className="min-w-0 break-words">
             <p className="font-bold">{line.description}</p>
-            <label className="mt-1 block text-sm text-slate-600">Proveedor (opcional)
+            {line.kind !== "rounding" && line.kind !== "discount" && <><label className="mt-1 block text-sm text-slate-600">Proveedor (opcional)
               <select className={field} value={providerFor(line)} onChange={event => {
                 const providerId = event.target.value;
                 setLines(current => current.map(item => item.id === line.id ? { ...item, providerId } : item));
@@ -837,17 +898,47 @@ export default function LuxuryInvoicePreview({
                 setLines(current => current.map(item => item.id === line.id ? { ...item, serviceOn } : item));
               }} />
             </label>
+            </>}
             {line.destination && <p className="text-sm text-slate-600">{line.destination}</p>}
             {editing && line.kind === "product" && line.existingIndex !== undefined ? <label className="my-2 block text-sm font-semibold">
               Cantidad de {line.description}
               <input type="number" min={1} max={999} step={1} className="ml-2 w-20 rounded-lg border px-2 py-1"
                 value={line.units || ""} onChange={event => {
                   const quantity = Number(event.target.value);
-                  setLines(current => current.map(item => item.id === line.id ? { ...item, units: quantity, cents: undefined } : item));
+                  setLines(current => current.map(item => item.id === line.id ? { ...item, units: quantity, cents: undefined, grossCents: undefined } : item));
                 }} />
-              <span className="ml-2 font-normal text-slate-600">{currency.format(line.unitPrice)} por unidad</span>
-            </label> : !line.returningOffer && <p className="text-sm text-slate-600">{line.units} {line.unit} × {currency.format(line.unitPrice)}</p>}
+              <span className="ml-2 font-normal text-slate-600">{currency.format(line.gift ? 0 : line.unitPrice)} por unidad</span>
+            </label> : !line.returningOffer && <p className="text-sm text-slate-600">{line.units} {line.unit} × {currency.format(line.gift ? 0 : line.kind === "discount" && line.invoiceDiscountBps ? line.cents / 100 : line.unitPrice)}</p>}
             <LinePriceDetail line={line} />
+            {folioAdjustmentEligible(line.kind) && <details className="mt-2">
+              <summary className="cursor-pointer text-sm font-semibold text-slate-700">
+                {line.kind === "product" ? "Descuento u obsequio" : "Descuento del concepto"}
+              </summary>
+              {line.kind === "product" && <label className="mt-2 flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={Boolean(line.gift)} onChange={event => updateLine(line.id, {
+                  gift: event.target.checked, discountFixedCents: undefined, discountBps: undefined,
+                })} />
+                Marcar como obsequio
+              </label>}
+              {line.gift ? <label className="mt-2 block text-sm">Costo unitario del obsequio (USD)
+                <input className={field} type="number" min="0" max="1000000" step="0.01"
+                  value={line.giftUnitCostCents === undefined ? "" : line.giftUnitCostCents / 100}
+                  onChange={event => updateLine(line.id, { giftUnitCostCents: event.target.value === "" ? undefined : decimalToCents(event.target.value) })} />
+              </label> : <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                <label className="text-sm">Descuento (USD)
+                  <input className={field} type="number" min="0" step="0.01" value={line.discountFixedCents ? line.discountFixedCents / 100 : ""}
+                    onChange={event => updateLine(line.id, {
+                      discountFixedCents: decimalToCents(event.target.value) || undefined, discountBps: undefined,
+                    })} />
+                </label>
+                <label className="text-sm">Descuento (%)
+                  <input className={field} type="number" min="0" max="100" step="0.01" value={line.discountBps ? line.discountBps / 100 : ""}
+                    onChange={event => updateLine(line.id, {
+                      discountBps: decimalToCents(event.target.value) || undefined, discountFixedCents: undefined,
+                    })} />
+                </label>
+              </div>}
+            </details>}
             {editing && line.kind === "shipment" && !lineType && (
               customsShipmentId === line.id ? <div className="mt-3 space-y-3">
                 {customsEditor}
@@ -863,7 +954,7 @@ export default function LuxuryInvoicePreview({
             )}
           </div>
           <div className="flex items-center gap-3">
-            <strong>{currency.format(lineCents(line) / 100)}</strong>
+            <strong>{currency.format(line.cents / 100)}</strong>
             <button type="button" className="rounded-lg border px-3 py-2 text-sm font-bold text-slate-700"
               aria-label={"Quitar " + line.description} onClick={() => {
                 if (customsShipmentId === line.id) closeCustomsEditor();
@@ -873,8 +964,27 @@ export default function LuxuryInvoicePreview({
           </div>
         </li>)}
       </ul>
+      {eligible > 0 && <fieldset className="rounded-xl border p-3">
+        <legend className="px-1 text-sm font-bold">Rebajas de la factura</legend>
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="text-sm">Tipo de rebaja
+            <select className={field} value={adjustmentMode} onChange={event => setAdjustmentMode(event.target.value)}>
+              <option value="fixed">Descuento (USD)</option>
+              <option value="percent">Descuento (%)</option>
+              <option value="rounding">Ajuste de centavos (USD)</option>
+            </select>
+          </label>
+          <label className="text-sm">Importe {adjustmentMode === "percent" ? "(%)" : "(USD)"}
+            <input className={field} type="number" min="0.01" step="0.01" value={adjustmentAmount}
+              onChange={event => setAdjustmentAmount(event.target.value)} />
+          </label>
+          <button type="button" className={button} disabled={!canAddAdjustment} onClick={addAdjustment}>Aplicar rebaja</button>
+        </div>
+        <p className="mt-1 text-xs text-slate-600">Disponible para esta rebaja: {currency.format(Math.max(0, adjustmentLimit) / 100)}.</p>
+      </fieldset>}
+      {adjustmentError && <p role="alert" className="text-sm text-red-700">{adjustmentError}</p>}
       <div className="border-t pt-4 text-right" aria-live="polite">
-        <InvoiceAdjustments lines={lines} />
+        <InvoiceAdjustments lines={calculatedLines} />
         <p className="text-xl font-black">Total {currency.format(total / 100)}</p>
       </div>
       {optionsError && <p role="alert" className="text-sm text-red-700">{optionsError}</p>}
@@ -911,7 +1021,7 @@ export default function LuxuryInvoicePreview({
         {payments.length > 0 && <p className="text-sm font-bold">Pagado {currency.format(paid / 100)} · Saldo {currency.format((total - paid) / 100)}</p>}
       </div>}
       {error && <p role="alert" className="text-sm font-bold text-red-700">{error}</p>}
-      <button type="button" className={button} disabled={saving || !lines.length || total <= 0 || invalidLineQuantity || Boolean(lineType) || Boolean(customsShipmentId) || (!editing && (!folioSettings?.nextNumber || (folioNumber !== "" && Number(folioNumber) < 1)))} onClick={() => void saveFolio()}>
+      <button type="button" className={button} disabled={saving || !lines.length || total <= 0 || Boolean(adjustmentError) || invalidLineQuantity || Boolean(lineType) || Boolean(customsShipmentId) || (!editing && (!folioSettings?.nextNumber || (folioNumber !== "" && Number(folioNumber) < 1)))} onClick={() => void saveFolio()}>
         {saving ? "Guardando…" : editing ? "Guardar cambios" : "Guardar factura"}
       </button>
       {invalidLineQuantity && <p role="alert" className="text-sm text-red-700">La cantidad de cada producto debe estar entre 1 y 999.</p>}
@@ -999,7 +1109,7 @@ function CompactInvoice({ invoice }: { invoice: Folio }) {
             </span>}
           </td>
           <td className="whitespace-nowrap p-2 text-right">{line.units} {line.unit === "unidad" ? "ud." : line.unit}</td>
-          <td className="whitespace-nowrap p-2 text-right">{line.returningOffer ? "—" : currency.format(line.unitPrice)}</td>
+          <td className="whitespace-nowrap p-2 text-right">{line.gift ? currency.format(0) : line.returningOffer ? "—" : currency.format(line.unitPrice)}</td>
           <td className="whitespace-nowrap p-2 text-right font-bold">{currency.format(line.cents / 100)}</td>
         </tr>)}
       </tbody>
@@ -1050,10 +1160,12 @@ function HistoryValues({ values, preserveRepeated = false }: { values: (string |
 }
 
 type PriceDetail = Pick<Line, "units" | "unitPrice" | "cents" | "returningOffer" | "offerRate" | "offerLimitLb" | "offerCents"
-  | "additionalCents" | "handlingCents" | "remittanceFeeCents" | "guide" | "hbl" | "boxWeightLb" | "serviceDetails" | "cargoType">;
+  | "gift" | "discountCents" | "additionalCents" | "handlingCents" | "remittanceFeeCents" | "guide" | "hbl" | "boxWeightLb" | "serviceDetails" | "cargoType">;
 
 function LinePriceDetail({ line }: { line: PriceDetail }) {
   return <div className="space-y-0.5 text-xs text-slate-600">
+    {line.gift && <p>Obsequio</p>}
+    {!!line.discountCents && <p>Descuento del concepto · {currency.format(line.discountCents / 100)}</p>}
     {line.remittanceFeeCents !== undefined && <p>Cargo de remesa · {currency.format(line.remittanceFeeCents / 100)}</p>}
     {line.returningOffer && <>
       <p>{Math.min(line.units, line.offerLimitLb ?? 70)} lb × {currency.format(line.offerRate ?? 0)} · {currency.format((line.offerCents ?? 0) / 100)}</p>
@@ -1068,19 +1180,10 @@ function LinePriceDetail({ line }: { line: PriceDetail }) {
   </div>;
 }
 
-function InvoiceAdjustments({ lines }: { lines: (Pick<Line, "kind" | "units" | "unitPrice" | "cents">)[] }) {
-  const adjustments = { surcharge: 0, discount: 0, tax: 0 };
-  let subtotal = 0;
-  for (const line of lines) {
-    const cents = line.cents ?? Math.round(line.units * Math.round(line.unitPrice * 100));
-    if (line.kind === "surcharge" || line.kind === "discount" || line.kind === "tax") adjustments[line.kind] += cents;
-    else subtotal += cents;
-  }
-  if (!Object.values(adjustments).some(Boolean)) return null;
+function InvoiceAdjustments({ lines }: { lines: Folio["lines"] }) {
+  const adjustments = folioTotals({ lines, total_cents: 0 }).slice(0, -1);
+  if (adjustments.length <= 1) return null;
   return <div className="text-sm">
-    <p>Subtotal {currency.format(subtotal / 100)}</p>
-    {adjustments.surcharge !== 0 && <p>Suplementos {currency.format(adjustments.surcharge / 100)}</p>}
-    {adjustments.discount !== 0 && <p>Descuentos {currency.format(adjustments.discount / 100)}</p>}
-    {adjustments.tax !== 0 && <p>Impuestos {currency.format(adjustments.tax / 100)}</p>}
+    {adjustments.map(([label, cents]) => <p key={label}>{label} {currency.format(cents / 100)}</p>)}
   </div>;
 }

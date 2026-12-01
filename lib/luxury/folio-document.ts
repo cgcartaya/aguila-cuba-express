@@ -16,6 +16,8 @@ export type FolioDocumentDetails = {
 };
 
 export type FolioDocumentLine = {
+  gift?: boolean;
+  discountCents?: number;
   kind: string;
   serviceOn?: string;
   description: string;
@@ -116,13 +118,15 @@ export function folioShippingBlocks(invoice: FolioDocument) {
 
 export function folioLineDetails(line: FolioDocumentLine) {
   const details: string[] = [];
+  if (line.gift) details.push("Obsequio");
+  if (line.discountCents) details.push(`Descuento del concepto · ${folioMoney(line.discountCents)}`);
   if (line.serviceOn) details.push(`Fecha del servicio · ${folioPaymentDate(line.serviceOn)}`);
   if (line.remittanceFeeCents !== undefined) details.push(`Cargo de remesa · ${folioMoney(line.remittanceFeeCents)}`);
   if (line.returningOffer) {
     details.push(`${Math.min(line.units, line.offerLimitLb ?? 70)} lb × ${folioMoney(Math.round((line.offerRate ?? 0) * 100))} · ${folioMoney(line.offerCents ?? 0)}`);
     if (line.units > (line.offerLimitLb ?? 70)) details.push(`${Number((line.units - (line.offerLimitLb ?? 70)).toFixed(2))} lb × ${folioMoney(Math.round(line.unitPrice * 100))} · ${folioMoney(line.additionalCents ?? 0)}`);
     details.push(`Manejo del bulto · ${folioMoney(line.handlingCents ?? 0)}`);
-    const savings = Math.round(line.units * Math.round(line.unitPrice * 100)) - line.cents;
+    const savings = Math.round(line.units * Math.round(line.unitPrice * 100)) - line.cents - (line.discountCents ?? 0);
     if (savings > 0) details.push(`Ahorro frente a tarifa regular · ${folioMoney(savings)}`);
   }
   for (const [name, value] of Object.entries(line.serviceDetails ?? {})) if (name !== "Zona") details.push(`${name} · ${value}`);
@@ -137,17 +141,20 @@ export function folioLineDetails(line: FolioDocumentLine) {
   return details;
 }
 
-export function folioTotals(invoice: FolioDocument): [string, number][] {
-  const amounts = { surcharge: 0, discount: 0, tax: 0 };
+export function folioTotals(invoice: { lines: Pick<FolioDocumentLine, "kind" | "cents" | "discountCents">[]; total_cents: number }): [string, number][] {
+  const amounts = { surcharge: 0, discount: 0, tax: 0, rounding: 0 };
   let subtotal = 0;
   for (const line of invoice.lines) {
-    if (line.kind === "surcharge" || line.kind === "discount" || line.kind === "tax") amounts[line.kind] += line.cents;
-    else subtotal += line.cents;
+    if (line.kind === "surcharge" || line.kind === "discount" || line.kind === "tax" || line.kind === "rounding") amounts[line.kind] += line.cents;
+    else {
+      subtotal += line.cents + (line.discountCents ?? 0);
+      amounts.discount -= line.discountCents ?? 0;
+    }
   }
   return [
     ["Subtotal", subtotal],
-    ...(["surcharge", "discount", "tax"] as const).flatMap(kind => amounts[kind] === 0
-      ? [] : [[{ surcharge: "Suplementos", discount: "Descuentos", tax: "Impuestos" }[kind], amounts[kind]] as [string, number]]),
+    ...(["surcharge", "discount", "tax", "rounding"] as const).flatMap(kind => amounts[kind] === 0
+      ? [] : [[{ surcharge: "Suplementos", discount: "Descuentos", tax: "Impuestos", rounding: "Ajuste de centavos" }[kind], amounts[kind]] as [string, number]]),
     ["Total USD", invoice.total_cents],
   ];
 }
