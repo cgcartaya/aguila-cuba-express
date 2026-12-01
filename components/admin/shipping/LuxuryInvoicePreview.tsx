@@ -13,6 +13,7 @@ import { folioPaymentDate, folioDocumentInfo, folioShippingBlocks, folioTotals, 
 import FolioServicesSettings from "./FolioServicesSettings";
 import LuxuryFolioSupplierCosts from "./LuxuryFolioSupplierCosts";
 import CustomsCatalog from "./CustomsCatalog";
+import WfZasCustomsCatalog from "./WfZasCustomsCatalog";
 import PhysicalProductsEditor from "./PhysicalProductsEditor";
 import { normalizeCustomsCharges, type CustomsCharge } from "@/lib/shipping/customs-charges";
 import type { PhysicalProductLine } from "@/lib/shipping/remittance-delivery";
@@ -499,6 +500,23 @@ export default function LuxuryInvoicePreview({
     }
   }
 
+  const customsShipment = lines.find(line => line.id === customsShipmentId);
+  const cubaId = picker.countries.find(item => item.code === "CU")?.id;
+  const customsCountry = customsShipment
+    ? recipients.find(item => item.id === customsShipment.recipientId)?.country_id ?? cubaId : country;
+  const customsRate = customsShipment ? luxuryCountryRate(rates, customsShipment.serviceId, customsCountry) : rate;
+  function addCatalogCharge(description: string, amount: number) {
+    const charge = { description: description.slice(0, 160), amount };
+    setCustoms(current => {
+      const emptyIndex = current.findIndex(item => !item.description.trim() && item.amount === 0);
+      return emptyIndex === -1
+        ? [...current, charge]
+        : current.map((item, index) => index === emptyIndex ? charge : item);
+    });
+    setLineError("");
+    setShowCustomsCatalog(false);
+  }
+
   const customsEditor = (
     <div className="space-y-3 rounded-xl border p-4 sm:col-span-2">
       <h3 className="font-bold">Cargos aduanales</h3>
@@ -523,17 +541,11 @@ export default function LuxuryInvoicePreview({
           onClick={() => setCustoms(current => [...current, { description: "", amount: 0 }])}>Añadir cargo manual</button>
       </div>
       {showCustomsCatalog && customs.length < 99 && (
-        <CustomsCatalog key={picker.storeId} storeId={picker.storeId} onSelect={(article, amount) => {
-          const charge = { description: article.name.slice(0, 160), amount: amount ?? 0 };
-          setCustoms(current => {
-            const emptyIndex = current.findIndex(item => !item.description.trim() && item.amount === 0);
-            return emptyIndex === -1
-              ? [...current, charge]
-              : current.map((item, index) => index === emptyIndex ? charge : item);
-          });
-          setLineError("");
-          setShowCustomsCatalog(false);
-        }} />
+        wf && (!customsCountry || customsCountry === cubaId)
+          ? <WfZasCustomsCatalog key={customsRate?.transport_mode} transportMode={customsRate?.transport_mode}
+            onSelect={addCatalogCharge} />
+          : <CustomsCatalog key={picker.storeId} storeId={picker.storeId}
+            onSelect={(article, amount) => addCatalogCharge(article.name, amount ?? 0)} />
       )}
     </div>
   );

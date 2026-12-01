@@ -3,6 +3,7 @@ import { operationContent, MONEY_DELIVERY_STATUSES, type ShipmentOperationType }
 import { normalizePackageBilling } from "@/lib/shipping/package-billing";
 import { shipmentInvoiceTotals } from "@/lib/shipping/invoice-totals";
 import CustomsCatalog from "./CustomsCatalog";
+import WfZasCustomsCatalog from "./WfZasCustomsCatalog";
 import PhysicalProductsEditor from "./PhysicalProductsEditor";
 import RemittanceProductsEditor from "./RemittanceProductsEditor";
 import { deliveryParts, productsTotal } from "@/lib/shipping/remittance-delivery";
@@ -205,7 +206,7 @@ export default function ShipmentForm(props: Props) {
     set("service_type_id", id && id !== "boxes" ? id : null);
   }
 
-  const form: ShipmentInput = (() => {
+  const { form, chosenTransport } = (() => {
     const location = locations.find(x => x.id === baseForm.shipping_location_id);
     const service = selectedService;
     const matchingRates = rates.filter(
@@ -265,7 +266,7 @@ export default function ShipmentForm(props: Props) {
     const balance = Math.max(total - amountPaid, 0);
     const legacy = location ? buildLegacyLocation(location.legacy_code, baseForm.contains_package && !baseForm.products_only ? (service?.legacy_prefix || "") : "") : baseForm.location;
 
-    return {
+    const form: ShipmentInput = {
       ...baseForm,
       location: legacy,
       service_type_name: baseForm.products_only ? "Productos de la tienda" : feesOnly ? "Por artículo" : service?.name || baseForm.service_type_name,
@@ -286,6 +287,7 @@ export default function ShipmentForm(props: Props) {
       amount_paid: Number(amountPaid.toFixed(2)),
       balance_due: Number(balance.toFixed(2)),
     };
+    return { form, chosenTransport: rate?.transport_mode };
   })();
   let deliveryPreview: ReturnType<typeof deliveryParts> | null = null;
   try { deliveryPreview = deliveryParts(form); } catch { /* Incomplete manual rate is validated on submit. */ }
@@ -498,11 +500,17 @@ export default function ShipmentForm(props: Props) {
         </button>
         <button type="button" disabled={customsCharges.length >= 100} className="rounded-xl border px-3 py-2 text-sm font-bold" onClick={() => set("customs_charges", [...customsCharges, { description: "", amount: 0 }])}>Añadir cargo manual</button>
       </div>
-      {showCustomsCatalog && customsCharges.length < 100 && <CustomsCatalog key={storeId} storeId={storeId}
+      {showCustomsCatalog && customsCharges.length < 100 && (wf && countries.some(country => country.id === form.country_id && country.code === "CU")
+        ? <WfZasCustomsCatalog key={chosenTransport} transportMode={chosenTransport}
+          onSelect={(description, amount) => {
+            set("customs_charges", [...customsCharges, { description, amount }]);
+            setShowCustomsCatalog(false);
+          }} />
+        : <CustomsCatalog key={storeId} storeId={storeId}
         onSelect={(article, amount) => {
           set("customs_charges", [...customsCharges, { description: article.name.slice(0, 160), amount: amount ?? 0 }]);
           setShowCustomsCatalog(false);
-        }} />}
+        }} />)}
     </Section>}
 
     {(canUsePieces || hasPieces) && <Section title="Bultos del envío">
