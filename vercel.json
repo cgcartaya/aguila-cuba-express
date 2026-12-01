@@ -3,7 +3,8 @@
     "deploymentEnabled": {
       "feat/agency-provider-directory": false,
       "codex/provider-shipping-rate-assignments": false,
-      "codex/simplify-shipping-rate-settings": false
+      "codex/simplify-shipping-rate-settings": false,
+      "codex/perla-shipping-tariffs-modalities-ui": false
     }
   },
   "crons": [
