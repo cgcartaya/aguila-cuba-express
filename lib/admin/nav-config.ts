@@ -303,6 +303,7 @@ export function getVisibleAdminSections(
     .map((section) => ({
       ...section,
       links: section.links.filter((link) => {
+        if (link.storeSlugs && !link.storeSlugs.includes(store?.slug || "")) return false;
         if (link.href === wfBillingHref || link.href.startsWith(wfBillingHref + "/")) {
           if (link.href === wfBillingHref + "/proveedores") return providers.folios && canUseWfBilling(store, membership, isSuperAdmin);
           return canUseWfBilling(store, membership, isSuperAdmin)
@@ -311,8 +312,7 @@ export function getVisibleAdminSections(
         }
         if (link.href === folioProvidersHref) return providers.folios;
         if (link.href === providersHref) return providers.folios || providers.shipping;
-        return (!link.storeSlugs || link.storeSlugs.includes(store?.slug || ""))
-          && (membership === undefined || canAccessAdminPath(link.href, membership, isSuperAdmin));
+        return membership === undefined || canAccessAdminPath(link.href, membership, isSuperAdmin);
       }),
     }));
   // Group only after filtering: each commercial tool keeps its module gate.
