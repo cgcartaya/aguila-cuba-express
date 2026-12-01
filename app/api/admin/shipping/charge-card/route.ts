@@ -124,15 +124,22 @@ export async function POST(request: NextRequest) {
     stripeCtx.requestOptions
   );
 
-  await supabaseAdmin.from("shipment_payment_sessions").insert({
+  const { error: sessionError } = await supabaseAdmin.from("shipment_payment_sessions").insert({
     store_id: store.id,
     shipment_id: shipment.id,
     stripe_checkout_session_id: session.id,
+    expected_balance_cents: amountCents,
     // Se guarda lo que realmente se le cobra a la tarjeta (saldo +
     // recargo), no solo el saldo del envío — para que cuadre con lo que
     // Stripe reporta como cobrado en esta sesión.
     amount: (amountCents + surchargeCents) / 100,
   });
+
+  if (sessionError) {
+    await stripeCtx.stripe.checkout.sessions.expire(session.id, {}, stripeCtx.requestOptions)
+      .catch(() => undefined);
+    return fail("No se pudo habilitar el enlace de pago. Actualiza el saldo e inténtalo de nuevo.", 409);
+  }
 
   return NextResponse.json({ ok: true, url: session.url });
 }

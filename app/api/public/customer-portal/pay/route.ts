@@ -95,12 +95,19 @@ export async function POST(request: NextRequest) {
     stripeCtx.requestOptions
   );
 
-  await supabaseAdmin.from("shipment_payment_sessions").insert({
+  const { error: sessionError } = await supabaseAdmin.from("shipment_payment_sessions").insert({
     store_id: store.id,
     shipment_id: shipment.id,
     stripe_checkout_session_id: session.id,
+    expected_balance_cents: amountCents,
     amount: (amountCents + surchargeCents) / 100,
   });
+
+  if (sessionError) {
+    await stripeCtx.stripe.checkout.sessions.expire(session.id, {}, stripeCtx.requestOptions)
+      .catch(() => undefined);
+    return NextResponse.json({ error: "No se pudo habilitar el enlace de pago. Actualiza el saldo e inténtalo de nuevo." }, { status: 409 });
+  }
 
   return NextResponse.json({ url: session.url });
 }
