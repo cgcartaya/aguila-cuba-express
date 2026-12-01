@@ -2,7 +2,7 @@ import { luxuryOrigin } from "./hosts";
 import { wfCargoOrigin } from "../saas/wfcargo-hosts";
 import { luxuryShippingTerms } from "./folio-shipping-terms";
 
-export type FolioPrintContact = { name?: string; phone?: string | null; address?: string | null };
+export type FolioPrintContact = { name?: string; phone?: string | null; address?: string | null; province?: string | null; municipality?: string | null };
 export type FolioDocumentDetails = {
   office?: string;
   attendedBy?: string;
@@ -162,4 +162,15 @@ export function folioTotals(invoice: { lines: Pick<FolioDocumentLine, "kind" | "
       ? [] : [[{ surcharge: "Suplementos", discount: "Descuentos", tax: "Impuestos", rounding: "Ajuste de centavos" }[kind], amounts[kind]] as [string, number]]),
     ["Total USD", invoice.total_cents],
   ];
+}
+
+export function folioRecipientContact(invoice: FolioDocument, line: FolioDocumentLine): FolioPrintContact {
+  const stored = line.recipientId ? invoice.recipient_contacts?.[line.recipientId] : undefined;
+  const [name, ...address] = (line.destination ?? "").split(" · ");
+  return { ...stored, name: stored?.name || name, address: stored?.address || address.join(" · ") };
+}
+
+export function folioRecipientGeography(contact: FolioPrintContact) {
+  return [contact.province && `Provincia: ${contact.province}`, contact.municipality && `Municipio: ${contact.municipality}`]
+    .filter(Boolean).join(" · ");
 }

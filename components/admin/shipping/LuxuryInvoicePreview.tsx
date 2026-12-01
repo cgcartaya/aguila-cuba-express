@@ -71,7 +71,7 @@ type Line = {
   unitPrice: number;
 };
 
-type PrintContact = { name?: string; phone?: string | null; address?: string | null };
+type PrintContact = { name?: string; phone?: string | null; address?: string | null; province?: string | null; municipality?: string | null };
 
 type FolioOption = { id: string; name: string; kind: "provider" | "method"; active: boolean };
 type PaymentDraft = { id: string; methodId: string; publicMethod: string; receivedOn: string; amount: string; reference: string };
@@ -1228,6 +1228,8 @@ function ContactBlock({ label, contact }: { label: string; contact: PrintContact
     {contact.name && <p className="font-semibold">{contact.name}</p>}
     {contact.phone && <p>Tel. {contact.phone}</p>}
     {contact.address && <p>{contact.address}</p>}
+    {contact.province && <p>Provincia: {contact.province}</p>}
+    {contact.municipality && <p>Municipio: {contact.municipality}</p>}
   </section>;
 }
 

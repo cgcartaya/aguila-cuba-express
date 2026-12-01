@@ -65,6 +65,24 @@ export default function LuxuryFolioDocumentActions({ storeId, invoice, canEdit, 
     }
   }
 
+  async function openLabels() {
+    const tab = window.open("", "_blank");
+    if (!tab) {
+      setFeedback({ error: true, text: "Permite las ventanas emergentes para abrir la etiqueta." });
+      return;
+    }
+    tab.opener = null;
+    try {
+      const { createWfFolioLabels } = await import("@/lib/luxury/wf-folio-label");
+      const url = URL.createObjectURL(createWfFolioLabels(invoice));
+      tab.location.replace(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (cause) {
+      tab.close();
+      setFeedback({ error: true, text: cause instanceof Error ? cause.message : "No se pudo preparar la etiqueta." });
+    }
+  }
+
   async function save(event: FormEvent) {
     event.preventDefault();
     if (busy || !canEdit || !dirty) return;
@@ -100,6 +118,8 @@ export default function LuxuryFolioDocumentActions({ storeId, invoice, canEdit, 
       {!token && <button type="button" className={action} disabled={busy || dirty} onClick={() => void prepareDocument()}>
         {busy ? "Preparando…" : invoice.is_test ? "Descargar PDF de prueba" : "Preparar PDF y QR"}
       </button>}
+      {invoice.agency === "wf-cago" && invoice.lines.some(line => line.kind === "shipment" && (line.recipientId || line.destination))
+        && <button type="button" className={action} onClick={() => void openLabels()}>Imprimir etiquetas 4 × 6</button>}
       {token && !dirty && <>
         <a className={action} href={folioDocumentPath(token)} target="_blank" rel="noopener noreferrer">Abrir e imprimir PDF</a>
         <a className={action} href={folioDocumentPath(token) + "?descargar=1"}>Descargar PDF</a>

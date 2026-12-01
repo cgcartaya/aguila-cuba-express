@@ -795,7 +795,32 @@ test('Luxury operational folios preserve their number, payments and audit throug
       assert.equal((await writeTest(testId)).folio, example.folio);
       await assert.rejects(issue(lines, 10980, testId), /otro modo/);
       await assert.rejects(scalar('delete_wf_test_folio($1,$2)', [wf, testId]), /administrador/);
+      await db.exec('reset role');
+      const wfProvince = randomUUID();
+      const wfMunicipality = randomUUID();
+      await db.exec(`
+        alter table shipping_provinces add column name text;
+        alter table shipping_municipalities add column name text;
+        insert into shipping_provinces(id,store_id,country_id,name) values ('${wfProvince}','${wf}','${wfCountry}','Cienfuegos');
+        insert into shipping_municipalities(id,store_id,province_id,name) values ('${wfMunicipality}','${wf}','${wfProvince}','Cruces');
+        insert into shipping_customer_recipients(store_id,customer_id,recipient_id,is_active)
+          values ('${wf}','${wfClient}','${wfRecipient}',true);
+      `);
       await asUser(owner);
+      const editedRecipient = await scalar('update_luxury_directory_recipient($1,$2,$3,$4::jsonb)', [
+        wf, wfClient, wfRecipient, JSON.stringify({ name: 'Destinatario editado', phone: '5551234', address: 'Dirección nueva',
+          country_id: wfCountry, province_id: wfProvince, municipality_id: wfMunicipality }),
+      ]);
+      assert.equal(editedRecipient.address, 'Dirección nueva');
+      await db.exec('reset role');
+      await runMigration('20261201230000_wf_folio_recipient_geography');
+      await asUser(owner);
+      const updatedExample = await writeTest(testId);
+      assert.equal(updatedExample.recipient_contacts[wfRecipient].province, 'Cienfuegos');
+      assert.equal(updatedExample.recipient_contacts[wfRecipient].municipality, 'Cruces');
+      const nextExample = await writeTest(randomUUID());
+      assert.equal(nextExample.recipient_contacts[wfRecipient].address, 'Dirección nueva');
+      assert.equal(nextExample.recipient_contacts[wfRecipient].municipality, 'Cruces');
       assert.equal((await period()).find(row => row.provider_id === fergo).pending, 1);
       await assert.rejects(scalar('delete_wf_test_folio($1,$2)', [wf, billed.id]), /no se encontró/i);
       await scalar('delete_wf_test_folio($1,$2)', [wf, testId]);

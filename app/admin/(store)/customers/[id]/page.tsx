@@ -70,6 +70,7 @@ export default function ShippingCustomerDetailPage({
   );
 
   const isLuxury = activeStore?.slug === "luxury-travel-point";
+  const usesSharedDirectory = isLuxury || activeStore?.slug === "wf-cago";
   const [showInactive, setShowInactive] = useState(false);
   const [customer, setCustomer] = useState<ShippingCustomer | null>(null);
   const [recipients, setRecipients] = useState<LuxuryDirectoryRecipient[]>([]);
@@ -112,7 +113,7 @@ export default function ShippingCustomerDetailPage({
     const [detail, config, directory] = await Promise.all([
       getShippingCustomerDetail(storeId, id),
       getShippingConfiguration(storeId),
-      isLuxury ? getLuxuryCustomerDirectory(storeId, id) : null,
+      usesSharedDirectory ? getLuxuryCustomerDirectory(storeId, id) : null,
     ]);
 
     setCustomer(detail.data?.customer || null);
@@ -124,7 +125,7 @@ export default function ShippingCustomerDetailPage({
     setMunicipalities(config.municipalities || []);
     setLocations(config.locations || []);
     setLoading(false);
-  }, [storeId, id, isLuxury]);
+  }, [storeId, id, usesSharedDirectory]);
 
   useEffect(() => {
     if (accessLoading || storeLoading) return;
@@ -233,7 +234,7 @@ export default function ShippingCustomerDetailPage({
       municipality_id: recipientForm.municipality_id || null,
       shipping_location_id: recipientForm.shipping_location_id || null,
       legacy_location: selectedLocation?.legacy_code || (
-        !isLuxury || (editingRecipient?.country_id === (recipientForm.country_id || null)
+        !usesSharedDirectory || (editingRecipient?.country_id === (recipientForm.country_id || null)
           && editingRecipient?.province_id === (recipientForm.province_id || null)
           && editingRecipient?.municipality_id === (recipientForm.municipality_id || null)
           && editingRecipient?.shipping_location_id === (recipientForm.shipping_location_id || null))
@@ -242,7 +243,7 @@ export default function ShippingCustomerDetailPage({
       notes: recipientForm.notes,
       is_favorite: editingRecipient?.is_favorite ?? activeRecipientCount === 0,
     };
-    const { data, error } = isLuxury && editingRecipient
+    const { data, error } = usesSharedDirectory && editingRecipient
       ? await updateLuxuryDirectoryRecipient({ ...values, id: editingRecipient.id })
       : await saveShippingRecipient(values);
     setSavingRecipient(false);
@@ -259,7 +260,7 @@ export default function ShippingCustomerDetailPage({
     );
     const wasEditing = Boolean(editingRecipient);
     closeRecipientModal();
-    if (isLuxury) await load();
+    if (usesSharedDirectory) await load();
     setMessage(wasEditing ? "Destinatario actualizado correctamente." : "Destinatario guardado correctamente.");
   }
 
