@@ -27,6 +27,7 @@ import {
 
 import { ALVAREZ_STORE_ID, isAlvarezShippingService } from "@/lib/shipping/alvarez-policy";
 import { useAdminAccess } from "@/hooks/useAdminAccess";
+import WfZasCustomsCatalog from "@/components/admin/shipping/WfZasCustomsCatalog";
 import CustomsCatalog from "@/components/admin/shipping/CustomsCatalog";
 import { providerAccess, shippingProvidersHref } from "@/lib/admin/navigation-access";
 import { useStore } from "@/hooks/useStore";
@@ -103,7 +104,7 @@ const billingLabels = { per_lb: "Por libra", fixed: "Precio fijo", percentage: "
 const transportLabels = { air: "Aéreo", sea: "Marítimo", express: "Express", ground: "Terrestre", other: "Otro" };
 
 function AgencyShippingSettings({ activeStore, canManageProviders }: {
-  activeStore: { id: string; name: string };
+  activeStore: { id: string; name: string; slug: string };
   canManageProviders: boolean;
 }) {
   const [section, setSection] = useState<(typeof settingsSections)[number][0]>("rates");
@@ -895,7 +896,8 @@ function AgencyShippingSettings({ activeStore, canManageProviders }: {
           </Link>}
         </nav>
 
-        {section === "customs" && <CustomsCatalog storeId={activeStore.id} />}
+        {section === "customs" && (activeStore.slug === "wf-cago"
+          ? <WfZasCustomsCatalog /> : <CustomsCatalog storeId={activeStore.id} />)}
 
         {message && (
           <div role={isError ? "alert" : "status"}
