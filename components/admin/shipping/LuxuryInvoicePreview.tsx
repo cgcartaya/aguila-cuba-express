@@ -9,6 +9,7 @@ import { luxuryCountryRate, luxuryOfferRegularRate, quoteLuxuryBulto, remittance
 import { decimalToCents, folioAdjustmentEligible } from "@/lib/luxury/folio-adjustments";
 import { lineChoices, lineTypes, luxuryFolioServices, type LineType, type LuxuryFolioService } from "@/lib/luxury/folio-services";
 import LuxuryFolioDocumentActions from "./LuxuryFolioDocumentActions";
+import FolioOverview from "@/components/admin/billing/FolioOverview";
 import { folioPaymentDate, folioDocumentInfo, folioShippingBlocks, folioTotals, type FolioDocumentDetails } from "@/lib/luxury/folio-document";
 import FolioServicesSettings from "./FolioServicesSettings";
 import LuxuryFolioSupplierCosts from "./LuxuryFolioSupplierCosts";
@@ -655,29 +656,39 @@ export default function LuxuryInvoicePreview({
     </div>
     {error && (saved || history) && <p role="alert" className="text-sm font-bold text-red-700">{error}</p>}
     {saved ? <>
-      {saved.lines.some(line => line.providerName) && <section className={card + " print:hidden"} aria-label="Proveedores registrados">
-        <h2 className="font-black">Proveedores registrados</h2>
-        <ul className="space-y-1 text-sm">
-          {saved.lines.map((line, index) => line.providerName && <li key={index}>{line.description} · <strong>{line.providerName}</strong></li>)}
-        </ul>
-      </section>}
-      {folioSettings && <LuxuryFolioControls key={saved.id} storeId={picker.storeId} settings={folioSettings}
-        invoice={saved} initialStatusAction={quickStatusAction} methods={methods} onSettings={setFolioSettings} onUpdate={setSaved}
-        onEdit={!editing && !lines.length ? startEdit : undefined} />}
-      <LuxuryFolioDocumentActions key={saved.id} storeId={picker.storeId} invoice={wf ? { ...saved, agency: "wf-cago" } : saved} onUpdate={setSaved}
-        agencyName={agencyName} publicOrigin={publicOrigin}
-        canEdit={Boolean(folioSettings && !saved.is_test && !saved.cancelled_at && !folioIsClosed(saved, folioSettings))} />
-      {folioSettings?.canManage && !saved.is_test && <LuxuryFolioSupplierCosts key={saved.id} storeId={picker.storeId} invoice={saved}
-        canEditCost={!saved.cancelled_at && !folioIsClosed(saved, folioSettings)} />}
-      {wf && saved.is_test && <section className={card + " print:hidden"}>
-        <h2 className="font-black">Costos y margen de prueba</h2>
-        {saved.lines.filter(line => line.kind === "shipment").map((line, index) =>
-          <p key={index}>{line.description} · {line.providerName || "Sin proveedor"} · {line.testSupplierCostCents == null
-            ? "Costo pendiente de registrar"
-            : `Costo ${currency.format(line.testSupplierCostCents / 100)} · Margen ${currency.format(((line.cents ?? 0) - line.testSupplierCostCents) / 100)}`}</p>)}
-        {folioSettings?.canManage && <button type="button" className={button} disabled={saving}
-          onClick={() => void deleteTestInvoice(saved)}>Borrar factura de prueba</button>}
-      </section>}
+      <FolioOverview key={saved.id} storeId={picker.storeId} invoice={wf ? { ...saved, agency: "wf-cago" } : saved}
+        agencyName={agencyName || (wf ? "WF Cargo" : "Luxury Travel Point")} publicOrigin={publicOrigin}
+        onBack={() => { setSaved(null); setError(""); }}
+        aside={<>
+          <div id="folio-cobro" className="scroll-mt-4">
+            {folioSettings && <LuxuryFolioControls key={saved.id} storeId={picker.storeId} settings={folioSettings}
+              invoice={saved} initialStatusAction={quickStatusAction} methods={methods} onSettings={setFolioSettings} onUpdate={setSaved}
+              onEdit={!editing && !lines.length ? startEdit : undefined} />}
+          </div>
+          <div id="folio-documento" className="scroll-mt-4">
+            <LuxuryFolioDocumentActions key={saved.id} storeId={picker.storeId} invoice={wf ? { ...saved, agency: "wf-cago" } : saved} onUpdate={setSaved}
+              agencyName={agencyName} publicOrigin={publicOrigin}
+              canEdit={Boolean(folioSettings && !saved.is_test && !saved.cancelled_at && !folioIsClosed(saved, folioSettings))} />
+          </div>
+          {saved.lines.some(line => line.providerName) && <section className={card + " print:hidden"} aria-label="Proveedores registrados">
+            <h2 className="font-black">Proveedores registrados</h2>
+            <ul className="space-y-1 text-sm">
+              {saved.lines.map((line, index) => line.providerName && <li key={index}>{line.description} · <strong>{line.providerName}</strong></li>)}
+            </ul>
+          </section>}
+          {folioSettings?.canManage && !saved.is_test && <LuxuryFolioSupplierCosts key={saved.id} storeId={picker.storeId} invoice={saved}
+            canEditCost={!saved.cancelled_at && !folioIsClosed(saved, folioSettings)} />}
+          {wf && saved.is_test && <section className={card + " print:hidden"}>
+            <h2 className="font-black">Costos y margen de prueba</h2>
+            {saved.lines.filter(line => line.kind === "shipment").map((line, index) =>
+              <p key={index}>{line.description} · {line.providerName || "Sin proveedor"} · {line.testSupplierCostCents == null
+                ? "Costo pendiente de registrar"
+                : `Costo ${currency.format(line.testSupplierCostCents / 100)} · Margen ${currency.format(((line.cents ?? 0) - line.testSupplierCostCents) / 100)}`}</p>)}
+            {folioSettings?.canManage && <button type="button" className={button} disabled={saving}
+              onClick={() => void deleteTestInvoice(saved)}>Borrar factura de prueba</button>}
+          </section>}
+        </>} />
+      <h2 className="pt-2 text-sm font-black uppercase tracking-wider text-slate-400 print:hidden">Vista de la factura impresa</h2>
       <CompactInvoice invoice={wf ? { ...saved, agency: "wf-cago" } : saved} />
     </> : history ? <section className="space-y-5" aria-label="Historial de folios">
       <form className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4"
