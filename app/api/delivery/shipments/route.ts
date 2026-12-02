@@ -13,7 +13,19 @@ export async function GET(req:NextRequest) {
     const {scope}=await session(req);
     const url=new URL(req.url);
     const page=Math.max(0,Math.min(100000,Math.floor(Number(url.searchParams.get('page'))||0)));
-    const {data,error}=await assigned(scope).order('id').range(page*50,page*50+50);
+    // ?trip=current: solo el viaje marcado como actual (predeterminado) en la web,
+    // como trabaja la app de reparto de Águila. Sin el parámetro no cambia nada.
+    let currentTrip:{id:string;name:string}|null=null;
+    if(url.searchParams.get('trip')==='current'){
+      const {data:trip,error:tripError}=await db.from('shipping_trips').select('id,name,trip_number,status')
+        .eq('store_id',scope.storeId).eq('is_default',true).eq('is_active',true).is('deleted_at',null)
+        .not('status','in','(completed,cancelled)').order('created_at',{ascending:false}).limit(1).maybeSingle();
+      if(tripError) throw tripError;
+      if(!trip) return Response.json({rows:[],hasMore:false,currentTrip:null},{headers});
+      currentTrip={id:trip.id,name:trip.name||`Viaje ${trip.trip_number??''}`.trim()};
+    }
+    const query=currentTrip?assigned(scope).eq('trip_id',currentTrip.id):assigned(scope);
+    const {data,error}=await query.order('id').range(page*50,page*50+50);
     if(error) throw error;
     const ids=Array.from(new Set((data||[]).slice(0,50).map(row=>row.trip_id).filter(Boolean)));
     const labels=new Map<string,string>();
@@ -31,7 +43,7 @@ export async function GET(req:NextRequest) {
       }
       return {...row,tripLabel:row.trip_id?(labels.get(row.trip_id)||'Viaje no disponible'):null,delivery_photo_url:undefined,assigned_staff_id:undefined,assigned_driver_id:undefined,photoUrl};
     }));
-    return Response.json({rows,hasMore:(data?.length||0)>50},{headers});
+    return Response.json({rows,hasMore:(data?.length||0)>50,...(currentTrip?{currentTrip}:{})},{headers});
   }catch(e){return fail(e);}
 }
 export async function POST(req:NextRequest) {
