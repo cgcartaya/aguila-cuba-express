@@ -9,7 +9,7 @@ import { packagePieceReference } from "@/lib/shipping/package-pieces";
 import PackageContentsList from "@/components/shipping/PackageContentsList";
 import { use, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { canUseWfBilling, wfBillingHref } from "@/lib/admin/wf-billing";
+import { canUseBilling, billingHref } from "@/lib/admin/wf-billing";
 import {
   ArrowLeft,
   Loader2,
@@ -234,8 +234,8 @@ export default function ShippingInvoicePage({
             </Link>
 
             <div className="flex flex-wrap gap-3">
-              {canUseWfBilling(activeStore, access?.storeMembership, isSuperAdmin) && <Link
-                href={wfBillingHref}
+              {canUseBilling(activeStore, access?.storeMembership, isSuperAdmin) && <Link
+                href={billingHref}
                 className="inline-flex items-center rounded-2xl border bg-white px-4 py-3 text-sm font-black text-[#061b3a]"
               >Nueva factura</Link>}
               <InvoiceActions shipment={shipment} store={activeStore} />

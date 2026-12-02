@@ -36,6 +36,7 @@ export type AccessStore = {
   module_store_enabled?: boolean;
   module_landing_enabled?: boolean;
   module_shipping_enabled?: boolean;
+  module_billing_enabled?: boolean;
   module_pickups_enabled?: boolean;
   module_menu_enabled?: boolean;
   module_lockers_enabled?: boolean;

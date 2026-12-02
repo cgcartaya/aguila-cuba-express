@@ -30,7 +30,7 @@ import {
   CircleDollarSign,
 } from "lucide-react";
 
-import { canUseWfBilling, wfBillingHref } from "@/lib/admin/wf-billing";
+import { billingHref, canManageBilling, canUseBilling } from "@/lib/admin/wf-billing";
 import { canAccessAdminPath, folioProvidersHref, providerAccess, providersHref } from "@/lib/admin/navigation-access";
 import type { AccessStore, StoreMembership } from "@/lib/admin/access";
 
@@ -143,12 +143,12 @@ export const adminNavSections: AdminSection[] = [
     title: "Facturación",
     module: "shipping",
     links: [
-      { href: wfBillingHref, label: "Facturas con folio", icon: ClipboardCheck },
+      { href: billingHref, label: "Facturas con folio", icon: ClipboardCheck },
       { href: "/admin/physical-products", label: "Tienda física", icon: Package, storeSlugs: ["wf-cago"] },
-      { href: wfBillingHref + "/finanzas", label: "Finanzas", icon: CircleDollarSign },
-      { href: wfBillingHref + "/estadisticas", label: "Estadísticas", icon: ChartNoAxesCombined },
-      { href: wfBillingHref + "/proveedores", label: "Proveedores", icon: Users },
-      { href: wfBillingHref + "/formas-de-pago", label: "Formas de pago", icon: CircleDollarSign },
+      { href: billingHref + "/finanzas", label: "Finanzas", icon: CircleDollarSign },
+      { href: billingHref + "/estadisticas", label: "Estadísticas", icon: ChartNoAxesCombined },
+      { href: billingHref + "/proveedores", label: "Proveedores", icon: Users },
+      { href: billingHref + "/formas-de-pago", label: "Formas de pago", icon: CircleDollarSign },
     ],
   },
   {
@@ -162,17 +162,6 @@ export const adminNavSections: AdminSection[] = [
       { href: "/admin/customers", label: "Clientes y destinatarios", icon: Users },
       { href: "/admin/shipping/staff", label: "Personal", icon: Users },
       { href: "/admin/shipping/settings", label: "Ajustes de envíos", icon: Wrench },
-    ],
-  },
-  {
-    title: "Folios",
-    module: "shipping",
-    links: [
-      { href: "/admin/folios", label: "Facturas con folio", icon: ClipboardCheck, storeSlugs: ["luxury-travel-point"] },
-      { href: "/admin/folios/finanzas", label: "Finanzas", icon: CircleDollarSign, storeSlugs: ["luxury-travel-point"] },
-      { href: "/admin/folios/estadisticas", label: "Estadísticas", icon: ChartNoAxesCombined, storeSlugs: ["luxury-travel-point"] },
-      { href: folioProvidersHref, label: "Proveedores", icon: Users, storeSlugs: ["luxury-travel-point"] },
-      { href: "/admin/folios/formas-de-pago", label: "Formas de pago", icon: CircleDollarSign, storeSlugs: ["luxury-travel-point"] },
     ],
   },
   {
@@ -286,6 +275,7 @@ export function getVisibleAdminSections(
         | "slug"
         | "module_store_enabled"
         | "module_shipping_enabled"
+        | "module_billing_enabled"
         | "module_pickups_enabled"
         | "module_menu_enabled"
         | "module_procedures_enabled"
@@ -306,14 +296,13 @@ export function getVisibleAdminSections(
       links: section.links.filter((link) => {
         if (link.storeSlugs && !link.storeSlugs.includes(store?.slug || "")) return false;
         if (link.href === "/admin/physical-products" && store?.slug === "wf-cago") {
-          return canUseWfBilling(store, membership, isSuperAdmin)
-            && (isSuperAdmin || ["OWNER", "ADMIN"].includes(membership?.role ?? ""));
+          return canManageBilling(store, membership, isSuperAdmin);
         }
-        if (link.href === wfBillingHref || link.href.startsWith(wfBillingHref + "/")) {
-          if (link.href === wfBillingHref + "/proveedores") return providers.folios && canUseWfBilling(store, membership, isSuperAdmin);
-          return canUseWfBilling(store, membership, isSuperAdmin)
-            && (![wfBillingHref + "/finanzas", wfBillingHref + "/formas-de-pago"].includes(link.href) || isSuperAdmin
-              || ["OWNER", "ADMIN"].includes(membership?.role ?? ""));
+        if (link.href === billingHref || link.href.startsWith(billingHref + "/")) {
+          if (link.href === billingHref + "/proveedores") return providers.folios;
+          if ([billingHref + "/finanzas", billingHref + "/formas-de-pago"].includes(link.href))
+            return canManageBilling(store, membership, isSuperAdmin);
+          return canUseBilling(store, membership, isSuperAdmin);
         }
         if (link.href === folioProvidersHref) return providers.folios;
         if (link.href === providersHref) return providers.folios || providers.shipping;

@@ -1,4 +1,4 @@
-import { canUseWfBilling } from "@/lib/admin/wf-billing";
+import { canUseBilling } from "@/lib/admin/wf-billing";
 import { isAssignmentOnlyPath, type AccessStore, type StoreMembership } from "@/lib/admin/access";
 import {
   hasShippingPermission,
@@ -26,9 +26,15 @@ export function canAccessAdminPath(
     return ["OWNER", "ADMIN"].includes(membership.role);
   if (path === "/admin/casillero" || path.startsWith("/admin/casillero/"))
     return ["OWNER", "ADMIN", "OPERATIONS"].includes(membership.role);
-  if (path === "/admin/folios/finanzas") return ["OWNER", "ADMIN"].includes(membership.role);
-  if (path === "/admin/folios" || path.startsWith("/admin/folios/"))
-    return ["OWNER", "ADMIN", "OPERATIONS"].includes(membership.role);
+  if (path === "/admin/folios" || path.startsWith("/admin/folios/")
+    || path === "/admin/facturacion" || path.startsWith("/admin/facturacion/")) {
+    const billingPath = path.replace(/^\/admin\/folios/, "/admin/facturacion");
+    if (["/admin/facturacion/finanzas", "/admin/facturacion/formas-de-pago"].includes(billingPath))
+      return ["OWNER", "ADMIN"].includes(membership.role);
+    return ["OWNER", "ADMIN", "OPERATIONS"].includes(membership.role)
+      && hasShippingPermission(membership, "shipping.view")
+      && hasShippingPermission(membership, "shipping.create");
+  }
   let permission: ShippingPermission | null = null;
   if (path === "/admin/customers" || path.startsWith("/admin/customers/"))
     permission = "shipping.view";
@@ -57,7 +63,7 @@ export const folioProvidersHref = providersHref + "?uso=folios";
 export const shippingProvidersHref = providersHref + "?uso=envios";
 
 export function providerAccess(
-  store: Pick<AccessStore, "id" | "slug" | "module_shipping_enabled"> | null | undefined,
+  store: Pick<AccessStore, "id" | "slug" | "module_shipping_enabled" | "module_billing_enabled"> | null | undefined,
   membership: StoreMembership | null | undefined,
   isSuperAdmin: boolean,
 ) {
@@ -65,7 +71,7 @@ export function providerAccess(
     isSuperAdmin || (membership?.active && membership.store_id === store.id && ["OWNER", "ADMIN"].includes(membership.role))
   ));
   return {
-    folios: manager && (store?.slug === "luxury-travel-point" || canUseWfBilling(store, membership, isSuperAdmin)),
+    folios: manager && canUseBilling(store, membership, isSuperAdmin),
     shipping: manager && (isSuperAdmin || (
       membership?.permissions?.["shipping.view"] !== false &&
       membership?.permissions?.["shipping.settings"] !== false &&

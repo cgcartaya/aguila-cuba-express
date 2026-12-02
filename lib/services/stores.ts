@@ -22,6 +22,7 @@ const STORE_PUBLIC_FIELDS = `
   has_landing,
   module_store_enabled,
   module_shipping_enabled,
+  module_billing_enabled,
   module_pickups_enabled,
   module_menu_enabled,
   module_lockers_enabled,

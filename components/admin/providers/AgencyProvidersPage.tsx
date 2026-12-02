@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import ProviderDirectory from "@/components/admin/providers/ProviderDirectory";
 import { useAdminAccess } from "@/hooks/useAdminAccess";
 import { useStore } from "@/hooks/useStore";
-import { canUseWfBilling } from "@/lib/admin/wf-billing";
+import { canUseBilling } from "@/lib/admin/wf-billing";
 import { providerAccess } from "@/lib/admin/navigation-access";
 
 function ProvidersPageContent({ wfBilling }: { wfBilling: boolean }) {
@@ -17,7 +17,7 @@ function ProvidersPageContent({ wfBilling }: { wfBilling: boolean }) {
 
   const modules = providerAccess(agency, access?.storeMembership, isSuperAdmin);
   if (!agency || (!modules.shipping && !modules.folios)
-    || (wfBilling && (!modules.folios || !canUseWfBilling(agency, access?.storeMembership, isSuperAdmin)))) {
+    || (wfBilling && (!modules.folios || !canUseBilling(agency, access?.storeMembership, isSuperAdmin)))) {
     return <p className="p-6">El directorio de proveedores no está disponible para esta agencia o usuario.</p>;
   }
 

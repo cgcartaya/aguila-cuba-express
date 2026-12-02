@@ -6,6 +6,7 @@ import Link from "next/link"
 import { supabase } from "@/lib/supabase"
 import { getPlatformOrderFixedFee } from "@/lib/config/features"
 import ShippingBillingSettings from "@/components/admin/saas/ShippingBillingSettings"
+import BillingModuleSettings from "@/components/admin/saas/BillingModuleSettings"
 import PhoneCountryField from "@/components/checkout/PhoneCountryField"
 import {
   ArrowLeft,
@@ -1052,6 +1053,7 @@ export default function EditStorePage() {
                     <p className="mt-1 text-xs text-slate-500">Aplica a nuevas órdenes. Usa $0 para desactivar el fijo.</p>
                   </div>
                   <ShippingBillingSettings key={storeId} storeId={storeId} />
+                  <BillingModuleSettings key={"billing-" + storeId} storeId={storeId} />
 
                   <div className="mt-7 rounded-2xl border border-slate-200 p-5">
                     <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">

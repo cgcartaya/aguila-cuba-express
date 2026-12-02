@@ -1,5 +1,5 @@
-import FolioFinancesPage from "@/components/admin/shipping/FolioFinancesPage";
+import { redirect } from "next/navigation";
 
 export default function Page() {
-  return <FolioFinancesPage />;
+  redirect("/admin/facturacion/finanzas");
 }

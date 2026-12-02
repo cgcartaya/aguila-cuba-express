@@ -1,5 +1,5 @@
-import FolioBillingPage from "@/components/admin/shipping/FolioBillingPage";
+import { redirect } from "next/navigation";
 
 export default function FoliosPage() {
-  return <FolioBillingPage />;
+  redirect("/admin/facturacion");
 }

@@ -203,7 +203,11 @@ export default function EditShipmentPage({
               </p>
             </div>
 
-            <ShipmentForm storeSlug={activeStore?.slug} allowLuxuryPhysicalProducts={activeStore?.slug === "luxury-travel-point"} hasTrip={!!shipment.trip_id} allowRemittanceExtras={activeStore?.slug === "alvarez-travel"} allowMoneyDeliveryOptions={activeStore?.slug === "aguila" || activeStore?.slug === "alvarez-travel" || activeStore?.slug === "luxury-travel-point"}
+            {shipment.billing_folio_id ? <div className="rounded-3xl border border-amber-200 bg-amber-50 p-6 text-amber-950">
+              <p className="font-black">Este envío se creó desde un folio de Facturación.</p>
+              <p className="mt-1 text-sm">El precio, los pagos y el cliente se cambian editando el folio. Aquí puedes cambiar el estado, el viaje y el repartidor desde la lista de envíos o el viaje.</p>
+              <Link href="/admin/facturacion" className="mt-4 inline-flex rounded-2xl bg-[#061b3a] px-4 py-2.5 text-sm font-black text-white">Ir a Facturación</Link>
+            </div> : <ShipmentForm storeSlug={activeStore?.slug} allowLuxuryPhysicalProducts={activeStore?.slug === "luxury-travel-point"} hasTrip={!!shipment.trip_id} allowRemittanceExtras={activeStore?.slug === "alvarez-travel"} allowMoneyDeliveryOptions={activeStore?.slug === "aguila" || activeStore?.slug === "alvarez-travel" || activeStore?.slug === "luxury-travel-point"}
           storeId={activeStore?.id || ""}
               shipment={shipment}
               drivers={drivers}
@@ -221,7 +225,7 @@ export default function EditShipmentPage({
               initialRecipientId={shipment.recipient_id ?? ""}
               submitting={submitting}
               onSubmit={submit}
-            />
+            />}
 
             {activeStore?.id && (
               <div className="mt-6">

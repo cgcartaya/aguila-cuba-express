@@ -89,6 +89,9 @@ export function getShippingTripStatusLabel(status: ShippingTripStatus | string) 
 
 
 export type Shipment = {
+  /** Envío creado desde un folio de Facturación: el precio y los cobros viven en el folio. */
+  billing_folio_id?: string | null;
+  billing_line_key?: string | null;
   package_billing_mode?: "weight" | "fees_only";
   package_number?: number | string | null;
   package_contents?: PackageContentItem[];
