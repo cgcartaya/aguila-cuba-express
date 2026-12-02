@@ -644,7 +644,7 @@ export default function LuxuryInvoicePreview({
         setError("");
       }} />
       Modo de prueba
-      {testMode && <span className="font-normal">Guarda ejemplos en Historial → De prueba.</span>}
+      {testMode && <span className="font-normal">Guarda ejemplos en Historial → De prueba, con la fecha de hoy y sin pagos.</span>}
     </label>}
     <div className="print:hidden">
       {settingsError && <p role="alert" className="text-sm text-red-700">{settingsError}</p>}
@@ -821,6 +821,7 @@ export default function LuxuryInvoicePreview({
         ? "Deja el campo vacío para usar el siguiente consecutivo o escribe el número para esta factura."
         : "Un administrador debe configurar el próximo folio antes de emitir."}</p>
     </div>}
+    {!testMode && <>
     <div className={card}>
       <label className="block max-w-xs text-sm font-bold">Fecha de emisión
         <input className={field} type="date" value={issuedOn || easternToday()} max={easternToday()} required
@@ -837,6 +838,7 @@ export default function LuxuryInvoicePreview({
       </label>
       <p className="text-sm text-slate-600">Puedes programarla para una fecha posterior. Los saldos pendientes se muestran en Finanzas.</p>
     </div>
+    </>}
     <div id="luxury-invoice-customer" className="scroll-mt-24"><CustomerRecipientPicker {...picker} inlineRecipientSelection onApply={applyContact} /></div>
     {customer && !sameCustomer && <p role="alert" className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
       Vuelve a seleccionar a {customer.name} para añadir renglones a esta factura.
