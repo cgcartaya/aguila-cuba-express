@@ -205,6 +205,9 @@ export default function FolioOverview({ storeId, invoice, agencyName, publicOrig
           title={senderPhone ? `Enviar factura y rastreo al ${sender.phone}` : "El remitente no tiene teléfono: elegirás el chat en WhatsApp"}>
           <MessageCircle size={16} aria-hidden="true" />{busy === "whatsapp" ? "Preparando…" : "Enviar por WhatsApp"}</button>
       </div>
+      {!live && <p className="mt-3 text-sm text-slate-500">{invoice.cancelled_at
+        ? "Factura cancelada: no se envía por WhatsApp ni tiene PDF público."
+        : "Factura de prueba: no se envía por WhatsApp ni tiene PDF público. Descarga el PDF de prueba en el panel de la derecha."}</p>}
       {error && <p role="alert" className="mt-3 text-sm font-bold text-red-700">{error}</p>}
     </section>
 
