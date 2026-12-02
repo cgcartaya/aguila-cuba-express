@@ -98,7 +98,7 @@ export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint
   ].filter((value): value is string => Boolean(value));
   const summary = [
     info.categories.length ? `Categoría · ${info.categories.join(", ")}` : null,
-    `Oficina · ${info.details.office}`, info.details.attendedBy ? `Atendido por · ${info.details.attendedBy}` : null,
+    info.details.office.trim() ? `Oficina · ${info.details.office}` : null, info.details.attendedBy ? `Atendido por · ${info.details.attendedBy}` : null,
     `Estado · ${info.status}`,
     invoice.customer_due_on && info.saldo > 0 && !invoice.cancelled_at
       ? `Vencimiento · ${folioPaymentDate(invoice.customer_due_on)}` : null,
@@ -115,18 +115,27 @@ export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint
   });
   y += 44 + Math.max(...columns.map(lines => lines.length)) * 12;
 
-  const recipients = new Map<string, string>();
+  const recipients = new Map<string, ReturnType<typeof folioRecipientContact>>();
   const recipientKeys = invoice.lines.map(line => {
     const contact = folioRecipientContact(invoice, line);
-    const text = [contact.name, contact.address, folioRecipientGeography(contact), contact.phone]
-      .filter(Boolean).join(" · ");
     const key = line.recipientId || line.destination;
-    if (key && text) recipients.set(key, text);
+    if (key && (contact.name || contact.address || contact.phone)) recipients.set(key, contact);
     return key;
   });
   if (wf && recipients.size) {
     heading(recipients.size === 1 ? "DATOS DEL DESTINATARIO" : "DATOS DE LOS DESTINATARIOS");
-    for (const text of recipients.values()) paragraph(text);
+    for (const contact of recipients.values()) {
+      ensure(54);
+      font(10, true);
+      for (const name of wrap(contact.name ?? "", bodyWidth)) {
+        if (ensure(14)) font(10, true);
+        pdf.text(name, left, y);
+        y += 14;
+      }
+      if (contact.address) paragraph(contact.address, 12, 0);
+      const locality = [folioRecipientGeography(contact), contact.phone && `Tel. ${contact.phone}`].filter(Boolean).join(" · ");
+      if (locality) paragraph(locality);
+    }
     y += 8;
   }
 
@@ -142,9 +151,12 @@ export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint
   }
 
   tableHeader();
+  let previousSection = "";
   for (const [index, line] of invoice.lines.entries()) {
     font(9, true);
-    const titles = wrap(line.description, 315);
+    const description = wf && line.kind === "shipment"
+      ? line.description.replace(/\baereo\b/gi, "Aéreo") : line.description;
+    const titles = wrap(description, 315);
     const recipient = line.recipientId ? invoice.recipient_contacts?.[line.recipientId] : undefined;
     const recipientText = recipient?.name
       ? [recipient.name, recipient.address, recipient.phone].filter(Boolean).join(" · ")
@@ -152,12 +164,26 @@ export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint
     const extra = folioLineDetails(wf ? { ...line, destination: undefined } : line);
     const recipientKey = recipientKeys[index];
     const lineRecipient = wf
-      ? recipients.size > 1 && recipientKey ? recipients.get(recipientKey) : undefined
+      ? recipients.size > 1 && recipientKey ? recipients.get(recipientKey)?.name || recipients.get(recipientKey)?.address : undefined
       : recipientText;
+    if (wf && line.kind === "remittance" && line.remittanceFeeCents != null) {
+      extra.unshift(`Monto a entregar · ${folioMoney(Math.round(line.unitPrice * 100))}`);
+    }
     if (lineRecipient) extra.unshift(`Destinatario · ${lineRecipient}`);
     font(8, false, slate);
     const details = extra.flatMap(value => wrap(value, 315));
-    if (ensure((titles.length + details.length) * 11 + 16)) tableHeader();
+    const section = line.kind === "shipment" || line.kind === "customs" ? "ENVÍOS Y ARANCELES"
+      : line.kind === "product" ? "PRODUCTOS" : line.kind === "remittance" ? "REMESAS"
+      : ["passport", "immigration"].includes(line.kind) ? "TRÁMITES" : "OTROS CONCEPTOS";
+    const sectionChanged = wf && section !== previousSection;
+    const newPage = ensure((titles.length + details.length) * 11 + 16 + (sectionChanged ? 14 : 0));
+    if (newPage) tableHeader();
+    if (wf && (sectionChanged || newPage)) {
+      font(8, true, slate);
+      pdf.text(section, left + 8, y);
+      y += 14;
+    }
+    previousSection = section;
     font(9, true);
     pdf.text(`${line.units} ${line.unit === "unidad" ? "ud." : line.unit}`, 419, y, { align: "right" });
     pdf.text(line.gift ? folioMoney(0) : line.returningOffer ? "—" : folioMoney(Math.round(line.unitPrice * 100)), 489, y, { align: "right" });
@@ -200,7 +226,8 @@ export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint
   const totalsX = 365;
   pdf.setFillColor(light).roundedRect(totalsX - 10, y - 11, right - totalsX + 10, totals.length * 15 + 10, 4, 4, "F");
   for (const [label, amount] of totals) {
-    font(9.5, label === "Total USD" || label === "Saldo pendiente");
+    font(wf && (label === "Total USD" || label === "Saldo pendiente") ? 11 : 9.5,
+      label === "Total USD" || label === "Saldo pendiente" || (wf && label === "Total pagado"));
     pdf.text(label, totalsX, y);
     pdf.text(folioMoney(amount), right - 10, y, { align: "right" });
     y += 15;
