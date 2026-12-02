@@ -1,36 +1,23 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import BillingGate from "@/components/admin/shipping/BillingGate";
 import LuxuryInvoicePreview from "@/components/admin/shipping/LuxuryInvoicePreview";
-import { useAdminAccess } from "@/hooks/useAdminAccess";
-import { useStore } from "@/hooks/useStore";
-import { canUseWfBilling } from "@/lib/admin/wf-billing";
-import { canAccessAdminPath } from "@/lib/admin/navigation-access";
+import { publicStoreOrigin } from "@/lib/saas/store-branding";
 import { getShippingConfiguration } from "@/lib/services/shipping-settings";
 import { getOpenShippingTripsByStoreId } from "@/lib/services/shipping-trips";
 
-export default function FolioBillingPage({ wf = false }: { wf?: boolean }) {
-  const { access, store, isSuperAdmin, loading } = useAdminAccess();
-  const { store: selectedStore, loading: storeLoading } = useStore();
-  const agency = isSuperAdmin ? selectedStore || store : store;
-
-  if (loading || storeLoading) return <p className="p-6" role="status">Cargando agencia…</p>;
-  const membership = access?.storeMembership ?? null;
-  const allowed = wf ? canUseWfBilling(agency, membership, isSuperAdmin)
-    : agency?.slug === "luxury-travel-point" && agency.module_shipping_enabled
-      && canAccessAdminPath("/admin/folios", membership, isSuperAdmin);
-  if (!agency || !allowed) {
-    return <p className="p-6">Folios no está disponible para esta agencia o tu usuario.</p>;
-  }
-
-  return <main className="min-h-screen bg-slate-50 p-4 pb-24 md:p-6">
-    <div className="mx-auto max-w-6xl space-y-6">
-      <FolioWorkspace key={agency.id} storeId={agency.id} wf={wf} />
-    </div>
-  </main>;
+export default function FolioBillingPage() {
+  return <BillingGate unavailable="Facturación no está disponible para esta agencia o tu usuario.">
+    {({ agency, standard }) => <main className="min-h-screen bg-slate-50 p-4 pb-24 md:p-6">
+      <div className="mx-auto max-w-6xl space-y-6">
+        <FolioWorkspace storeId={agency.id} wf={standard} agencyName={agency.name} publicOrigin={publicStoreOrigin(agency)} />
+      </div>
+    </main>}
+  </BillingGate>;
 }
 
-function FolioWorkspace({ storeId, wf }: { storeId: string; wf: boolean }) {
+function FolioWorkspace({ storeId, wf, agencyName, publicOrigin }: { storeId: string; wf: boolean; agencyName: string; publicOrigin: string | null }) {
   const [result, setResult] = useState<{ config: Awaited<ReturnType<typeof getShippingConfiguration>>; trips: Awaited<ReturnType<typeof getOpenShippingTripsByStoreId>> } | null>(null);
   const [error, setError] = useState("");
 
@@ -53,7 +40,7 @@ function FolioWorkspace({ storeId, wf }: { storeId: string; wf: boolean }) {
   const { config, trips } = result;
   return <>
     {trips.error && <p role="status" className="text-sm text-slate-600">No se pudieron cargar los viajes de referencia.</p>}
-    <LuxuryInvoicePreview wf={wf} storeId={storeId} countries={config.countries} provinces={config.provinces}
+    <LuxuryInvoicePreview wf={wf} agencyName={agencyName} publicOrigin={publicOrigin} storeId={storeId} countries={config.countries} provinces={config.provinces}
       municipalities={config.municipalities} locations={config.locations} trips={trips.data || []}
       services={config.serviceTypes} rates={config.rates} />
   </>;

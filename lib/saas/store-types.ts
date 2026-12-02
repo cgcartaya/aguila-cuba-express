@@ -24,6 +24,7 @@ export interface Store {
   has_landing: boolean
   module_store_enabled: boolean
   module_shipping_enabled: boolean
+  module_billing_enabled?: boolean
   module_pickups_enabled: boolean
   module_menu_enabled: boolean
   module_lockers_enabled: boolean

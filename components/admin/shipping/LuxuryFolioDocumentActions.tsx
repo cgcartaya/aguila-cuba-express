@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { supabase } from "@/lib/supabase";
 import {
-  folioDocumentInfo, folioDocumentNumber, folioDocumentPath, folioDocumentUrl, luxuryFolioLogo, wfFolioLogo,
+  folioDocumentInfo, folioDocumentNumber, folioDocumentPath, folioDocumentUrl, folioMoney, luxuryFolioLogo, wfFolioLogo,
   type FolioDocumentDetails,
 } from "@/lib/luxury/folio-document";
 import type { WfPackageLabel } from "@/lib/luxury/wf-folio-label";
@@ -19,9 +19,74 @@ const toggles: [Toggle, string][] = [
   ["showSignature", "Espacio para la firma"],
 ];
 
-export default function LuxuryFolioDocumentActions({ storeId, invoice, canEdit, onUpdate }: {
+type FolioShipment = { line_key: string; shipment_id: string; tracking_code: string | null; status: string; recipient_name: string | null };
+
+function trackingMessage(invoice: Folio, agencyName: string, invoiceUrl: string, shipments: FolioShipment[], origin: string) {
+  const balance = Math.max(invoice.total_cents - (invoice.paid_cents ?? 0), 0);
+  return [
+    `🧾 *${agencyName}*`,
+    "",
+    `Hola ${invoice.customer_name}, aquí tiene su factura #${folioDocumentNumber(invoice.folio)}.`,
+    "",
+    `Total de la factura: *${folioMoney(invoice.total_cents)}*`,
+    `Saldo pendiente: *${folioMoney(balance)}*`,
+    "",
+    "📄 *Ver o descargar factura:*",
+    invoiceUrl,
+    ...(shipments.length ? ["", shipments.length === 1 ? "📦 *Rastrear el envío:*" : "📦 *Rastrear los envíos:*",
+      ...shipments.flatMap(shipment => shipment.tracking_code ? [
+        `${shipment.tracking_code}${shipment.recipient_name ? " · " + shipment.recipient_name : ""}`,
+        `${origin}/rastrear/${encodeURIComponent(shipment.tracking_code)}`,
+      ] : [])] : []),
+  ].join("\n");
+}
+
+export default function LuxuryFolioDocumentActions({ storeId, invoice, canEdit, onUpdate, agencyName = "", publicOrigin = null }: {
   storeId: string; invoice: Folio; canEdit: boolean; onUpdate: (invoice: Folio) => void;
+  agencyName?: string; publicOrigin?: string | null;
 }) {
+  const [folioShipments, setFolioShipments] = useState<FolioShipment[]>([]);
+  const [sharing, setSharing] = useState(false);
+  const live = !invoice.is_test && !invoice.cancelled_at;
+  const shipmentsKey = invoice.lines.map(line => line.kind).join(",") + invoice.paid_cents;
+
+  useEffect(() => {
+    if (!live) return;
+    let active = true;
+    void supabase.rpc("get_billing_folio_shipments", { p_store: storeId, p_folio: invoice.id }).then(({ data }) => {
+      if (active) setFolioShipments((data ?? []) as FolioShipment[]);
+    });
+    return () => { active = false; };
+  }, [storeId, invoice.id, live, shipmentsKey]);
+
+  async function shareWhatsApp() {
+    if (sharing || !live) return;
+    // La ventana se abre antes de esperar a la red para que el navegador no la bloquee.
+    const tab = window.open("", "_blank");
+    setSharing(true);
+    setFeedback(null);
+    try {
+      let link = token;
+      if (!link) {
+        const { data, error } = await supabase.rpc("get_luxury_folio_document_link", { p_store: storeId, p_id: invoice.id });
+        if (error || typeof data !== "string") throw new Error(error?.message || "No se pudo preparar el enlace de la factura.");
+        link = data;
+        setToken(data);
+      }
+      const invoiceUrl = folioDocumentUrl(link, invoice.agency);
+      const origin = publicOrigin || new URL(invoiceUrl).origin;
+      const message = trackingMessage(invoice, agencyName || "Factura", invoiceUrl, folioShipments, origin);
+      const phone = String(invoice.sender_contact?.phone || "").replace(/\D/g, "");
+      const url = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+      if (tab) { tab.opener = null; tab.location.replace(url); } else window.location.assign(url);
+    } catch (cause) {
+      tab?.close();
+      setFeedback({ error: true, text: cause instanceof Error ? cause.message : "No se pudo preparar el mensaje." });
+    } finally {
+      setSharing(false);
+    }
+  }
+
   const [packageContents, setPackageContents] = useState<Record<number, string>>({});
   const [printingLabels, setPrintingLabels] = useState(false);
   const shipments = invoice.lines.flatMap((line, index) =>
@@ -138,7 +203,17 @@ export default function LuxuryFolioDocumentActions({ storeId, invoice, canEdit, 
 
   return <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 print:hidden" aria-label="Documento de la factura">
     <h2 className="font-black text-[#102743]">Factura y enlace privado</h2>
+    {live && folioShipments.length > 0 && <ul className="space-y-1 rounded-lg bg-slate-50 p-3 text-sm" aria-label="Rastreo de los envíos">
+      {folioShipments.map(shipment => <li key={shipment.shipment_id} className="flex flex-wrap items-center gap-2">
+        <span className="font-semibold text-slate-700">Rastreo</span>
+        {shipment.tracking_code ? <a className="font-black text-blue-700 underline" target="_blank" rel="noopener noreferrer"
+          href={`/admin/shipping/${encodeURIComponent(shipment.shipment_id)}/invoice`}>{shipment.tracking_code}</a> : <span>—</span>}
+        {shipment.recipient_name && <span className="text-slate-600">· {shipment.recipient_name}</span>}
+      </li>)}
+    </ul>}
     <div className="flex flex-wrap gap-2">
+      {live && <button type="button" className={action + " border-emerald-600 bg-emerald-600 text-white"} disabled={sharing || dirty}
+        onClick={() => void shareWhatsApp()}>{sharing ? "Preparando…" : "Enviar por WhatsApp"}</button>}
       {!token && <button type="button" className={action} disabled={busy || dirty} onClick={() => void prepareDocument()}>
         {busy ? "Preparando…" : invoice.is_test ? "Descargar PDF de prueba" : "Preparar PDF y QR"}
       </button>}

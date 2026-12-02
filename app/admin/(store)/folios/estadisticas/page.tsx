@@ -1,5 +1,5 @@
-import FolioStatisticsPage from "@/components/admin/shipping/FolioStatisticsPage";
+import { redirect } from "next/navigation";
 
 export default function Page() {
-  return <FolioStatisticsPage />;
+  redirect("/admin/facturacion/estadisticas");
 }

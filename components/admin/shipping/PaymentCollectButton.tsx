@@ -25,6 +25,13 @@ export default function PaymentCollectButton({
     setShowHistory(false);
   };
 
+  if (shipment.billing_folio_id) {
+    return <span title="El precio y los cobros de este envío se gestionan en su folio."
+      className="inline-flex items-center justify-center rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-600">
+      Se cobra en Facturación
+    </span>;
+  }
+
   return (
     <>
       <button

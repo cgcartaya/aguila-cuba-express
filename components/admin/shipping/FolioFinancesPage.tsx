@@ -1,10 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useAdminAccess } from "@/hooks/useAdminAccess";
-import { useStore } from "@/hooks/useStore";
-import { canUseWfBilling } from "@/lib/admin/wf-billing";
-import { canAccessAdminPath } from "@/lib/admin/navigation-access";
+import BillingGate from "@/components/admin/shipping/BillingGate";
 import { supabase } from "@/lib/supabase";
 import { luxuryFolioServices } from "@/lib/luxury/folio-services";
 import LuxuryOutflowFields, {
@@ -36,21 +33,14 @@ const serviceNames: Record<string, string> = {
   ...Object.fromEntries(Object.entries(luxuryFolioServices).map(([key, service]) => [key, service.label])),
 };
 
-export default function FolioFinancesPage({ wf = false }: { wf?: boolean }) {
-  const { access, store, isSuperAdmin, loading } = useAdminAccess();
-  const { store: selected, loading: storeLoading } = useStore();
-  const agency = isSuperAdmin ? selected || store : store;
-  if (loading || storeLoading) return <p role="status" className="p-5">Cargando agencia…</p>;
-  const member = access?.storeMembership ?? null;
-  const allowed = wf ? canUseWfBilling(agency, member, isSuperAdmin) && (isSuperAdmin || ["OWNER", "ADMIN"].includes(member?.role ?? ""))
-    : agency?.slug === "luxury-travel-point" && agency.module_shipping_enabled
-      && canAccessAdminPath("/admin/folios/finanzas", member, isSuperAdmin);
-  if (!agency || !allowed) return <p className="p-6">Finanzas no está disponible para esta agencia o tu usuario.</p>;
-  return <FinanceReport key={agency.id} storeId={agency.id} wf={wf} />;
+export default function FolioFinancesPage() {
+  return <BillingGate manage unavailable="Finanzas no está disponible para esta agencia o tu usuario.">
+    {({ agency, standard }) => <FinanceReport key={agency.id} storeId={agency.id} agencyName={agency.name} wf={standard} />}
+  </BillingGate>;
 }
 
 const expensePageSize = 20;
-function FinanceReport({ storeId, wf }: { storeId: string; wf: boolean }) {
+function FinanceReport({ storeId, agencyName, wf }: { storeId: string; agencyName: string; wf: boolean }) {
   const [filters, setFilters] = useState({ from: "", until: "" });
   const [range, setRange] = useState(filters);
   const [shippingProviders, setShippingProviders] = useState<ShippingProviderReport[]>([]);
@@ -99,7 +89,7 @@ function FinanceReport({ storeId, wf }: { storeId: string; wf: boolean }) {
 
   return <main className="mx-auto max-w-6xl space-y-4 p-4 pb-24 sm:p-6">
     <header>
-      <h1 className="text-3xl font-black text-[#061b3a]">Finanzas de {wf ? "WF Cargo" : "Luxury"}</h1>
+      <h1 className="text-3xl font-black text-[#061b3a]">Finanzas de {agencyName}</h1>
       <p className="text-sm text-slate-600">Facturación por emisión. Cobros, pagos a proveedores y gastos por fecha del movimiento.</p>
     </header>
     <form className={financePanel + " flex flex-wrap items-end gap-3"} onSubmit={event => {

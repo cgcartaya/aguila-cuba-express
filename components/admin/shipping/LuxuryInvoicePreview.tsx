@@ -24,6 +24,8 @@ import type { ShippingRate, ShippingServiceType, ShippingTrip } from "@/lib/ship
 
 type Props = Omit<ComponentProps<typeof CustomerRecipientPicker>, "onApply"> & {
   wf?: boolean;
+  agencyName?: string;
+  publicOrigin?: string | null;
   trips: ShippingTrip[];
   services: ShippingServiceType[];
   rates: ShippingRate[];
@@ -141,7 +143,7 @@ function lineCents(line: Line, eligible = 0) {
 }
 
 export default function LuxuryInvoicePreview({
-  trips, services, rates, wf = false, ...picker
+  trips, services, rates, wf = false, agencyName = "", publicOrigin = null, ...picker
 }: Props) {
   const [tripId, setTripId] = useState("");
   const [contact, setContact] = useState<CustomerSelection | null>(null);
@@ -663,6 +665,7 @@ export default function LuxuryInvoicePreview({
         invoice={saved} initialStatusAction={quickStatusAction} methods={methods} onSettings={setFolioSettings} onUpdate={setSaved}
         onEdit={!editing && !lines.length ? startEdit : undefined} />}
       <LuxuryFolioDocumentActions key={saved.id} storeId={picker.storeId} invoice={wf ? { ...saved, agency: "wf-cago" } : saved} onUpdate={setSaved}
+        agencyName={agencyName} publicOrigin={publicOrigin}
         canEdit={Boolean(folioSettings && !saved.is_test && !saved.cancelled_at && !folioIsClosed(saved, folioSettings))} />
       {folioSettings?.canManage && !saved.is_test && <LuxuryFolioSupplierCosts key={saved.id} storeId={picker.storeId} invoice={saved}
         canEditCost={!saved.cancelled_at && !folioIsClosed(saved, folioSettings)} />}

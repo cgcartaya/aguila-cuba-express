@@ -2,10 +2,9 @@
 
 import Image from "next/image";
 import { useEffect, useState } from "react";
-import { useAdminAccess } from "@/hooks/useAdminAccess";
-import { useStore } from "@/hooks/useStore";
-import { canUseWfBilling } from "@/lib/admin/wf-billing";
-import { canAccessAdminPath } from "@/lib/admin/navigation-access";
+import BillingGate from "@/components/admin/shipping/BillingGate";
+import type { AccessStore } from "@/lib/admin/access";
+import { luxuryFolioServices } from "@/lib/luxury/folio-services";
 import { supabase } from "@/lib/supabase";
 
 type Entry = { label: string; count: number; cents: number };
@@ -22,24 +21,18 @@ const serviceLabels: Record<string, string> = {
   shipment: "Envíos", product: "Tienda física", customs: "Cargos aduanales",
   discount: "Descuentos", rounding: "Ajustes de centavos",
   passport: "Pasaportes", remittance: "Remesas externas", other: "Otros servicios",
+  pickup: "Recogida a domicilio", surcharge: "Suplementos", tax: "Impuestos",
+  ...Object.fromEntries(Object.entries(luxuryFolioServices).map(([key, service]) => [key, service.label])),
 };
 const panel = "rounded-2xl border border-slate-200 bg-white p-4 sm:p-5";
 
-export default function FolioStatisticsPage({ wf = false }: { wf?: boolean }) {
-  const { access, store, isSuperAdmin, loading } = useAdminAccess();
-  const { store: selected, loading: storeLoading } = useStore();
-  const agency = isSuperAdmin ? selected || store : store;
-
-  if (loading || storeLoading) return <p className="p-6" role="status">Cargando agencia…</p>;
-  const member = access?.storeMembership ?? null;
-  const allowed = wf ? canUseWfBilling(agency, member, isSuperAdmin)
-    : agency?.slug === "luxury-travel-point" && agency.module_shipping_enabled
-      && canAccessAdminPath("/admin/folios/estadisticas", member, isSuperAdmin);
-  if (!agency || !allowed) return <p className="p-6">Estadísticas no está disponible para esta agencia o tu usuario.</p>;
-  return <StatisticsReport key={agency.id} storeId={agency.id} />;
+export default function FolioStatisticsPage() {
+  return <BillingGate unavailable="Estadísticas no está disponible para esta agencia o tu usuario.">
+    {({ agency, profile }) => <StatisticsReport key={agency.id} storeId={agency.id} agency={agency} luxury={profile === "luxury"} />}
+  </BillingGate>;
 }
 
-function StatisticsReport({ storeId }: { storeId: string }) {
+function StatisticsReport({ storeId, agency, luxury }: { storeId: string; agency: AccessStore; luxury: boolean }) {
   const [from, setFrom] = useState("");
   const [until, setUntil] = useState("");
   const [range, setRange] = useState({ from: "", until: "" });
@@ -73,8 +66,10 @@ function StatisticsReport({ storeId }: { storeId: string }) {
 
   return <main className="mx-auto max-w-6xl space-y-5 p-4 pb-24 sm:p-6">
     <header className="flex flex-wrap items-center gap-4">
-      <Image src="/luxury/footer-logo-transparent.webp" alt="Luxury Travel Point" width={1008} height={659}
+      {luxury ? <Image src="/luxury/footer-logo-transparent.webp" alt={agency.name} width={1008} height={659}
         className="h-20 w-auto object-contain" />
+        // eslint-disable-next-line @next/next/no-img-element -- logo de la agencia en su propio dominio de almacenamiento
+        : agency.logo_url ? <img src={agency.logo_url} alt={agency.name} className="h-20 w-auto object-contain" /> : null}
       <div>
       <h1 className="text-3xl font-black text-[#061b3a]">Estadísticas de folios</h1>
       <p className="mt-1 text-sm text-slate-600">Cobros registrados en Folios. El período se basa en la fecha de emisión de la factura.</p>
@@ -97,7 +92,7 @@ function StatisticsReport({ storeId }: { storeId: string }) {
       <dl className="grid grid-cols-1 divide-y divide-white/15 rounded-2xl border border-amber-600 bg-[#061b3a] text-white sm:grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-y-0">
         {[
           ["Facturado", usd(result.billed), result.count + " folios"],
-          ["Cobrado", usd(result.paid), "Pagos registrados"],
+          ["Cobrado de lo emitido", usd(result.paid), "Pagos de los folios del período"],
           ["Por cobrar", usd(result.due), result.openCount + " folios con saldo"],
           ["Sin registro de pago", usd(result.unrecorded), result.unrecordedCount + " folios"],
         ].map(([label, value, note]) => <div key={label} className="min-w-0 px-5 py-5">

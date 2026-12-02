@@ -44,37 +44,40 @@ test('grouping does not mutate source sections or duplicate links across renders
  const links=nav.getVisibleAdminSections(store,true).flatMap(s=>s.links.map(l=>l.href));assert.equal(new Set(links).size,links.length);
 });
 
-test('folios has its own Luxury-only menu and follows folio staff permissions', () => {
- const luxury = {...store,slug:'luxury-travel-point'};
- const owner = {role:'OWNER',active:true};
- const section = nav.getVisibleAdminSections(luxury,false,owner).find(item=>item.title==='Folios');
- assert.equal(section.links[0].href,'/admin/folios');
- assert.equal(nav.getVisibleAdminSections(store,false,owner).some(item=>item.title==='Folios'),false);
- assert.equal(nav.getVisibleAdminSections({...luxury,module_shipping_enabled:false},false,owner).some(item=>item.title==='Folios'),false);
+test('billing is one general menu gated by the billing module, not by store slug', () => {
+ const luxury = {...store,id:'luxury',slug:'luxury-travel-point',module_billing_enabled:true};
+ const owner = {store_id:'luxury',role:'OWNER',active:true};
+ const section = nav.getVisibleAdminSections(luxury,false,owner).find(item=>item.title==='Facturación');
+ assert.equal(section.links[0].href,'/admin/facturacion');
+ assert.equal(nav.getVisibleAdminSections(luxury,false,owner).some(item=>item.title==='Folios'),false);
+ assert.equal(nav.getVisibleAdminSections({...store,id:'luxury'},false,owner).some(item=>item.title==='Facturación'),false);
+ assert.equal(nav.getVisibleAdminSections({...luxury,module_shipping_enabled:false},false,owner).some(item=>item.title==='Facturación'),false);
  assert.equal(navigationAccess.canAccessAdminPath('/admin/folios',{role:'ASSIGNER',active:true}),false);
+ assert.equal(navigationAccess.canAccessAdminPath('/admin/facturacion/finanzas',{role:'OPERATIONS',active:true}),false);
 });
 
 test('provider entries share a directory and follow the active agency and user permissions', () => {
-  const luxury = { ...store, id: 'luxury', slug: 'luxury-travel-point' };
+  const luxury = { ...store, id: 'luxury', slug: 'luxury-travel-point', module_billing_enabled: true };
   const owner = { store_id: luxury.id, role: 'OWNER', active: true };
   const hrefs = (agency, member, superAdmin = false) => nav.getVisibleAdminSections(agency, superAdmin, member)
     .flatMap(section => section.links.map(link => link.href));
   const path = '/admin/settings/providers';
-  const folios = path + '?uso=folios';
+  const folios = '/admin/facturacion/proveedores';
 
   assert.ok(hrefs(luxury, owner).includes(path));
   assert.ok(hrefs(luxury, owner).includes(folios));
   assert.ok(hrefs(luxury, { ...owner, permissions: { 'shipping.settings': false } }).includes(folios));
-  assert.ok(hrefs({ ...luxury, slug: 'agency' }, owner).includes(path));
-  assert.equal(hrefs({ ...luxury, slug: 'agency' }, owner).includes(folios), false);
+  assert.ok(hrefs({ ...luxury, slug: 'agency' }, owner).includes(folios));
+  assert.ok(hrefs({ ...luxury, module_billing_enabled: false }, owner).includes(path));
+  assert.equal(hrefs({ ...luxury, module_billing_enabled: false }, owner).includes(folios), false);
   assert.equal(hrefs({ ...luxury, id: 'other' }, owner).includes(path), false);
   assert.equal(hrefs(luxury, { ...owner, role: 'OPERATIONS' }).includes(path), false);
   assert.equal(hrefs({ ...luxury, module_shipping_enabled: false }, null, true).includes(path), false);
 });
 
 
-test('WF Cargo billing entry is tenant-scoped and requires permission to create shipments', () => {
-  const wf = { ...store, id: 'wf', slug: wfHosts.wfCargoStoreSlug };
+test('billing entry is tenant-scoped and requires permission to create shipments', () => {
+  const wf = { ...store, id: 'wf', slug: wfHosts.wfCargoStoreSlug, module_billing_enabled: true };
   const operator = { store_id: wf.id, role: 'OPERATIONS', active: true };
   const hasBilling = (agency, member, superAdmin = false) =>
     nav.getVisibleAdminSections(agency, superAdmin, member)
@@ -91,7 +94,9 @@ test('WF Cargo billing entry is tenant-scoped and requires permission to create 
   assert.equal(hasBilling(wf, { ...operator, store_id: 'other' }), false);
   assert.equal(hasBilling(wf, { ...operator, permissions: { 'shipping.create': false } }), false);
   assert.equal(hasBilling({ ...wf, module_shipping_enabled: false }, null, true), false);
+  // Cualquier agencia con el módulo activo puede usarlo; sin el módulo, ninguna.
   for (const slug of ['aguila', 'alvarez-travel', 'luxury-travel-point']) {
-    assert.equal(hasBilling({ ...wf, slug }, null, true), false);
+    assert.equal(hasBilling({ ...wf, slug }, null, true), true);
+    assert.equal(hasBilling({ ...wf, slug, module_billing_enabled: false }, null, true), false);
   }
 });
