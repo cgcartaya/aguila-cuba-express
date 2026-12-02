@@ -289,8 +289,8 @@ begin
       continue;
     end if;
 
-    price := line_cents / 100.0;
-    paid := alloc / 100.0;
+    price := round(line_cents / 100.0, 2);
+    paid := round(alloc / 100.0, 2);
     if found then
       update public.shipments set
         service_price = price, weight_subtotal = price, amount_paid = paid, balance_due = price - paid,
