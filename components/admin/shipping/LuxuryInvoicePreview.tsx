@@ -165,7 +165,7 @@ export default function LuxuryInvoicePreview({
   const [products, setProducts] = useState<PhysicalProductLine[]>([]);
   const [showCustomsCatalog, setShowCustomsCatalog] = useState(false);
   const [customsShipmentId, setCustomsShipmentId] = useState<string | null>(null);
-  const [customs, setCustoms] = useState<CustomsCharge[]>([]);
+  const [customs, setCustoms] = useState<(CustomsCharge & { weight?: string })[]>([]);
   const [lineError, setLineError] = useState("");
   const [issuedOn, setIssuedOn] = useState("");
   const [customerDueOn, setCustomerDueOn] = useState("");
@@ -459,7 +459,12 @@ export default function LuxuryInvoicePreview({
     setAdjustmentAmount("");
   };
   const sameCustomer = !customer || contact?.customer_id === customer.id;
-  const quantity = Number(units);
+  const usesCustomsWeight = wf && service?.billing_mode === "per_lb";
+  const customsWeight = usesCustomsWeight
+    ? customs.reduce((total, charge) => total + Math.round(Number(charge.weight ?? 0) * 100), 0) / 100 : 0;
+  const validCustomsWeight = !usesCustomsWeight || customs.every(charge =>
+    !charge.weight || /^\d+(?:\.\d{1,2})?$/.test(charge.weight) && Number(charge.weight) <= 100000);
+  const quantity = usesCustomsWeight ? (Math.round(Number(units) * 100) + Math.round(customsWeight * 100)) / 100 : Number(units);
   const isOffer = !wf && Boolean(service?.code.startsWith("luxury-offer-"));
   const regularRate = rate && isOffer ? luxuryOfferRegularRate(rate, rates, availableServices) : undefined;
   const durable = Boolean(service?.code.endsWith("-durable"));
@@ -473,7 +478,7 @@ export default function LuxuryInvoicePreview({
   const remittanceFee = !wf && validRemittance ? remittanceFeeCents(principal) : 0;
   const validBoxWeight = !boxWeight || (quantity === 1 && Number(boxWeight) >= 0.01 && Number(boxWeight) <= 100000
     && Math.abs(Number(boxWeight) * 100 - Math.round(Number(boxWeight) * 100)) < 0.000001);
-  const validQuantity = Number.isFinite(quantity) && quantity > 0 && (!fixed || Number.isInteger(quantity));
+  const validQuantity = validCustomsWeight && Number(units) >= 0 && quantity <= 100000 && Number.isFinite(quantity) && quantity > 0 && (!fixed || Number.isInteger(quantity));
 
   function closeCustomsEditor() {
     setCustomsShipmentId(null);
@@ -529,6 +534,11 @@ export default function LuxuryInvoicePreview({
           <input className={field} type="number" min="0.01" step="0.01" value={charge.amount || ""}
             onChange={event => { const amount = Number(event.target.value); setCustoms(current => current.map((item, i) => i === index ? { ...item, amount } : item)); }} />
         </label>
+        {usesCustomsWeight && !customsShipmentId && <label className="text-sm font-bold sm:col-span-2">
+          Peso total del artículo (lb) · {service?.name}
+          <input className={field} type="number" min="0" max="100000" step="0.01" value={charge.weight ?? ""}
+            onChange={event => { const weight = event.target.value; setCustoms(current => current.map((item, i) => i === index ? { ...item, weight } : item)); }} />
+        </label>}
         <button type="button" className="rounded-lg border px-3 py-2" onClick={() => setCustoms(current => current.filter((_, i) => i !== index))}>Quitar</button>
       </div>)}
       <div className="flex flex-wrap gap-2">
@@ -842,12 +852,12 @@ export default function LuxuryInvoicePreview({
         <LuxuryFolioRecipientSelect key={contact?.customer_id} storeId={picker.storeId} label={wf ? "Destinatario de este envío" : "Destinatario de este envío (opcional)"}
           recipients={recipients} value={recipientId} onSelect={setRecipientId} onAdd={selectDirectoryRecipient} />
         <label className="block text-sm font-bold">Modalidad
-          <select className={field} value={serviceId} onChange={event => { setServiceId(event.target.value); setUnits("1"); setCargoType("general"); setBoxWeight(""); }}>
+          <select className={field} value={serviceId} onChange={event => { setServiceId(event.target.value); setUnits(wf && availableServices.find(item => item.id === event.target.value)?.billing_mode === "per_lb" ? "" : "1"); setCargoType("general"); setBoxWeight(""); }}>
             <option value="">Selecciona una modalidad</option>
             {availableServices.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
         </label>
-        {service && <label className="block text-sm font-bold">{fixed ? (wf ? "Cantidad" : "Cantidad de cajas") : "Peso en libras"}
+        {service && <label className="block text-sm font-bold">{fixed ? (wf ? "Cantidad" : "Cantidad de cajas") : usesCustomsWeight ? "Peso restante del paquete (lb)" : "Peso en libras"}
           <input className={field} type="number" min={fixed ? "1" : "0.01"} step={fixed ? "1" : "0.01"}
             value={units} onChange={event => setUnits(event.target.value)} />
         </label>}
@@ -884,6 +894,11 @@ export default function LuxuryInvoicePreview({
             onUseWeight={fixed ? undefined : weight => setUnits(String(weight))} />
         </details>}
         {customsEditor}
+        {usesCustomsWeight && <p className="text-sm sm:col-span-2" aria-live="polite">
+          Escribe en el peso restante solo las libras que aún no incluiste en los artículos con arancel.
+          {validQuantity && Number.isFinite(price) && <> Peso facturable: {quantity} lb · Flete {currency.format(Math.round(quantity * price * 100) / 100)}.</>}
+          {!validCustomsWeight && " Revisa el peso de los artículos: admite hasta dos decimales."}
+        </p>}
         <button type="button" className={button}
           disabled={!sameCustomer
             || (wf && !recipient?.country_id) || !validProducts || !service || !Number.isFinite(price) || price <= 0 || !validQuantity
