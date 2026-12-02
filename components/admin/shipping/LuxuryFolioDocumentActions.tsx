@@ -27,6 +27,15 @@ export default function LuxuryFolioDocumentActions({ storeId, invoice, canEdit, 
   const [feedback, setFeedback] = useState<{ error: boolean; text: string } | null>(null);
   const dirty = JSON.stringify(details) !== JSON.stringify(folioDocumentInfo(invoice).details);
 
+  async function documentInvoice(): Promise<Folio> {
+    if (invoice.agency !== "wf-cago" || !invoice.is_test) return invoice;
+    const { data, error } = await supabase.rpc("get_wf_test_folio_recipient_contacts", { p_store: storeId, p_id: invoice.id });
+    if (error || !data) throw new Error(error?.message || "No se pudo actualizar el destinatario del folio de prueba.");
+    const updated = { ...invoice, recipient_contacts: data as Folio["recipient_contacts"] };
+    onUpdate(updated);
+    return updated;
+  }
+
   async function prepareDocument() {
     if (busy) return;
     setBusy(true);
@@ -46,7 +55,7 @@ export default function LuxuryFolioDocumentActions({ storeId, invoice, canEdit, 
         image.close();
         const png = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/png"));
         if (!png) throw new Error("No se pudo convertir el logo.");
-        const pdf = await createLuxuryFolioPdf(invoice, new Uint8Array(await png.arrayBuffer()));
+        const pdf = await createLuxuryFolioPdf(await documentInvoice(), new Uint8Array(await png.arrayBuffer()));
         const url = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
         const link = document.createElement("a");
         link.href = url;
@@ -74,7 +83,7 @@ export default function LuxuryFolioDocumentActions({ storeId, invoice, canEdit, 
     tab.opener = null;
     try {
       const { createWfFolioLabels } = await import("@/lib/luxury/wf-folio-label");
-      const url = URL.createObjectURL(createWfFolioLabels(invoice));
+      const url = URL.createObjectURL(createWfFolioLabels(await documentInvoice()));
       tab.location.replace(url);
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (cause) {

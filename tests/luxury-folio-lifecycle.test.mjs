@@ -821,6 +821,15 @@ test('Luxury operational folios preserve their number, payments and audit throug
       const nextExample = await writeTest(randomUUID());
       assert.equal(nextExample.recipient_contacts[wfRecipient].address, 'Dirección nueva');
       assert.equal(nextExample.recipient_contacts[wfRecipient].municipality, 'Cruces');
+      await db.exec('reset role');
+      await runMigration('20261202001500_wf_test_folio_current_recipients');
+      await asUser(owner);
+      const currentContacts = id => scalar('get_wf_test_folio_recipient_contacts($1,$2)', [wf,id]);
+      assert.equal((await currentContacts(testId))[wfRecipient].address, 'Dirección nueva');
+      await assert.rejects(currentContacts(billed.id), /no se encontró/i);
+      await asUser(outsider);
+      await assert.rejects(currentContacts(testId), /no tienes acceso/i);
+      await asUser(owner);
       assert.equal((await period()).find(row => row.provider_id === fergo).pending, 1);
       await assert.rejects(scalar('delete_wf_test_folio($1,$2)', [wf, billed.id]), /no se encontró/i);
       await scalar('delete_wf_test_folio($1,$2)', [wf, testId]);
