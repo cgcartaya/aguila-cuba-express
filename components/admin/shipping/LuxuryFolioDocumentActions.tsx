@@ -6,6 +6,7 @@ import {
   folioDocumentInfo, folioDocumentNumber, folioDocumentPath, folioDocumentUrl, luxuryFolioLogo, wfFolioLogo,
   type FolioDocumentDetails,
 } from "@/lib/luxury/folio-document";
+import type { WfPackageLabel } from "@/lib/luxury/wf-folio-label";
 import type { Folio } from "./LuxuryInvoicePreview";
 
 const field = "mt-1 w-full rounded-lg border border-slate-300 px-3 py-2";
@@ -21,6 +22,10 @@ const toggles: [Toggle, string][] = [
 export default function LuxuryFolioDocumentActions({ storeId, invoice, canEdit, onUpdate }: {
   storeId: string; invoice: Folio; canEdit: boolean; onUpdate: (invoice: Folio) => void;
 }) {
+  const [packageContents, setPackageContents] = useState<Record<number, string>>({});
+  const [printingLabels, setPrintingLabels] = useState(false);
+  const shipments = invoice.lines.flatMap((line, index) =>
+    line.kind === "shipment" && (line.recipientId || line.destination) ? [{ line, index }] : []);
   const [token, setToken] = useState("");
   const [details, setDetails] = useState<FolioDocumentDetails>(() => folioDocumentInfo(invoice).details);
   const [busy, setBusy] = useState(false);
@@ -75,20 +80,30 @@ export default function LuxuryFolioDocumentActions({ storeId, invoice, canEdit, 
   }
 
   async function openLabels() {
+    if (printingLabels) return;
     const tab = window.open("", "_blank");
     if (!tab) {
       setFeedback({ error: true, text: "Permite las ventanas emergentes para abrir la etiqueta." });
       return;
     }
     tab.opener = null;
+    setPrintingLabels(true);
+    setFeedback(null);
     try {
       const { createWfFolioLabels } = await import("@/lib/luxury/wf-folio-label");
-      const url = URL.createObjectURL(createWfFolioLabels(await documentInvoice()));
+      const document = await documentInvoice();
+      const { data, error } = await supabase.rpc("prepare_wf_folio_package_labels", {
+        p_store: storeId, p_folio: invoice.id, p_contents: packageContents,
+      });
+      if (error || !Array.isArray(data)) throw new Error(error?.message || "No se pudieron preparar las etiquetas.");
+      const url = URL.createObjectURL(await createWfFolioLabels(document, data as WfPackageLabel[]));
       tab.location.replace(url);
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (cause) {
       tab.close();
       setFeedback({ error: true, text: cause instanceof Error ? cause.message : "No se pudo preparar la etiqueta." });
+    } finally {
+      setPrintingLabels(false);
     }
   }
 
@@ -127,14 +142,26 @@ export default function LuxuryFolioDocumentActions({ storeId, invoice, canEdit, 
       {!token && <button type="button" className={action} disabled={busy || dirty} onClick={() => void prepareDocument()}>
         {busy ? "Preparando…" : invoice.is_test ? "Descargar PDF de prueba" : "Preparar PDF y QR"}
       </button>}
-      {invoice.agency === "wf-cago" && invoice.lines.some(line => line.kind === "shipment" && (line.recipientId || line.destination))
-        && <button type="button" className={action} onClick={() => void openLabels()}>Imprimir etiquetas 4 × 6</button>}
       {token && !dirty && <>
         <a className={action} href={folioDocumentPath(token)} target="_blank" rel="noopener noreferrer">Abrir e imprimir PDF</a>
         <a className={action} href={folioDocumentPath(token) + "?descargar=1"}>Descargar PDF</a>
         <button type="button" className={action} onClick={() => void copyLink()}>Copiar enlace privado</button>
       </>}
     </div>
+    {invoice.agency === "wf-cago" && !invoice.cancelled_at && shipments.length > 0 && <details className="border-t pt-3">
+      <summary className="cursor-pointer font-semibold">Etiquetas de paquete 4 × 6</summary>
+      <div className="space-y-3 pt-2">
+        {shipments.map(({ line, index }, position) => <label key={index} className="block text-sm font-bold">
+          Contenido del paquete {position + 1} · {line.description}
+          <textarea className={field} rows={2} maxLength={4000} value={packageContents[index] ?? ""}
+            placeholder="Si lo dejas vacío, se usan los artículos vinculados al envío."
+            onChange={event => setPackageContents(current => ({ ...current, [index]: event.target.value }))} />
+        </label>)}
+        <button type="button" className={action} disabled={printingLabels} onClick={() => void openLabels()}>
+          {printingLabels ? "Preparando etiquetas…" : "Imprimir etiquetas 4 × 6"}
+        </button>
+      </div>
+    </details>}
     {token && !dirty && <details className="text-sm">
       <summary className="cursor-pointer font-semibold">Ver enlace para compartir</summary>
       <label className="block pt-2">Cualquier persona con el enlace puede consultar esta factura.

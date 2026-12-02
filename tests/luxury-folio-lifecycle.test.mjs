@@ -837,6 +837,22 @@ test('Luxury operational folios preserve their number, payments and audit throug
       assert.equal(await scalar('(select next_number from private.luxury_folio_sequences where store_id=$1)', [wf]), nextBefore);
       assert.equal(await scalar('(select count(*) from luxury_service_folios where id=$1)', [testId]), 0);
       await asUser(owner);
+      await db.exec('reset role');
+      await runMigration('20261202003000_wf_folio_package_labels');
+      await asUser(outsider);
+      await assert.rejects(scalar('prepare_wf_folio_package_labels($1,$2,$3::jsonb)', [wf,billed.id,'{}']), /no tienes acceso/i);
+      await asUser(owner);
+      const labels = await scalar('prepare_wf_folio_package_labels($1,$2,$3::jsonb)', [
+        wf,billed.id,JSON.stringify({ 0: 'Ropa y aseo', 1: 'Alimentos' }),
+      ]);
+      assert.equal(labels.length, 2);
+      assert.notEqual(labels[0].token,labels[1].token);
+      await assert.rejects(scalar('read_wf_folio_package_label($1)', [labels[0].token]), /permission denied/i);
+      await db.exec('reset role; set role service_role');
+      const publicLabel = await scalar('read_wf_folio_package_label($1)', [labels[0].token]);
+      assert.deepEqual(Object.keys(publicLabel).sort(), ['code','contents','service','test']);
+      assert.equal(publicLabel.contents,'Ropa y aseo');
+      await asUser(owner);
       const privateToken = await scalar('get_luxury_folio_document_link($1,$2)', [wf, billed.id]);
       await db.exec('reset role; set role service_role');
       const publicInvoice = await readDocument(privateToken);
