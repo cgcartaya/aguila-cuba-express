@@ -42,6 +42,10 @@
 .capabilities { display: flex; flex-wrap: wrap; gap: 12px 20px; margin-top: 27px; color: #d5e8e8; font-size: 12px; font-weight: 650; }
 .capabilities span { display: inline-flex; align-items: center; gap: 6px; }
 .capabilities svg { color: var(--mint); }
+.stats { display: flex; flex-wrap: wrap; gap: 14px 40px; margin: 34px 0 0; padding-top: 24px; border-top: 1px solid #c9fff02e; max-width: 640px; }
+.stats div { display: flex; flex-direction: column-reverse; gap: 2px; }
+.stats dt { margin: 0; color: #b2c8d2; font-size: 13px; font-weight: 650; }
+.stats dd { margin: 0; color: #fff; font-size: clamp(28px, 3.2vw, 40px); font-weight: 850; letter-spacing: -.04em; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .journey { margin-top: clamp(66px, 8vw, 112px); padding: 23px 24px 17px; border: 1px solid #c9fff03b; border-radius: 24px; background: linear-gradient(135deg,#081d31f5,#092f45de); box-shadow: 0 20px 70px #0007, inset 0 1px #ffffff17; backdrop-filter: blur(18px); }
 .journeyHeader { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 22px; }
 .journeyKicker { display: flex; align-items: center; gap: 8px; font-size: 10px; letter-spacing: .16em; color: var(--mint); font-weight: 800; }
@@ -87,6 +91,10 @@
   .intro>p { font-size: 15px; line-height: 1.6; }
   .actions a { width: 100%; min-height: 49px; }
   .capabilities { gap: 10px 15px; font-size: 11px; }
+  .stats { gap: 14px 22px; margin-top: 26px; padding-top: 18px; }
+  .stats div { flex: 1 1 40%; }
+  .stats dt { font-size: 11px; }
+  .stats dd { font-size: 26px; }
   .journey { margin-top: 44px; padding: 17px 12px 13px; border-radius: 18px; }
   .journeyHeader { align-items: flex-start; margin-bottom: 14px; gap: 10px; }
   .journeyHeader h2 { font-size: 20px; }

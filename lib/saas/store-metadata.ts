@@ -193,9 +193,9 @@ export function getStorefrontCanonicalUrl(store: StoreMetadataRow) {
 }
 
 export function buildPerlaMetadata(): Metadata {
-  const title = "Perla Marketplace | Tiendas, restaurantes y envíos conectados";
+  const title = "Perla Marketplace | Plataforma para agencias de envío y tiendas online";
   const description =
-    "Conecta tu tienda online, restaurante o agencia de envíos con Perla Marketplace. Explora módulos, demos y soluciones para administrar tu negocio.";
+    "Cotiza, factura y rastrea envíos, vende online y administra pedidos e inventario con tu propia marca. Plan Básico desde $40/mes.";
 
   return {
     metadataBase: new URL("https://perlamarketplace.com"),
