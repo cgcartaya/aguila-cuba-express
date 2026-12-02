@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, FileText, MapPin, MessageCircle, Phone, Tag, Wallet } from "lucide-react";
+import { ArrowLeft, FileText, MapPin, MessageCircle, Phone, Tag } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { supabase } from "@/lib/supabase";
 import { createPackageLabelsPdf, type FolioPackage } from "@/lib/billing/package-labels";
@@ -10,6 +10,7 @@ import {
 } from "@/lib/luxury/folio-document";
 import type { Folio } from "@/components/admin/shipping/LuxuryInvoicePreview";
 import FolioPackagesPanel from "./FolioPackagesPanel";
+import { folioDocumentToken, folioPdfPath, folioWhatsAppUrl, openInNewTab, whatsAppDigits } from "@/lib/billing/folio-share";
 
 const card = "rounded-2xl border border-slate-200 bg-white";
 const pillBase = "inline-flex min-h-10 items-center gap-2 rounded-xl border px-3.5 text-sm font-bold disabled:opacity-50";
@@ -26,7 +27,6 @@ function status(invoice: Folio) {
   return { label: "Pendiente", tone: "bg-amber-50 text-amber-700 ring-amber-200" };
 }
 
-const scrollTo = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
 
 /** Vista del folio guardado al estilo "factura de un vistazo". */
 export default function FolioOverview({ storeId, invoice, agencyName, publicOrigin, onBack, aside, children }: {
@@ -37,6 +37,8 @@ export default function FolioOverview({ storeId, invoice, agencyName, publicOrig
   const [loading, setLoading] = useState(true);
   const [printing, setPrinting] = useState(false);
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState<"" | "pdf" | "whatsapp">("");
+  const [token, setToken] = useState("");
   const document = invoice as unknown as FolioDocument;
   const editable = !invoice.cancelled_at;
   const shipmentsKey = invoice.lines.map(line => `${line.kind}:${line.units}:${line.recipientId ?? ""}`).join("|");
@@ -81,12 +83,48 @@ export default function FolioOverview({ storeId, invoice, agencyName, publicOrig
     }
   }
 
+  const live = !invoice.is_test && !invoice.cancelled_at;
+
+  async function openPdf() {
+    if (busy) return;
+    setBusy("pdf");
+    setError("");
+    try {
+      await openInNewTab(async () => {
+        const link = token || await folioDocumentToken(storeId, invoice.id);
+        setToken(link);
+        return folioPdfPath(link);
+      });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "No se pudo abrir la factura.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function sendWhatsApp() {
+    if (busy) return;
+    setBusy("whatsapp");
+    setError("");
+    try {
+      await openInNewTab(async () => {
+        const result = await folioWhatsAppUrl({ storeId, invoice, agencyName, publicOrigin, token });
+        setToken(result.token);
+        return result.url;
+      });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "No se pudo preparar el mensaje.");
+    } finally {
+      setBusy("");
+    }
+  }
+
   const state = status(invoice);
   const paid = invoice.paid_cents ?? 0;
   const balance = Math.max(invoice.total_cents - paid, 0);
   const discount = -(folioTotals(invoice).find(([label]) => label === "Descuentos")?.[1] ?? 0);
   const sender = invoice.sender_contact ?? {};
-  const senderPhone = String(sender.phone ?? "").replace(/\D/g, "");
+  const senderPhone = whatsAppDigits(sender.phone);
   const recipients = [...new Map(invoice.lines.filter(line => line.destination || line.recipientId)
     .map(line => [line.recipientId || line.destination, folioRecipientContact(document, line as never)])).values()];
   const concepts = invoice.lines.filter(line => !totalsKinds.has(line.kind));
@@ -156,16 +194,16 @@ export default function FolioOverview({ storeId, invoice, agencyName, publicOrig
         </div>
       </div>
 
-      {/* Acciones */}
+      {/* Acciones: cada botón hace la acción directamente */}
       <div className="mt-4 flex flex-wrap gap-2">
-        <button type="button" className={pillPrimary} onClick={() => scrollTo("folio-documento")}>
-          <FileText size={16} aria-hidden="true" />Factura</button>
+        <button type="button" className={pillPrimary} disabled={!live || busy === "pdf"} onClick={() => void openPdf()}
+          title={live ? "Abrir el PDF de la factura" : "Disponible en folios activos"}>
+          <FileText size={16} aria-hidden="true" />{busy === "pdf" ? "Abriendo…" : "Factura PDF"}</button>
         <button type="button" className={pill} disabled={!packages.length || printing} onClick={() => void print(packages)}>
           <Tag size={16} aria-hidden="true" />{printing ? "Preparando…" : `Etiquetas (${packages.length})`}</button>
-        <button type="button" className={pill} onClick={() => scrollTo("folio-documento")}>
-          <MessageCircle size={16} aria-hidden="true" />WhatsApp</button>
-        <button type="button" className={pill} onClick={() => scrollTo("folio-cobro")}>
-          <Wallet size={16} aria-hidden="true" />Cobro y estado</button>
+        <button type="button" className={pill + " text-emerald-700"} disabled={!live || busy === "whatsapp"} onClick={() => void sendWhatsApp()}
+          title={senderPhone ? `Enviar factura y rastreo al ${sender.phone}` : "El remitente no tiene teléfono: elegirás el chat en WhatsApp"}>
+          <MessageCircle size={16} aria-hidden="true" />{busy === "whatsapp" ? "Preparando…" : "Enviar por WhatsApp"}</button>
       </div>
       {error && <p role="alert" className="mt-3 text-sm font-bold text-red-700">{error}</p>}
     </section>
