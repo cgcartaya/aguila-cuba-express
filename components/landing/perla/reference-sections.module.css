@@ -268,3 +268,20 @@
 .explorerExample{font-size:9px}
 }
 @media(prefers-reduced-motion:reduce){.explorerPanel{animation:none}.explorerTab,.explorerTabArrow,.explorerDemo{transition:none;transform:none!important}}
+
+/* Planes con precio (Básico / Pro) */
+.planGridTwo { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 860px; margin: 0 auto; }
+.planGridTwo .planCard { display: flex; flex-direction: column; padding: 26px 26px 22px; }
+.planGridTwo .planPrice { justify-content: flex-start; gap: 4px; align-items: baseline; padding: 12px 16px; font-size: 34px; }
+.planPrice small { font-size: 15px; font-weight: 700; color: var(--muted, #38445c); letter-spacing: 0; }
+.planFeatures { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 11px; }
+.planFeatures li { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 1.45; }
+.planFeatures svg { flex: 0 0 auto; margin-top: 2px; color: var(--accent, #0d5394); }
+.planCardNote { margin: 18px 0 0; font-size: 13px; line-height: 1.5; color: var(--muted, #38445c); }
+.planGridTwo .planCard > a { margin-top: auto; min-height: 46px; font-size: 15px; }
+.planGridTwo .planCardNote { margin-bottom: 18px; }
+@media (max-width: 700px) {
+  .planGridTwo { grid-template-columns: 1fr; max-width: 420px; }
+  .planGridTwo .planCard { padding: 22px 20px 20px; }
+  .planGridTwo .planPrice { font-size: 30px; }
+}

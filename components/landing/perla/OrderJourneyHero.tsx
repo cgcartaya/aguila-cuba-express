@@ -9,15 +9,18 @@ import {
   Check,
   ChevronRight,
   ClipboardCheck,
-  Layers3,
   PackageCheck,
   Pause,
   Play,
   ShoppingBag,
+  Globe2,
   Truck,
-  UtensilsCrossed,
 } from "lucide-react";
+import type { PerlaStats } from "@/lib/services/perla-stats";
 import styles from "./order-journey-hero.module.css";
+
+// Formato fijo (1.400) para que servidor y navegador rendericen igual.
+const formatStat = (value: number) => `+${String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ".")}`;
 
 const steps = [
   {
@@ -40,7 +43,7 @@ const steps = [
   },
 ] as const;
 
-export default function OrderJourneyHero() {
+export default function OrderJourneyHero({ stats }: { stats?: PerlaStats | null }) {
   const sectionRef = useRef<HTMLElement>(null);
   const [activeStep, setActiveStep] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
@@ -105,14 +108,14 @@ export default function OrderJourneyHero() {
 
       <div className={styles.inner}>
         <div className={styles.intro}>
-          <div className={styles.eyebrow}><span className={styles.sparkle} /> Una plataforma. Tu negocio conectado.</div>
+          <div className={styles.eyebrow}><span className={styles.sparkle} /> Para agencias de envío y tiendas online</div>
           <h1 id="perla-hero-title">
-            Todo tu negocio.
-            <span>Una sola plataforma.</span>
+            Tu agencia y tu tienda,{" "}
+            <span>en una sola plataforma.</span>
           </h1>
           <p>
-            Crea tu presencia online, vende, administra pedidos y conecta tus operaciones
-            con las herramientas que tu negocio necesita.
+            Cotiza, factura y rastrea tus envíos, vende online y administra pedidos e
+            inventario, todo con tu propia marca y dominio.
           </p>
           <div className={styles.actions}>
             <Link className={styles.primary} href="/demo">
@@ -123,11 +126,17 @@ export default function OrderJourneyHero() {
             </a>
           </div>
           <div className={styles.capabilities} aria-label="Soluciones de Perla">
-            <span><ShoppingBag size={15} aria-hidden="true" /> Tiendas</span>
-            <span><Truck size={15} aria-hidden="true" /> Envíos</span>
-            <span><UtensilsCrossed size={15} aria-hidden="true" /> Restaurantes</span>
-            <span><Layers3 size={15} aria-hidden="true" /> Multiempresa</span>
+            <span><Truck size={15} aria-hidden="true" /> Envíos y remesas</span>
+            <span><ShoppingBag size={15} aria-hidden="true" /> Tienda online</span>
+            <span><Globe2 size={15} aria-hidden="true" /> Tu marca y dominio</span>
           </div>
+          {stats && stats.shipments > 0 && (
+            <dl className={styles.stats} aria-label="Perla en cifras">
+              <div><dt>Envíos gestionados</dt><dd>{formatStat(stats.shipments)}</dd></div>
+              {stats.orders > 0 && <div><dt>Pedidos online</dt><dd>{formatStat(stats.orders)}</dd></div>}
+              {stats.products > 0 && <div><dt>Productos publicados</dt><dd>{formatStat(stats.products)}</dd></div>}
+            </dl>
+          )}
         </div>
 
         <div className={styles.journey}>
