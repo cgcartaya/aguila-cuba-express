@@ -39,6 +39,7 @@ test('linked product orders cannot start an additional card charge',async()=>{
   '@/lib/services/clover-admin':{getCloverSettings:async()=>{providerCalls++;},createCloverCheckout:()=>{providerCalls++;}},
   '@/lib/services/stripe-admin':{getStoreStripeContext:()=>{providerCalls++;}},
   '@/lib/config/features':{},'@/lib/services/order-stock-admin':{reactivateExpiredOrder:()=>{providerCalls++;}},
+  '@/lib/services/square-checkout':{createSquareCheckout:()=>{providerCalls++;}},'@/lib/saas/store-metadata':{getStorePublicBaseUrl:()=>{providerCalls++;}},
  });
  const response=await api.POST({json:async()=>({orderId:'order',storeId:'store'})});
  assert.equal(response.status,409);assert.equal(providerCalls,0);assert.match(response.body.message,/factura del envío/);

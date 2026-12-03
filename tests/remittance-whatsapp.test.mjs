@@ -31,15 +31,17 @@ function harness({env={},chat={},postStatus=200,postBody={status:'ok',data:{mess
  fetch:async(url,options)=>{calls.push({url,options});if(options.method==='POST'){if(network)throw Error('timeout');return {ok:postStatus<300,status:postStatus,json:async()=>postBody};}return {ok:true,status:200,json:async()=>({status:'ok',data:{id:57099880,name:'Entrada de pedidos',...chat}})};}
  });return {api,calls,updates};
 }
+// Desde 0c77c00 el destino es el ID de grupo fijado: ya no se consulta el nombre del chat antes de enviar.
 test('preview, missing credentials and wrong destination cannot send',async()=>{
- for(const options of [{env:{VERCEL_ENV:'preview'}},{env:{ALVAREZ_TIMELINES_API_TOKEN:''}},{env:{ALVAREZ_TIMELINES_CHAT_ID:'other'}},{chat:{name:'Otro grupo'}}]){
+ for(const options of [{env:{VERCEL_ENV:'preview'}},{env:{ALVAREZ_TIMELINES_API_TOKEN:''}},{env:{ALVAREZ_TIMELINES_API_TOKEN:'Bearer test-secret'}},{env:{ALVAREZ_TIMELINES_CHAT_ID:'other'}}]){
   const h=harness(options);await h.api.drainRemittanceWhatsapp();assert.equal(h.calls.filter(c=>c.options.method==='POST').length,0);assert.equal(h.updates.length,0);
  }
 });
 test('accepted notification stores provider reference and guarded claim ownership',async()=>{
  const h=harness();await h.api.drainRemittanceWhatsapp();assert.equal(h.updates[0].patch.state,'accepted');assert.equal(h.updates[0].patch.provider_message_id,'uid');
  assert.ok(h.updates[0].filters.some(([k,v])=>k==='claim_token'&&v==='claim'));
- assert.match(JSON.parse(h.calls[1].options.body).text,/100\.00 USD/);
+ assert.equal(h.calls.length,1);assert.match(h.calls[0].url,/\/chats\/57099880\/messages$/);
+ assert.match(JSON.parse(h.calls[0].options.body).text,/100\.00 USD/);
 });
 test('transport errors, 5xx and missing receipt never auto-retry',async()=>{
  for(const options of [{network:true},{postStatus:503},{postBody:{status:'ok',data:{}}}]){
@@ -48,13 +50,13 @@ test('transport errors, 5xx and missing receipt never auto-retry',async()=>{
 });
 test('429 is a recorded failure and cancelled sources never send',async()=>{
  let h=harness({postStatus:429});await h.api.drainRemittanceWhatsapp();assert.equal(h.updates[0].patch.state,'failed');
- h=harness({source:{status:'cancelled'}});await h.api.drainRemittanceWhatsapp();assert.equal(h.updates[0].patch.state,'cancelled');assert.equal(h.calls.length,1);
- h=harness({jobs:false});await h.api.drainRemittanceWhatsapp();assert.equal(h.calls.length,1);
+ h=harness({source:{status:'cancelled'}});await h.api.drainRemittanceWhatsapp();assert.equal(h.updates[0].patch.state,'cancelled');assert.equal(h.calls.length,0);
+ h=harness({jobs:false});await h.api.drainRemittanceWhatsapp();assert.equal(h.calls.length,0);
 });
 
 test('a products-only shipment is dispatched without requiring a cash amount',async()=>{
  const h=harness({sourceKind:'shipment',source:{contains_money:false,money_amount:0,status:'preparing',store_products:[{name:'Pollo',quantity:1}]}});
  await h.api.drainRemittanceWhatsapp();
  assert.equal(h.updates[0].patch.state,'accepted');
- const message=JSON.parse(h.calls[1].options.body).text;assert.match(message,/Nuevo envío de productos/);assert.doesNotMatch(message,/Origen|Remesa a entregar/);
+ const message=JSON.parse(h.calls[0].options.body).text;assert.match(message,/Nuevo envío de productos/);assert.doesNotMatch(message,/Origen|Remesa a entregar/);
 });
