@@ -32,8 +32,8 @@ export function AdminNavAccordionSection({title,children}:{title:string;children
         else if(rect.bottom>bounds.bottom)scroller.scrollTop+=rect.bottom-bounds.bottom;
       });
     }} className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-4 py-3 text-left text-xs font-black uppercase tracking-wider hover:bg-current/10 focus-visible:outline-2 focus-visible:outline-offset-2">
-      <span>{title}</span><ChevronDown size={16} aria-hidden="true" className={expanded?"rotate-180 shrink-0":"shrink-0"}/>
+      <span>{title}</span><ChevronDown size={16} aria-hidden="true" className={(expanded?"rotate-180 ":"")+"shrink-0 motion-safe:transition-transform motion-safe:duration-200"}/>
     </button></h2>
-    <div id={id} hidden={!expanded} className="pb-2 pt-1">{children}</div>
+    <div id={id} hidden={!expanded} className="admin-reveal pb-2 pt-1">{children}</div>
   </section>;
 }

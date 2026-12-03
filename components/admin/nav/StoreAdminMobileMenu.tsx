@@ -68,24 +68,10 @@ function MenuSection({
             <Icon size={24} />
             {item.label}
 
-            <NavBadge count={badges[item.href]} large />
-            {item.href === "/admin/inventory" && lowStockCount > 0 && (
-              <span className="ml-auto flex h-6 min-w-[24px] items-center justify-center rounded-full bg-red-600 px-1.5 text-xs font-black text-white">
-                {lowStockCount > 99 ? "99+" : lowStockCount}
-              </span>
-            )}
-
-            {item.href === "/admin/reservas/solicitudes" && pendingReservationsCount > 0 && (
-              <span className="ml-auto flex h-6 min-w-[24px] items-center justify-center rounded-full bg-red-600 px-1.5 text-xs font-black text-white">
-                {pendingReservationsCount > 99 ? "99+" : pendingReservationsCount}
-              </span>
-            )}
-
-            {item.href === "/admin/menu/ordenes" && pendingMenuOrdersCount > 0 && (
-              <span className="ml-auto flex h-6 min-w-[24px] items-center justify-center rounded-full bg-red-600 px-1.5 text-xs font-black text-white">
-                {pendingMenuOrdersCount > 99 ? "99+" : pendingMenuOrdersCount}
-              </span>
-            )}
+            <NavBadge id={item.href} count={badges[item.href]} large />
+            {item.href === "/admin/inventory" && <NavBadge id="/admin/inventory:own" count={lowStockCount} large />}
+            {item.href === "/admin/reservas/solicitudes" && <NavBadge id="/admin/reservas/solicitudes:own" count={pendingReservationsCount} large />}
+            {item.href === "/admin/menu/ordenes" && <NavBadge id="/admin/menu/ordenes:own" count={pendingMenuOrdersCount} large />}
           </Link>
         );
       })}

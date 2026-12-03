@@ -1,5 +1,6 @@
 "use client";
 
+import AnimatedNumber from "@/components/ui/AnimatedNumber";
 import { useEffect, useState } from "react";
 import { CalendarRange, Loader2, ShoppingBag, TrendingDown, TrendingUp } from "lucide-react";
 import {
@@ -30,7 +31,7 @@ function StatCard({
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-[11px] font-black uppercase tracking-wide text-slate-400">{title}</p>
-          <p className="mt-1 text-3xl font-black tabular-nums text-[#061b3a]">{data.orders}</p>
+          <p className="mt-1 text-3xl font-black tabular-nums text-[#061b3a]"><AnimatedNumber value={data.orders} /></p>
           <p className="text-xs font-bold text-slate-400">órdenes</p>
         </div>
         <span className="grid h-11 w-11 place-items-center rounded-2xl bg-blue-50 text-blue-700">
@@ -39,7 +40,7 @@ function StatCard({
       </div>
 
       <p className="mt-4 text-sm font-black text-slate-700">
-        ${data.sales.toFixed(2)}
+        <AnimatedNumber value={data.sales} format={value => "$" + value.toFixed(2)} />
         <span className="ml-1 font-semibold text-slate-400">facturado</span>
       </p>
 

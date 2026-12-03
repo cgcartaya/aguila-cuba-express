@@ -438,3 +438,34 @@ textarea {
   transform: none;
   animation: none;
 }
+
+/* =========================================================
+   Panel de administración: microinteracciones.
+   Solo opacidad y transform cortos; nada si el sistema pide
+   reducir movimiento. La entrada de página usa solo opacidad
+   para no romper barras y modales con position: fixed.
+========================================================= */
+@keyframes perla-admin-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes perla-admin-reveal {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .admin-page-enter { animation: perla-admin-fade 180ms ease-out backwards; }
+  .admin-reveal { animation: perla-admin-reveal 160ms ease-out backwards; }
+  .admin-shell :is(button, a[role="button"]):not(:disabled) {
+    transition: transform 120ms ease-out, background-color 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease, opacity 150ms ease;
+  }
+  .admin-shell :is(button, a[role="button"]):not(:disabled):active { transform: scale(0.97); }
+}
+@keyframes perla-badge-pop {
+  0% { transform: scale(0.6); }
+  60% { transform: scale(1.18); }
+  100% { transform: scale(1); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .admin-badge-pop { animation: perla-badge-pop 280ms ease-out; }
+}

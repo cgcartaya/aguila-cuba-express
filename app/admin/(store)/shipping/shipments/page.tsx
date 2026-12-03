@@ -1,5 +1,8 @@
 "use client";
 
+import EmptyState from "@/components/ui/EmptyState";
+import { SkeletonRows } from "@/components/ui/Skeleton";
+import { toast } from "@/lib/ui/toast";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -10,7 +13,6 @@ import {
   ChevronRight,
   CircleDollarSign,
   Edit3,
-  Loader2,
   MapPin,
   PackageSearch,
   Plus,
@@ -259,9 +261,10 @@ export default function ShippingShipmentsPage() {
   async function trash(shipment: Shipment) {
     if (!activeStore?.id || !window.confirm(`¿Mover ${shipment.tracking_code || "este envío"} a la papelera?`)) return;
     const { error } = await moveShipmentToTrash(activeStore.id, shipment.id, access?.profile?.id);
-    if (error) return alert(error.message);
+    if (error) { toast.error(error.message); return; }
     setShipments((current) => current.filter((item) => item.id !== shipment.id));
     setTotalCount((current) => Math.max(0, current - 1));
+    toast.success(`${shipment.tracking_code || "Envío"} movido a la papelera.`);
   }
 
   const assignmentOnly = isAssignmentOnlyAccess(access);
@@ -347,9 +350,10 @@ export default function ShippingShipmentsPage() {
         {errorMessage && <div className="mb-5 rounded-2xl border border-red-200 bg-red-50 p-4 font-bold text-red-700">{errorMessage}</div>}
 
         {loading || accessLoading || storeLoading ? (
-          <div className="rounded-3xl border bg-white p-10 text-center font-bold text-slate-500"><Loader2 className="mx-auto mb-3 animate-spin" />Cargando envíos...</div>
+          <SkeletonRows rows={8} label="Cargando envíos…" />
         ) : shipments.length === 0 ? (
-          <div className="rounded-3xl border bg-white p-10 text-center"><PackageSearch className="mx-auto mb-4 text-slate-300" size={44} /><h2 className="text-xl font-extrabold">No hay envíos con estos filtros</h2><p className="mt-2 text-sm text-slate-500">Prueba limpiando alguno de los criterios de búsqueda.</p></div>
+          <EmptyState icon={PackageSearch} title="No hay envíos con estos filtros" description="Prueba con otra búsqueda o limpia los filtros para ver todos los envíos."
+            action={<button type="button" className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50" onClick={() => setFilters(defaultFilters)}>Limpiar filtros</button>} />
         ) : (
           <section className="shipping-mobile-safe min-w-0 overflow-hidden rounded-[1.5rem] border border-slate-200 bg-white shadow-sm">
             <div className="shipping-desktop-header hidden grid-cols-[80px_minmax(190px,1.2fr)_minmax(150px,1fr)_minmax(150px,1fr)_minmax(135px,.8fr)_110px_260px] gap-3 border-b bg-slate-50 px-4 py-3 text-[11px] font-extrabold uppercase tracking-wider text-slate-500 xl:grid">

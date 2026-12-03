@@ -46,7 +46,7 @@ export default function StoreAdminShell({ children }: { children: ReactNode }) {
   const theme = getStoreTheme(activeStore);
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="admin-shell min-h-screen bg-gray-50">
       <StoreAdminNav />
 
       <div className="min-h-screen min-w-0 xl:ml-72">

@@ -1,5 +1,6 @@
 "use client";
 
+import AnimatedNumber from "@/components/ui/AnimatedNumber";
 import { ArrowLeft, FileText, MapPin, MessageCircle, Phone, Tag } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { supabase } from "@/lib/supabase";
@@ -10,6 +11,7 @@ import {
 } from "@/lib/luxury/folio-document";
 import type { Folio } from "@/components/admin/shipping/LuxuryInvoicePreview";
 import FolioPackagesPanel from "./FolioPackagesPanel";
+import { toast } from "@/lib/ui/toast";
 import { folioDocumentToken, folioPdfPath, folioWhatsAppUrl, openInNewTab, whatsAppDigits } from "@/lib/billing/folio-share";
 
 const card = "rounded-2xl border border-slate-200 bg-white";
@@ -75,6 +77,7 @@ export default function FolioOverview({ storeId, invoice, agencyName, publicOrig
         p_store: storeId, p_folio: invoice.id, p_ids: items.map(item => item.id),
       });
       if (Array.isArray(data)) setPackages(data as FolioPackage[]);
+      toast.success(items.length === 1 ? `Etiqueta ${items[0].code} lista para imprimir.` : `${items.length} etiquetas listas para imprimir.`);
     } catch (cause) {
       tab.close();
       setError(cause instanceof Error ? cause.message : "No se pudieron preparar las etiquetas.");
@@ -182,11 +185,11 @@ export default function FolioOverview({ storeId, invoice, agencyName, publicOrig
             <p className="text-xs font-black uppercase tracking-wider text-slate-500">Balance</p>
             <span className={"rounded-full px-2 py-0.5 text-[11px] font-bold ring-1 " + state.tone}>{state.label}</span>
           </div>
-          <p className={"mt-1 text-3xl font-black " + (balance === 0 ? "text-emerald-700" : "text-amber-700")}>{folioMoney(balance)}</p>
+          <p className={"mt-1 text-3xl font-black " + (balance === 0 ? "text-emerald-700" : "text-amber-700")}><AnimatedNumber value={balance} format={cents => folioMoney(Math.round(cents))} /></p>
         </div>
         {([["Total", invoice.total_cents], ["Pagado", paid]] as const).map(([label, cents]) => <div key={label} className="rounded-xl p-4 ring-1 ring-slate-200">
           <p className="text-xs font-black uppercase tracking-wider text-slate-500">{label}</p>
-          <p className="mt-1 text-xl font-black text-slate-900 sm:text-2xl">{folioMoney(cents)}</p>
+          <p className="mt-1 text-xl font-black text-slate-900 sm:text-2xl"><AnimatedNumber value={cents} format={value => folioMoney(Math.round(value))} /></p>
         </div>)}
         <div className="rounded-xl p-4 ring-1 ring-slate-200">
           <p className="text-xs font-black uppercase tracking-wider text-slate-500">Descuento</p>
