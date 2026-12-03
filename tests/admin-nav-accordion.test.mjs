@@ -64,7 +64,8 @@ test('provider entries share a directory and follow the active agency and user p
   const path = '/admin/settings/providers';
   const folios = '/admin/facturacion/proveedores';
 
-  assert.ok(hrefs(luxury, owner).includes(path));
+  // Con Facturación, el directorio aparece una sola vez (en Facturación).
+  assert.equal(hrefs(luxury, owner).includes(path), false);
   assert.ok(hrefs(luxury, owner).includes(folios));
   assert.ok(hrefs(luxury, { ...owner, permissions: { 'shipping.settings': false } }).includes(folios));
   assert.ok(hrefs({ ...luxury, slug: 'agency' }, owner).includes(folios));
