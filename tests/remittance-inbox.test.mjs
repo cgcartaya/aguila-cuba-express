@@ -13,7 +13,7 @@ function load(path, dependencies = {}, globals = {}) {
   vm.runInNewContext(source, { module, exports: module.exports, ...globals, require: name => name in dependencies ? dependencies[name] : require(name) });
   return module.exports;
 }
-const ui = load('components/admin/remittances/RemittanceInbox.tsx', { 'next/link': ({ children, ...props }) => React.createElement('a', props, children) });
+const ui = load('components/admin/remittances/RemittanceInbox.tsx', { 'next/link': ({ children, ...props }) => React.createElement('a', props, children), '@/components/admin/remittances/ManualWhatsappNotice': { __esModule: true, default: () => null } });
 const { receivedAmountMatches } = load('components/admin/remittances/RemittanceActionDialog.tsx', { './RemittanceInbox': ui });
 const order = { id: 'order-0001', payload: { sender_name: 'Remitente', sender_phone: '3055550100', recipient_name: 'Destinatario', recipient_phone: '5355550100', recipient_address: '<script>unsafe</script>', recipient_province: 'La Habana' }, amount: 100, commission: 10, total: 110, status: 'pending', shipment_id: null, payment_reference: null, created_at: '2026-11-03T12:00:00Z' };
 const noop = () => {};

@@ -54,6 +54,9 @@ function renderShipmentForm(overrides = {}) {
   '@/lib/shipping/weight-rate':load('lib/shipping/weight-rate.ts'),'@/components/admin/shipping/CustomerRecipientPicker':{default:()=>require('react').createElement('button',{type:'button'},'Nuevo cliente')},
   '@/lib/shipping/types':load('lib/shipping/types.ts'),
   '@/lib/shipping/customs-charges':load('lib/shipping/customs-charges.ts'),
+  './CustomsCatalog':{default:empty},'./WfZasCustomsCatalog':{default:empty},'./PackagePiecesEditor':{default:empty},
+  '@/lib/shipping/package-pieces':load('lib/shipping/package-pieces.ts',{'./package-label':load('lib/shipping/package-label.ts')}),
+  '@/lib/luxury/folio-pricing':load('lib/luxury/folio-pricing.ts'),
  }).default;
  const props={storeId:'store',operationType:'products',allowRemittanceExtras:true,shipment:{store_products:products},drivers:[],settings:null,countries:[],provinces:[],municipalities:[],locations:[],serviceTypes:[],rates:[],extraFees:[],submitting:false,onSubmit:async()=>{}};
  return require('react-dom/server').renderToStaticMarkup(require('react').createElement(Component,{...props,...overrides}));
@@ -102,7 +105,7 @@ test('manual Xpress Express filters the service list and bills delivery once', (
  assert.match(html, /Modalidad de envío/);
  assert.match(html, /Subtotal paquete<\/span><input[^>]+value="39\.90"/);
  assert.match(html, /Delivery por municipio \(USD\)<\/span><input[^>]+value="15\.00"/);
- assert.match(html, /Total final \(USD\)<\/span><input[^>]+value="54\.90"/);
+ assert.match(html, /<dt>Total<\/dt><dd>\$54\.90<\/dd>/);
  assert.equal((html.match(/value="air">Carga aérea<\/option>/g) || []).length, 1);
  assert.match(renderShipmentForm({ ...props, rates: [rates[0]] }), /Este destino no tiene tarifa de delivery/);
  assert.match(renderShipmentForm({ ...props, shipment: { ...props.shipment, municipality_id: null } }), /Selecciona la provincia y el municipio/);
@@ -121,7 +124,7 @@ test('Xpress charges one provincial delivery for two boxes and preserves invoice
  assert.match(html, /Cantidad de cajas<\/span><input[^>]+value="2"/);
  assert.doesNotMatch(html, /Peso \(lb/);
  assert.match(html, /Delivery por provincia \(USD\)<\/span><input[^>]+value="10\.00"/);
- assert.match(html, /Total final \(USD\)<\/span><input[^>]+value="100\.00"/);
+ assert.match(html, /<dt>Total<\/dt><dd>\$100\.00<\/dd>/);
  const item = billing.packageInvoiceUnits({ weight_lb: 0, rate_per_lb: 0, weight_subtotal: 90, package_quantity: 2 });
  assert.equal(item.quantity, 2);
  assert.equal(item.unit_price, 45);
@@ -143,10 +146,10 @@ test('Xpress uses provincial delivery for air cargo and municipal delivery for e
   ],
  };
  const air = renderShipmentForm({ ...props, shipment: { ...xpressShipment, service_type_id: 'air', municipality_id: null } });
- assert.match(air, /Total final \(USD\)<\/span><input[^>]+value="37\.50"/);
+ assert.match(air, /<dt>Total<\/dt><dd>\$37\.50<\/dd>/);
  const electronics = renderShipmentForm({ ...props, shipment: { ...xpressShipment, service_type_id: 'tablet' }, initialPackageQuantity: 2 });
  assert.match(electronics, /Cantidad de unidades/);
- assert.match(electronics, /Total final \(USD\)<\/span><input[^>]+value="115\.00"/);
+ assert.match(electronics, /<dt>Total<\/dt><dd>\$115\.00<\/dd>/);
 });
 
 test('Xpress adds virtual products to the invoice alongside transport and delivery', () => {
@@ -161,6 +164,6 @@ test('Xpress adds virtual products to the invoice alongside transport and delive
  const html = renderShipmentForm(props);
  assert.match(html, /Contenido del paquete.*Productos de la tienda virtual/);
  assert.doesNotMatch(html, /Productos tienda física/);
- assert.match(html, /Total final \(USD\)<\/span><input[^>]+value="47\.50"/);
+ assert.match(html, /<dt>Total<\/dt><dd>\$47\.50<\/dd>/);
  assert.doesNotMatch(renderShipmentForm({ ...props, storeSlug: 'other', shipment: xpressShipment }), /Productos tienda física/);
 });

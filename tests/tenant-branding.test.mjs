@@ -10,7 +10,7 @@ const require = createRequire(import.meta.url);
 function load(path, dependencies = {}, globals = {}) {
   const module = { exports: {} };
   const code = ts.transpileModule(fs.readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText;
-  vm.runInNewContext(code, { module, exports: module.exports, console, URL, process, ...globals, require: name => name in dependencies ? dependencies[name] : name === '@/lib/shipping/package-pieces' ? packagePieces : name === '@/components/admin/shipping/SenderSignaturePanel' ? (() => null) : name === '@/lib/shipping/print-branding' ? printBranding : name === '@/components/shipping/RemittanceDeliveryDetails' ? deliveryDetails : name === '@/components/shipping/AlvarezInvoice' ? compactInvoice : require(name) });
+  vm.runInNewContext(code, { module, exports: module.exports, console, URL, process, ...globals, require: name => name in dependencies ? dependencies[name] : name === '@/lib/shipping/package-pieces' ? packagePieces : name === '@/components/admin/shipping/SenderSignaturePanel' ? (() => null) : name === '@/lib/shipping/print-branding' ? printBranding : name === '@/components/shipping/RemittanceDeliveryDetails' ? deliveryDetails : name === '@/components/shipping/AlvarezInvoice' ? compactInvoice : name === '@/lib/admin/wf-billing' ? { canUseBilling: () => false, billingHref: '/admin/facturacion' } : require(name) });
   return module.exports;
 }
 const printBranding = load('lib/shipping/print-branding.ts');
