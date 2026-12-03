@@ -30,6 +30,8 @@ import {
   openInvoicePdf,
 } from "@/lib/saas-billing/client";
 import BillingDialog from "./BillingDialog";
+import BillingInsights from "./BillingInsights";
+import { monthLabel } from "@/lib/saas-insights/types";
 import type { Lifecycle } from "./StoreManagement";
 const input =
   "mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-sm outline-none focus:border-indigo-400";
@@ -538,9 +540,9 @@ export default function SubscriptionBilling() {
               ),
               "Configuración de las tiendas",
             ],
-            ["Facturado este mes", money(totals.billed), month],
+            [`Facturado en ${monthLabel(month)}`, money(totals.billed), "Por fecha de emisión"],
             [
-              "Cobrado este mes",
+              `Cobrado en ${monthLabel(month)}`,
               money(totals.collected),
               "Por fecha real del pago",
             ],
@@ -566,6 +568,7 @@ export default function SubscriptionBilling() {
             </article>
           ))}
         </section>
+        <BillingInsights storeId={storeId} refreshKey={cycleRevision} />
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="mb-5 grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <label className="text-xs font-semibold">
@@ -685,9 +688,11 @@ export default function SubscriptionBilling() {
                     </td>
                     <td className="p-3 font-semibold">
                       {money(i.total)}
-                      <p className="text-xs text-slate-400">
-                        Saldo {money(balance(i))}
-                      </p>
+                      {i.status === "pending" && (
+                        <p className="text-xs text-slate-400">
+                          Saldo {money(balance(i))}
+                        </p>
+                      )}
                     </td>
                     <td>{badge(i)}</td>
                     <td>
@@ -723,9 +728,11 @@ export default function SubscriptionBilling() {
                 <div className="mt-3 flex items-center justify-between gap-2">
                   <div>
                     <b>{money(i.total)}</b>
-                    <p className="text-xs text-slate-400">
-                      Saldo {money(balance(i))}
-                    </p>
+                    {i.status === "pending" && (
+                      <p className="text-xs text-slate-400">
+                        Saldo {money(balance(i))}
+                      </p>
+                    )}
                   </div>
                   <button
                     disabled={busy}
