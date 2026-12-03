@@ -13,6 +13,8 @@ import { useLowStockCount } from "@/hooks/useLowStockCount";
 import { usePendingReservationsCount } from "@/hooks/usePendingReservationsCount";
 import { usePendingMenuOrdersCount } from "@/hooks/usePendingMenuOrdersCount";
 import { useAdminProfile } from "@/hooks/useAdminProfile";
+import { useAdminNavBadges } from "@/hooks/useAdminNavBadges";
+import NavBadge from "./NavBadge";
 import { activeAdminHref, getVisibleAdminSections } from "@/lib/admin/nav-config";
 import { getStoreTheme, withAlpha } from "@/lib/admin/theme";
 
@@ -34,6 +36,7 @@ export default function StoreAdminNav() {
   const lowStockCount = useLowStockCount(visiblePaths.has("/admin/inventory") ? activeStore?.id : null);
   const pendingReservationsCount = usePendingReservationsCount(visiblePaths.has("/admin/reservas/solicitudes") ? activeStore?.id : null);
   const pendingMenuOrdersCount = usePendingMenuOrdersCount(visiblePaths.has("/admin/menu/ordenes") ? activeStore?.id : null);
+  const badges = useAdminNavBadges(activeStore?.id);
 
   const initials = profile.fullName
     .split(/\s+/)
@@ -141,6 +144,7 @@ export default function StoreAdminNav() {
                     <Icon size={19} />
                     {link.label}
 
+                    <NavBadge count={badges[link.href]} />
                     {link.href === "/admin/inventory" && lowStockCount > 0 && (
                       <span className="ml-auto flex h-5 min-w-[20px] items-center justify-center rounded-full bg-red-600 px-1.5 text-[11px] font-black text-white">
                         {lowStockCount > 99 ? "99+" : lowStockCount}
