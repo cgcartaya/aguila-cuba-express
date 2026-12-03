@@ -1,9 +1,10 @@
 "use client";
 
+import EmptyState from "@/components/ui/EmptyState";
 import { SkeletonRows } from "@/components/ui/Skeleton";
 import { toast } from "@/lib/ui/toast";
 import Image from "next/image";
-import { Plus, Search } from "lucide-react";
+import { FileSearch, FileText, Plus, Search } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
 import { supabase } from "@/lib/supabase";
 import LuxuryFolioControls, { easternToday, earliestFolioPaymentDate, publicPaymentMethods, type FolioSettings, folioIsClosed } from "./LuxuryFolioControls";
@@ -800,9 +801,11 @@ export default function LuxuryInvoicePreview({
           </table>
         </div>
         {loadingHistory && <SkeletonRows rows={6} label="Cargando historial…" className="m-4 border-0" />}
-        {!loadingHistory && !error && !history.length && <p className="p-5 text-sm text-slate-600">
-          {Object.values(appliedFilters).some(Boolean) ? "No hay facturas que coincidan con los filtros." : "Todavía no hay facturas guardadas."}
-        </p>}
+        {!loadingHistory && !error && !history.length && (Object.values(appliedFilters).some(Boolean)
+          ? <EmptyState icon={FileSearch} className="m-4" title="Ninguna factura coincide" description="Prueba con otra búsqueda o cambia el rango de fechas."
+              action={<button type="button" className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50" onClick={() => { setFilters(emptyFilters); void loadHistory(0); }}>Quitar filtros</button>} />
+          : <EmptyState icon={FileText} className="m-4" title="Todavía no hay facturas" description="Las facturas que guardes aparecerán aquí, con su saldo y su estado."
+              action={<button type="button" className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50" onClick={() => { setSaved(null); setHistory(null); setError(""); }}>Crear la primera factura</button>} />)}
         {(page > 0 || hasMore) && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-5 py-3">
           <span className="text-sm text-slate-600">Página {page + 1}</span>
           <div className="flex flex-wrap gap-2">

@@ -1,5 +1,6 @@
 "use client";
 
+import EmptyState from "@/components/ui/EmptyState";
 import { toast } from "@/lib/ui/toast";
 import XpressMarketPurchases from "@/components/admin/orders/XpressMarketPurchases";
 import { useMemo, useState } from "react";
@@ -800,19 +801,13 @@ export default function OrdersManager({
       </div>
 
       {filteredOrders.length === 0 ? (
-        <div className="rounded-3xl bg-white p-10 text-center shadow-sm">
-          <ClipboardList className="mx-auto mb-3 text-slate-400" size={42} />
-
-          <h2 className="text-xl font-black text-[#061b3a]">
-            {view === "trash"
-              ? "No hay órdenes en papelera"
-              : "No hay órdenes para mostrar"}
-          </h2>
-
-          <p className="mt-2 text-sm font-semibold text-slate-500">
-            Cambia el filtro o prueba otra búsqueda.
-          </p>
-        </div>
+        <EmptyState icon={ClipboardList}
+          title={view === "trash" ? "La papelera está vacía" : search || filter !== "Todas" ? "Ninguna orden coincide" : "Todavía no hay órdenes"}
+          description={view === "trash" ? "Las órdenes que envíes a la papelera aparecerán aquí."
+            : search || filter !== "Todas" ? "Prueba con otra búsqueda o quita el filtro de estado."
+            : "Cuando un cliente compre en tu tienda, su orden aparecerá aquí."}
+          action={view !== "trash" && (search || filter !== "Todas") ? <button type="button" className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50"
+            onClick={() => { setSearch(""); setFilter("Todas"); }}>Quitar filtros</button> : undefined} />
       ) : (
         <div className="space-y-5">
           {filteredOrders.map((order) => {
@@ -833,7 +828,7 @@ export default function OrdersManager({
             return (
               <article
                 key={order.id}
-                className="overflow-hidden rounded-3xl bg-white shadow-sm ring-1 ring-slate-100"
+                className="overflow-hidden rounded-3xl bg-white shadow-sm ring-1 ring-slate-100 transition-shadow duration-200 hover:shadow-md hover:ring-slate-200"
               >
                 <div className="border-b border-slate-100 p-5">
                   <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">

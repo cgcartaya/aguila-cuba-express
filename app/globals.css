@@ -461,3 +461,11 @@ textarea {
   }
   .admin-shell :is(button, a[role="button"]):not(:disabled):active { transform: scale(0.97); }
 }
+@keyframes perla-badge-pop {
+  0% { transform: scale(0.6); }
+  60% { transform: scale(1.18); }
+  100% { transform: scale(1); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .admin-badge-pop { animation: perla-badge-pop 280ms ease-out; }
+}

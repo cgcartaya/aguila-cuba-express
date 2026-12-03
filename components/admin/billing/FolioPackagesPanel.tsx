@@ -135,7 +135,7 @@ export default function FolioPackagesPanel({ storeId, invoice, packages, loading
                   const dirty = Boolean(drafts[item.id]) && JSON.stringify(drafts[item.id]) !== JSON.stringify(toDraft(item));
                   const update = (patch: Partial<Draft>) => setDrafts(current => ({ ...current, [item.id]: { ...draft, ...patch } }));
                   const feet = cubicFeet({ lengthIn: number(draft.length), widthIn: number(draft.width), heightIn: number(draft.height) });
-                  return <tr key={item.id} className="align-top">
+                  return <tr key={item.id} className="align-top transition-colors hover:bg-slate-50/70">
                     <td className="px-3 py-2">
                       <p className="font-mono text-xs font-bold text-slate-900">{item.code}</p>
                       <p className="text-xs text-slate-500">Caja {item.pieceNumber} de {item.pieceCount}</p>
