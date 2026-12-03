@@ -1,5 +1,6 @@
 "use client";
 
+import { Skeleton, SkeletonRows } from "@/components/ui/Skeleton";
 import { useEffect, useState } from "react";
 import BillingGate from "@/components/admin/shipping/BillingGate";
 import LuxuryInvoicePreview from "@/components/admin/shipping/LuxuryInvoicePreview";
@@ -35,7 +36,7 @@ function FolioWorkspace({ storeId, wf, agencyName, publicOrigin }: { storeId: st
   }, [storeId]);
 
   if (error) return <p role="alert" className="text-red-700">{error}</p>;
-  if (!result) return <p role="status">Cargando folios…</p>;
+  if (!result) return <div className="space-y-4 p-4 md:p-6"><Skeleton className="h-9 w-64" /><SkeletonRows rows={5} label="Cargando folios…" /></div>;
 
   const { config, trips } = result;
   return <>

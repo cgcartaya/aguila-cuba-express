@@ -1,5 +1,7 @@
 "use client";
 
+import { SkeletonRows } from "@/components/ui/Skeleton";
+import { toast } from "@/lib/ui/toast";
 import Image from "next/image";
 import { Plus, Search } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
@@ -363,6 +365,8 @@ export default function LuxuryInvoicePreview({
       })).single<Folio>();
       if (cause || !data) throw new Error(cause?.message || "No se pudo guardar la factura.");
       clearDraft();
+      toast.success(editing ? `Cambios del folio #${folioLabel(data.folio)} guardados.`
+        : testMode ? `Factura de prueba #${folioLabel(data.folio)} guardada.` : `Factura #${folioLabel(data.folio)} guardada.`);
       setSaved(data);
       setHistory(null);
       void loadSettings();
@@ -615,6 +619,7 @@ export default function LuxuryInvoicePreview({
     try {
       const { error: cause } = await supabase.rpc("delete_wf_test_folio", { p_store: picker.storeId, p_id: invoice.id });
       if (cause) throw new Error(cause.message);
+      toast.success(`Factura de prueba #${folioLabel(invoice.folio)} borrada.`);
       setSaved(null);
       setFilters(current => ({ ...current, scope: "test" }));
       await loadHistory(0, { ...appliedFilters, scope: "test" });
@@ -794,7 +799,7 @@ export default function LuxuryInvoicePreview({
             </tbody>
           </table>
         </div>
-        {loadingHistory && <p role="status" className="p-5 text-sm text-slate-600">Cargando historial…</p>}
+        {loadingHistory && <SkeletonRows rows={6} label="Cargando historial…" className="m-4 border-0" />}
         {!loadingHistory && !error && !history.length && <p className="p-5 text-sm text-slate-600">
           {Object.values(appliedFilters).some(Boolean) ? "No hay facturas que coincidan con los filtros." : "Todavía no hay facturas guardadas."}
         </p>}

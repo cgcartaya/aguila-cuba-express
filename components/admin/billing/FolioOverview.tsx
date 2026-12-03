@@ -10,6 +10,7 @@ import {
 } from "@/lib/luxury/folio-document";
 import type { Folio } from "@/components/admin/shipping/LuxuryInvoicePreview";
 import FolioPackagesPanel from "./FolioPackagesPanel";
+import { toast } from "@/lib/ui/toast";
 import { folioDocumentToken, folioPdfPath, folioWhatsAppUrl, openInNewTab, whatsAppDigits } from "@/lib/billing/folio-share";
 
 const card = "rounded-2xl border border-slate-200 bg-white";
@@ -75,6 +76,7 @@ export default function FolioOverview({ storeId, invoice, agencyName, publicOrig
         p_store: storeId, p_folio: invoice.id, p_ids: items.map(item => item.id),
       });
       if (Array.isArray(data)) setPackages(data as FolioPackage[]);
+      toast.success(items.length === 1 ? `Etiqueta ${items[0].code} lista para imprimir.` : `${items.length} etiquetas listas para imprimir.`);
     } catch (cause) {
       tab.close();
       setError(cause instanceof Error ? cause.message : "No se pudieron preparar las etiquetas.");

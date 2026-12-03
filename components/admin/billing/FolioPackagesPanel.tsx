@@ -1,5 +1,7 @@
 "use client";
 
+import { Skeleton } from "@/components/ui/Skeleton";
+import { toast } from "@/lib/ui/toast";
 import { Barcode, Minus, Plus, Printer } from "lucide-react";
 import { useState } from "react";
 import { supabase } from "@/lib/supabase";
@@ -55,7 +57,8 @@ export default function FolioPackagesPanel({ storeId, invoice, packages, loading
   async function setCount(lineKey: string, count: number, printed: boolean) {
     if (count < 1 || count > 50) return;
     if (printed && !window.confirm("Algunas cajas de este envío ya tienen etiqueta impresa. ¿Cambiar la cantidad de bultos?")) return;
-    await call(lineKey, "set_billing_folio_package_count", { p_store: storeId, p_folio: invoice.id, p_line_key: lineKey, p_count: count });
+    if (await call(lineKey, "set_billing_folio_package_count", { p_store: storeId, p_folio: invoice.id, p_line_key: lineKey, p_count: count }))
+      toast.success(`Envío con ${count} ${count === 1 ? "bulto" : "bultos"}.`);
   }
 
   async function save(item: FolioPackage) {
@@ -69,7 +72,10 @@ export default function FolioPackagesPanel({ storeId, invoice, packages, loading
       p_store: storeId, p_id: item.id, p_contents: draft.contents,
       p_weight_lb: number(draft.weight), p_length_in: number(draft.length), p_width_in: number(draft.width), p_height_in: number(draft.height),
     });
-    if (ok) setDrafts(current => { const next = { ...current }; delete next[item.id]; return next; });
+    if (ok) {
+      setDrafts(current => { const next = { ...current }; delete next[item.id]; return next; });
+      toast.success(`Caja ${item.code} guardada.`);
+    }
   }
 
   return <section id="folio-paquetes" className="rounded-2xl border border-slate-200 bg-white print:hidden" aria-label="Paquetes del folio">
@@ -85,7 +91,9 @@ export default function FolioPackagesPanel({ storeId, invoice, packages, loading
       </button>}
     </header>
 
-    {loading && !packages.length && <p className="px-5 py-6 text-sm text-slate-500">Cargando paquetes…</p>}
+    {loading && !packages.length && <div role="status" aria-label="Cargando paquetes…" className="space-y-2 px-5 py-5">
+      <Skeleton className="h-4 w-1/3" /><Skeleton className="h-12" /><Skeleton className="h-12" />
+    </div>}
     {!loading && !packages.length && <p className="px-5 py-6 text-sm text-slate-500">Este folio no tiene envíos con destinatario.</p>}
     {error && <p role="alert" className="px-5 pt-3 text-sm font-bold text-red-700">{error}</p>}
 

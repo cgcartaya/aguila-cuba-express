@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "@/lib/ui/toast";
 import { useEffect, useState, type FormEvent } from "react";
 import { supabase } from "@/lib/supabase";
 import {
@@ -58,6 +59,8 @@ export default function LuxuryFolioDocumentActions({ storeId, invoice, canEdit, 
   const [details, setDetails] = useState<FolioDocumentDetails>(() => folioDocumentInfo(invoice).details);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ error: boolean; text: string } | null>(null);
+  // Los éxitos se avisan flotando; los errores se quedan junto a la acción.
+  useEffect(() => { if (feedback && !feedback.error) toast.success(feedback.text); }, [feedback]);
   const dirty = JSON.stringify(details) !== JSON.stringify(folioDocumentInfo(invoice).details);
 
   async function documentInvoice(): Promise<Folio> {
@@ -197,6 +200,6 @@ export default function LuxuryFolioDocumentActions({ storeId, invoice, canEdit, 
         </div>
       </form>
     </details>}
-    {feedback && <p role={feedback.error ? "alert" : "status"} className={feedback.error ? "text-sm text-red-700" : "text-sm text-slate-600"}>{feedback.text}</p>}
+    {feedback?.error && <p role="alert" className="text-sm text-red-700">{feedback.text}</p>}
   </section>;
 }

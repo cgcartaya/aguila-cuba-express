@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { headers } from "next/headers";
 import AdminAuthGuard from "@/components/admin/AdminAuthGuard";
+import Toaster from "@/components/ui/Toaster";
 import { resolveStoreByHost } from "@/lib/saas/store-metadata";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -21,5 +22,8 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default function AdminRootLayout({ children }: { children: ReactNode }) {
-  return <AdminAuthGuard>{children}</AdminAuthGuard>;
+  return <>
+    <AdminAuthGuard>{children}</AdminAuthGuard>
+    <Toaster />
+  </>;
 }

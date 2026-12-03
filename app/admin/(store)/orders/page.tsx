@@ -1,5 +1,6 @@
 "use client";
 
+import { SkeletonCards, SkeletonRows } from "@/components/ui/Skeleton";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ShoppingCart } from "lucide-react";
 import { supabase } from "@/lib/supabase";
@@ -314,8 +315,9 @@ export default function AdminOrdersPage() {
         )}
 
         {loading || accessLoading || storeLoading ? (
-          <div className="rounded-3xl bg-white p-8 text-center text-sm font-semibold text-slate-500 shadow-sm">
-            Cargando órdenes...
+          <div className="space-y-4">
+            <SkeletonCards />
+            <SkeletonRows label="Cargando órdenes…" />
           </div>
         ) : (
           <>

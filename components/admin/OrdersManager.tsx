@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "@/lib/ui/toast";
 import XpressMarketPurchases from "@/components/admin/orders/XpressMarketPurchases";
 import { useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
@@ -351,7 +352,7 @@ export default function OrdersManager({
   }, [currentOrders, filter, search]);
 
   async function updateStatus(order: any, status: string) {
-    if (order.source_shipment_id) { alert("Gestiona esta orden desde el envío vinculado; así no se duplica el inventario ni el cobro."); return; }
+    if (order.source_shipment_id) { toast.info("Gestiona esta orden desde el envío vinculado; así no se duplica el inventario ni el cobro."); return; }
     const previousStatus = order.status;
 
     if (previousStatus === status) return;
@@ -387,12 +388,13 @@ export default function OrdersManager({
       const phone = cleanWhatsAppPhone(getOrderCustomerPhone(updatedOrder));
 
       if (!phone) {
-        alert(
-          "El estado fue actualizado, pero esta orden no tiene teléfono del cliente para generar el WhatsApp."
+        toast.info(
+          "Estado actualizado. Esta orden no tiene teléfono del cliente, así que no se generó el WhatsApp."
         );
         return;
       }
 
+      toast.success("Estado de la orden actualizado.");
       setWhatsAppPrompt({
         order: updatedOrder,
         status,
@@ -401,7 +403,7 @@ export default function OrdersManager({
       });
     } catch (error: any) {
       console.error("ERROR ACTUALIZANDO ESTADO:", error);
-      alert(error?.message || "Error actualizando estado.");
+      toast.error(error?.message || "Error actualizando estado.");
     } finally {
       setActionLoadingId(null);
     }
@@ -421,8 +423,9 @@ export default function OrdersManager({
       setOrders((previous) => previous.map((item) =>
         item.id === order.id ? { ...item, payment_status: "paid" } : item
       ));
+      toast.success("Pago confirmado.");
     } catch (error) {
-      alert(error instanceof Error ? error.message : "No se pudo confirmar el pago.");
+      toast.error(error instanceof Error ? error.message : "No se pudo confirmar el pago.");
     } finally {
       setActionLoadingId(null);
     }
@@ -435,10 +438,10 @@ export default function OrdersManager({
 
   async function sendOrderToTrash(order: any) {
     if (order.checkout_payment_provider === "square" && order.payment_status === "pending" && order.payment_method === "card") {
-      alert("Espera la confirmación o el vencimiento del cobro Square antes de devolver el inventario.");
+      toast.info("Espera la confirmación o el vencimiento del cobro Square antes de devolver el inventario.");
       return;
     }
-    if (order.source_shipment_id) { alert("Gestiona esta orden desde el envío vinculado; así no se duplica el inventario ni el cobro."); return; }
+    if (order.source_shipment_id) { toast.info("Gestiona esta orden desde el envío vinculado; así no se duplica el inventario ni el cobro."); return; }
     const ok = confirm(
       "¿Seguro que deseas enviar esta orden a la papelera?\n\nEl inventario de los productos de esta orden será restaurado automáticamente."
     );
@@ -483,16 +486,17 @@ export default function OrdersManager({
 
       setOrders((prev) => prev.filter((item) => item.id !== order.id));
       setDeletedOrders((prev) => [deletedOrder, ...prev]);
+      toast.success("Orden enviada a la papelera. El inventario se restauró.");
     } catch (error: any) {
       console.error("ERROR ENVIANDO ORDEN A PAPELERA:", error);
-      alert(error?.message || "No se pudo enviar la orden a la papelera.");
+      toast.error(error?.message || "No se pudo enviar la orden a la papelera.");
     } finally {
       setActionLoadingId(null);
     }
   }
 
   async function restoreOrderFromTrash(order: any) {
-    if (order.source_shipment_id) { alert("Gestiona esta orden desde el envío vinculado; así no se duplica el inventario ni el cobro."); return; }
+    if (order.source_shipment_id) { toast.info("Gestiona esta orden desde el envío vinculado; así no se duplica el inventario ni el cobro."); return; }
     const ok = confirm(
       "¿Quieres restaurar esta orden?\n\nEl inventario volverá a descontarse. Si no hay stock suficiente, la restauración se cancelará."
     );
@@ -533,18 +537,19 @@ export default function OrdersManager({
       setDeletedOrders((prev) => prev.filter((item) => item.id !== order.id));
       setOrders((prev) => [restoredOrder, ...prev]);
       setView("active");
+      toast.success("Orden restaurada.");
     } catch (error: any) {
       console.error("ERROR RESTAURANDO ORDEN:", error);
-      alert(error?.message || "No se pudo restaurar la orden.");
+      toast.error(error?.message || "No se pudo restaurar la orden.");
     } finally {
       setActionLoadingId(null);
     }
   }
 
   async function deleteOrderPermanently(order: any) {
-    if (order.source_shipment_id) { alert("Gestiona esta orden desde el envío vinculado; así no se duplica el inventario ni el cobro."); return; }
+    if (order.source_shipment_id) { toast.info("Gestiona esta orden desde el envío vinculado; así no se duplica el inventario ni el cobro."); return; }
     if (!isSuperAdmin) {
-      alert(
+      toast.info(
         "Solo el Super Admin puede eliminar una orden definitivamente de la papelera."
       );
       return;
@@ -601,9 +606,10 @@ export default function OrdersManager({
       }
 
       setDeletedOrders((prev) => prev.filter((item) => item.id !== order.id));
+      toast.success("Orden eliminada definitivamente.");
     } catch (error: any) {
       console.error("ERROR ELIMINANDO ORDEN DEFINITIVAMENTE:", error);
-      alert(error?.message || "No se pudo eliminar definitivamente la orden.");
+      toast.error(error?.message || "No se pudo eliminar definitivamente la orden.");
     } finally {
       setActionLoadingId(null);
     }

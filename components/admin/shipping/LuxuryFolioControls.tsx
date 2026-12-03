@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "@/lib/ui/toast";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { supabase } from "@/lib/supabase";
 import type { Folio } from "./LuxuryInvoicePreview";
@@ -88,6 +89,8 @@ export default function LuxuryFolioControls({
   const [showPayment, setShowPayment] = useState(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ error?: boolean; message: string } | null>(null);
+  // Los éxitos se avisan flotando; los errores se quedan junto a la acción.
+  useEffect(() => { if (feedback && !feedback.error) toast.success(feedback.message); }, [feedback]);
   const inFlight = useRef(false);
   const paymentId = useRef<string | null>(null);
   const invoiceId = invoice?.id;
@@ -170,8 +173,7 @@ export default function LuxuryFolioControls({
     onUpdate?.(data);
   }
 
-  const message = feedback && <p role={feedback.error ? "alert" : "status"}
-    className={feedback.error ? "text-sm text-red-700" : "text-sm text-slate-700"}>{feedback.message}</p>;
+  const message = feedback?.error && <p role="alert" className="text-sm text-red-700">{feedback.message}</p>;
 
   if (!invoice) {
     if (!settings.canManage) return null;
