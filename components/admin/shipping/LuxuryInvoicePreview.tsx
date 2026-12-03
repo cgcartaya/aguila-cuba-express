@@ -349,8 +349,8 @@ export default function LuxuryInvoicePreview({
       setError(adjustmentError);
       return;
     }
-    if (payments.some((payment, index) => !payment.methodId || !payment.publicMethod || !payment.receivedOn || !/^\d+(?:\.\d{1,2})?$/.test(payment.amount)
-      || !Number.isSafeInteger(paymentCents[index]) || paymentCents[index] <= 0) || paid > total) {
+    if (payments.some((payment, index) => paymentCents[index] !== 0 && (!payment.methodId || !payment.publicMethod || !payment.receivedOn
+      || !/^\d+(?:\.\d{1,2})?$/.test(payment.amount) || !Number.isSafeInteger(paymentCents[index]) || paymentCents[index] < 0)) || paid > total) {
       setError("Completa cada pago con una forma y un importe válido. La suma no puede superar el total.");
       return;
     }
@@ -380,10 +380,11 @@ export default function LuxuryInvoicePreview({
         p_revision: editing?.revision ?? null,
         p_issued_on: issuedOn || null,
         p_customer_due_on: customerDueOn || null,
+        // Un pago en $0 (p. ej. en una factura de $0) no se registra.
         p_payments: payments.map((payment, index) => ({
           id: payment.id, methodId: payment.methodId, publicMethod: payment.publicMethod,
           receivedOn: payment.receivedOn, cents: paymentCents[index], reference: payment.reference,
-        })),
+        })).filter(payment => payment.cents > 0),
       })).single<Folio>();
       if (cause || !data) throw new Error(cause?.message || "No se pudo guardar la factura.");
       clearDraft();
@@ -516,6 +517,18 @@ export default function LuxuryInvoicePreview({
   const validDevice = Boolean(electronicsType) && twoDecimals(boxWeight) && Number(boxWeight) >= 0.01 && Number(boxWeight) <= 200
     && twoDecimals(amount) && Number(amount) > 0 && Number(amount) <= 1000000;
   const validQuantity = validCustomsWeight && Number(units) >= 0 && quantity <= 100000 && Number.isFinite(quantity) && quantity > 0 && (!fixed || Number.isInteger(quantity));
+  // Motivo visible de por qué el botón de guardar está desactivado (antes se desactivaba sin explicación).
+  const openConcept = lineChoices.find(([type]) => type === lineType)?.[1] ?? "nuevo concepto";
+  const saveBlocker = !customer ? "selecciona un cliente."
+    : !lines.length ? "agrega al menos un concepto."
+    : total < 0 ? "el total no puede ser negativo."
+    : adjustmentError ? adjustmentError
+    : invalidLineQuantity ? "la cantidad de cada producto debe estar entre 1 y 999."
+    : lineType ? `tienes abierto el formulario «${openConcept}». Agrega ese concepto o ciérralo con «Cerrar».`
+    : customsShipmentId ? "termina o cierra la edición de cargos aduanales."
+    : !editing && !testMode && !folioSettings?.nextNumber ? "un administrador debe configurar el primer número de folio en Facturación."
+    : !editing && !testMode && folioNumber !== "" && !(Number.isInteger(Number(folioNumber)) && Number(folioNumber) >= 1)
+      ? "el número de folio no es válido." : "";
 
   function closeCustomsEditor() {
     setCustomsShipmentId(null);
@@ -526,7 +539,7 @@ export default function LuxuryInvoicePreview({
 
   function addCustomsToShipment(shipment: Line) {
     try {
-      const charges = normalizeCustomsCharges(customs);
+      const charges = normalizeCustomsCharges(customs, { allowZero: true });
       if (!charges.length) throw new Error("Añade un cargo aduanal con un importe válido.");
       if (lines.length + charges.length > 100) throw new Error("Puedes añadir hasta 100 conceptos por factura.");
       const entries: Line[] = charges.map(charge => ({
@@ -568,7 +581,7 @@ export default function LuxuryInvoicePreview({
             onChange={event => setCustoms(current => current.map((item, i) => i === index ? { ...item, description: event.target.value } : item))} />
         </label>
         <label className="text-sm font-bold">Importe (USD)
-          <input className={field} type="number" min="0.01" step="0.01" value={charge.amount || ""}
+          <input className={field} type="number" min="0" step="0.01" placeholder="0.00" value={charge.amount ?? ""}
             onChange={event => { const amount = Number(event.target.value); setCustoms(current => current.map((item, i) => i === index ? { ...item, amount } : item)); }} />
         </label>
         {usesCustomsWeight && !customsShipmentId && <label className="text-sm font-bold sm:col-span-2">
@@ -1035,7 +1048,7 @@ export default function LuxuryInvoicePreview({
                 ? boxWeights.map(weight => ({ ...shipment, units: 1, boxWeightLb: Number(weight) }))
                 : [shipment];
               addLines(...shipments,
-              ...(folioSettings?.disabledServices?.includes("product") ? [] : productLines(destination, recipient?.id)), ...normalizeCustomsCharges(customs).map(charge => ({
+              ...(folioSettings?.disabledServices?.includes("product") ? [] : productLines(destination, recipient?.id)), ...normalizeCustomsCharges(customs, { allowZero: true }).map(charge => ({
                 kind: "customs" as const, recipientId: recipient?.id, destination, notes: charge.description,
                 description: "Aduana · " + charge.description, units: 1, unit: "cargo", unitPrice: charge.amount,
               })));
@@ -1250,11 +1263,13 @@ export default function LuxuryInvoicePreview({
         {payments.length > 0 && <p className="text-sm font-bold">Pagado {currency.format(paid / 100)} · Saldo {currency.format((total - paid) / 100)}</p>}
       </div>}
       {error && <p role="alert" className="text-sm font-bold text-red-700">{error}</p>}
-      <button type="button" className={button} disabled={saving || !lines.length || total <= 0 || Boolean(adjustmentError) || invalidLineQuantity || Boolean(lineType) || Boolean(customsShipmentId) || (!editing && !testMode && (!folioSettings?.nextNumber || (folioNumber !== "" && Number(folioNumber) < 1)))} onClick={() => void saveFolio()}>
+      <button type="button" className={button} disabled={saving || Boolean(saveBlocker)} onClick={() => void saveFolio()}>
         {saving ? "Guardando…" : editing ? "Guardar cambios" : testMode ? "Guardar factura de prueba" : "Guardar factura"}
       </button>
-      {invalidLineQuantity && <p role="alert" className="text-sm text-red-700">La cantidad de cada producto debe estar entre 1 y 999.</p>}
-      {lineType && lines.length > 0 && <p className="text-sm text-slate-600">Agrega el concepto abierto o ciérralo antes de guardar.</p>}
+      {saveBlocker && !saving && <p role="status" className="text-sm font-bold text-amber-800">No se puede guardar todavía: {saveBlocker}</p>}
+      {total === 0 && lines.length > 0 && !saveBlocker && <p className="text-sm text-slate-600">
+        La factura queda en $0: no hace falta registrar ningún pago.
+      </p>}
     </section>
     </fieldset>}
   </div>;
