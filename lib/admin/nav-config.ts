@@ -305,10 +305,20 @@ export function getVisibleAdminSections(
           return canUseBilling(store, membership, isSuperAdmin);
         }
         if (link.href === folioProvidersHref) return providers.folios;
-        if (link.href === providersHref) return providers.folios || providers.shipping;
+        // Con Facturación, "Proveedores" ya está en esa sección (mismo directorio,
+        // con filtro de uso). No se repite en Configuración.
+        if (link.href === providersHref) return !providers.folios && providers.shipping;
         return membership === undefined || canAccessAdminPath(link.href, membership, isSuperAdmin);
       }),
     }));
+  // Con Tienda y Menú a la vez, "Órdenes" e "Inventario" saldrían repetidos:
+  // se usan los mismos nombres que el menú de restaurante de Águila.
+  const hrefs = new Set(visible.flatMap(section => section.links.map(link => link.href)));
+  const relabel: Record<string, string> = {};
+  if (hrefs.has("/admin/orders") && hrefs.has("/admin/menu/ordenes")) relabel["/admin/menu/ordenes"] = "Pedidos";
+  if (hrefs.has("/admin/inventory") && hrefs.has("/admin/menu/inventario")) relabel["/admin/menu/inventario"] = "Inventario del restaurante";
+  for (const section of visible)
+    section.links = section.links.map(link => relabel[link.href] ? { ...link, label: relabel[link.href] } : link);
   // Group only after filtering: each commercial tool keeps its module gate.
   const groups: AdminSection[] = [];
   for (const section of visible) {

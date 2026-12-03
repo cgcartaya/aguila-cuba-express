@@ -13,6 +13,8 @@ import { useLowStockCount } from "@/hooks/useLowStockCount";
 import { usePendingReservationsCount } from "@/hooks/usePendingReservationsCount";
 import { usePendingMenuOrdersCount } from "@/hooks/usePendingMenuOrdersCount";
 import { useAdminProfile } from "@/hooks/useAdminProfile";
+import { useAdminNavBadges } from "@/hooks/useAdminNavBadges";
+import NavBadge from "./NavBadge";
 import { activeAdminHref, getVisibleAdminSections, type AdminLink } from "@/lib/admin/nav-config";
 
 type AdminMobileMenuProps = {
@@ -33,6 +35,7 @@ function MenuSection({
   lowStockCount,
   pendingReservationsCount,
   pendingMenuOrdersCount,
+  badges = {},
 }: {
   title: string;
   links: AdminLink[];
@@ -41,6 +44,7 @@ function MenuSection({
   lowStockCount: number;
   pendingReservationsCount: number;
   pendingMenuOrdersCount: number;
+  badges?: Record<string, number>;
 }) {
   if (links.length === 0) return null;
 
@@ -64,6 +68,7 @@ function MenuSection({
             <Icon size={24} />
             {item.label}
 
+            <NavBadge count={badges[item.href]} large />
             {item.href === "/admin/inventory" && lowStockCount > 0 && (
               <span className="ml-auto flex h-6 min-w-[24px] items-center justify-center rounded-full bg-red-600 px-1.5 text-xs font-black text-white">
                 {lowStockCount > 99 ? "99+" : lowStockCount}
@@ -100,6 +105,7 @@ export default function StoreAdminMobileMenu({ open, onClose }: AdminMobileMenuP
   const lowStockCount = useLowStockCount(visiblePaths.has("/admin/inventory") ? activeStore?.id : null);
   const pendingReservationsCount = usePendingReservationsCount(visiblePaths.has("/admin/reservas/solicitudes") ? activeStore?.id : null);
   const pendingMenuOrdersCount = usePendingMenuOrdersCount(visiblePaths.has("/admin/menu/ordenes") ? activeStore?.id : null);
+  const badges = useAdminNavBadges(open ? activeStore?.id : null);
 
   const initials = profile.fullName
     .split(/\s+/)
@@ -158,7 +164,7 @@ export default function StoreAdminMobileMenu({ open, onClose }: AdminMobileMenuP
 
           <AdminNavAccordion key={`${activeStore?.id}:${pathname}`} sections={sections} pathname={pathname}>
           {sections.map(section=><AdminNavAccordionSection key={section.title} title={section.title}>
-            {activeStore?.slug === "aguila" && section.module === "menu" ? <RestaurantAdminNav pathname={pathname} pendingOrders={pendingMenuOrdersCount} mobile onNavigate={onClose}/> : <MenuSection title="" links={section.links} pathname={pathname} onClose={onClose} lowStockCount={lowStockCount} pendingReservationsCount={pendingReservationsCount} pendingMenuOrdersCount={pendingMenuOrdersCount}/>}
+            {activeStore?.slug === "aguila" && section.module === "menu" ? <RestaurantAdminNav pathname={pathname} pendingOrders={pendingMenuOrdersCount} mobile onNavigate={onClose}/> : <MenuSection title="" links={section.links} pathname={pathname} onClose={onClose} lowStockCount={lowStockCount} pendingReservationsCount={pendingReservationsCount} pendingMenuOrdersCount={pendingMenuOrdersCount} badges={badges}/>}
           </AdminNavAccordionSection>)}
           </AdminNavAccordion>
 
