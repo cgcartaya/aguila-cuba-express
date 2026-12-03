@@ -226,7 +226,17 @@ export default function LuxuryFolioControls({
         {closed ? "Reabrir folio" : "Cancelar factura"}
       </button>}
     </div>
-    {showPayment && <form className="grid gap-3 border-t pt-3 sm:grid-cols-2 lg:grid-cols-3" onSubmit={event => void submit(event, addPayment)}>
+    {/* Explica por qué no aparecen las acciones de edición o cobro. */}
+    {!open && !invoice.cancelled_at && !invoice.is_test && <p role="status" className="text-sm text-slate-600">
+      {closed ? `El mes de este folio está cerrado: ${settings.canManage ? "reábrelo" : "un administrador debe reabrirlo"} para editar conceptos o registrar abonos.`
+        : "Este folio no se puede editar."}
+    </p>}
+    {open && balance > 0 && activeMethods.length === 0 && <p role="status" className="text-sm text-slate-600">
+      Para registrar un abono, agrega una forma de pago activa en Facturación → Formas de pago.
+    </p>}
+    {showPayment && <form className="grid gap-3 border-t pt-3 sm:grid-cols-2 lg:grid-cols-3" onSubmit={event => void submit(event, addPayment)}
+      onInvalidCapture={event => { const field = event.target as HTMLInputElement;
+        setFeedback({ error: true, message: `Revisa «${field.labels?.[0]?.textContent?.replace(/\s+/g, " ").trim() || "un campo"}»: ${field.validationMessage}` }); }}>
       <label className="text-sm font-bold">Cuenta interna
         <select className={input} value={methodId} required onChange={event => setMethodId(event.target.value)}>
           <option value="">Seleccionar</option>{activeMethods.map(method => <option key={method.id} value={method.id}>{method.name}</option>)}
@@ -254,6 +264,7 @@ export default function LuxuryFolioControls({
       <label className="block text-sm font-bold">Motivo
         <input className={input} required maxLength={500} value={reason} onChange={event => setReason(event.target.value)} />
       </label>
+      {!reason.trim() && <p role="status" className="text-sm font-bold text-amber-800">Escribe el motivo para confirmar.</p>}
       <div className="flex gap-2">
         <button className={button} disabled={busy || !reason.trim()}>{statusAction === "reopened" ? "Confirmar reapertura" : "Confirmar cancelación"}</button>
         <button type="button" className={button} disabled={busy} onClick={() => setStatusAction(null)}>Volver</button>
