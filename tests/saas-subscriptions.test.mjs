@@ -415,6 +415,8 @@ test("search, lifecycle filters and billing totals retain their distinct meaning
     "./EconomyModuleToggle": {},
     "./ClientShowcaseToggle": {},
     "./BillingDialog": {},
+    "./BillingInsights": {},
+    "@/lib/saas-insights/types": { monthLabel: (m) => m },
   };
   const { filterStores } = load(
     "components/admin/saas/StoreManagement.tsx",
