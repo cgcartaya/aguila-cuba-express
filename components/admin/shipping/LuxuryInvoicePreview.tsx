@@ -618,6 +618,31 @@ export default function LuxuryInvoicePreview({
   }
 
   const validProducts = products.every(item => Number.isInteger(item.quantity) && item.quantity >= 1 && item.quantity <= 999);
+  // Motivos visibles de cada botón "Agregar …" desactivado: nunca se desactiva sin explicar por qué.
+  const customerBlocker = !contact?.customer_id ? "selecciona un cliente."
+    : !sameCustomer ? `el cliente del buscador no es el de esta factura (${customer?.name ?? ""}). Vuelve a seleccionarlo o quita los conceptos.`
+    : "";
+  const conceptBlocker = !folioSettings ? "cargando los ajustes de Facturación…"
+    : customerBlocker || (customsShipmentId ? "termina o cierra la edición de cargos aduanales." : "");
+  const productsBlocker = customerBlocker || (!products.length ? "elige al menos un producto."
+    : !validProducts ? "la cantidad de cada producto debe estar entre 1 y 999." : "");
+  const deviceBlocker = customerBlocker
+    || (!(twoDecimals(boxWeight) && Number(boxWeight) >= 0.01 && Number(boxWeight) <= 200) ? "indica el peso del equipo (hasta 200 lb, con dos decimales)."
+    : !(twoDecimals(amount) && Number(amount) > 0) ? "indica la tarifa arancelaria (mayor que $0)." : "");
+  const shipmentBlocker = !sameCustomer ? customerBlocker
+    : !service ? "selecciona una modalidad."
+    : wf && !recipient?.country_id ? "selecciona un destinatario con país para cotizar."
+    : !Number.isFinite(price) || price <= 0 ? "no hay tarifa para esta modalidad y destino. Revísala en Envíos → Ajustes."
+    : !validCustomsWeight ? "el peso de cada artículo aduanal debe ser un número con hasta dos decimales."
+    : !validQuantity ? (fixed ? "indica una cantidad entera mayor que cero." : "indica un peso mayor que cero (hasta 100,000 lb).")
+    : isOffer && !offer ? "el peso no alcanza para esta oferta. Revisa el peso o elige otra modalidad."
+    : fixed && !validBoxWeight ? "el peso de la caja no es válido; agrega una caja por renglón."
+    : !validBoxWeights ? "indica el peso real de cada caja dorada."
+    : !validProducts ? "la cantidad de cada producto debe estar entre 1 y 999." : "";
+  const serviceBlocker = customerBlocker
+    || (!freePickup && !validRemittance ? "indica un importe mayor que $0."
+    : (lineType === "other" || (lineType === "pickup" && (wf || !localPickup))) && !notes.trim()
+      ? (lineType === "other" ? "escribe el nombre del servicio." : "escribe el lugar de recogida.") : "");
   function addLines(...entries: Omit<Line, "id">[]) {
     if (!contact?.customer_id || !sameCustomer) return;
     if (lines.length + entries.length > 100) {
@@ -926,10 +951,10 @@ export default function LuxuryInvoicePreview({
         <h2 className="text-xl font-black text-slate-950">Agregar a la factura</h2>
         {lineType && <button type="button" className="rounded-lg border px-3 py-2 text-sm font-bold" onClick={() => { setLineType(""); setProducts([]); setCustoms([]); setShowCustomsCatalog(false); setLineError(""); }}>Cerrar</button>}
       </div>
-      {!contact?.customer_id && <p className="text-sm text-slate-600">Selecciona un cliente para agregar envíos o servicios.</p>}
+      {conceptBlocker && <p role="status" className="text-sm font-bold text-amber-800">Para agregar conceptos: {conceptBlocker}</p>}
       <div className="flex flex-wrap gap-2">
         {lineChoices.filter(([type]) => type !== "discount" && !folioSettings?.disabledServices?.includes(type)).map(([type, label]) => (
-          <button key={type} type="button" disabled={!folioSettings || !contact?.customer_id || !sameCustomer || Boolean(customsShipmentId)}
+          <button key={type} type="button" disabled={Boolean(conceptBlocker)}
             aria-pressed={lineType === type} onClick={() => { if (type !== lineType) { setProducts([]); setCustoms([]); setShowCustomsCatalog(false); setLineError(""); setServiceDetails({}); setLocalPickup(true); setAmount(""); setNotes(""); setLineType(type); } }}
             className={`rounded-xl border px-4 py-2.5 text-sm font-bold disabled:opacity-40 ${lineType === type ? "border-blue-700 bg-blue-50 text-blue-900" : "border-slate-300 text-slate-700"}`}>
             + {label}
@@ -1019,7 +1044,7 @@ export default function LuxuryInvoicePreview({
           {validQuantity && Number.isFinite(price) && <> Peso facturable: {quantity} lb · Flete {currency.format(Math.round(quantity * price * 100) / 100)}.</>}
           {!validCustomsWeight && " Revisa el peso de los artículos: admite hasta dos decimales."}
         </p>}
-        {electronicsType ? <button type="button" className={button} disabled={!sameCustomer || !validDevice}
+        {electronicsType ? <button type="button" className={button} disabled={Boolean(deviceBlocker) || !validDevice}
           onClick={() => {
             const destination = recipient ? [recipient.name, recipient.address].filter(Boolean).join(" · ") : undefined;
             addLines({ kind: "shipment", electronicsType, recipientId: recipient?.id, destination,
@@ -1029,9 +1054,7 @@ export default function LuxuryInvoicePreview({
               boxWeightLb: Number(boxWeight), guide: guide.trim(), hbl: hbl.trim() });
           }}>Agregar {electronicsLabels[electronicsType].toLowerCase()}</button>
         : <button type="button" className={button}
-          disabled={!sameCustomer
-            || (wf && !recipient?.country_id) || !validProducts || !service || !Number.isFinite(price) || price <= 0 || !validQuantity
-            || (isOffer && !offer) || (fixed && !validBoxWeight) || !validBoxWeights}
+          disabled={Boolean(shipmentBlocker)}
           onClick={() => {
             if (!service) return;
             try {
@@ -1056,11 +1079,15 @@ export default function LuxuryInvoicePreview({
               setLineError(cause instanceof Error ? cause.message : "Revisa los cargos aduanales.");
             }
           }}>Agregar envío</button>}
+        {(electronicsType ? deviceBlocker : shipmentBlocker) && <p role="status" className="self-center text-sm font-bold text-amber-800 sm:col-span-2">
+          Para agregar: {electronicsType ? deviceBlocker : shipmentBlocker}
+        </p>}
       </div>}
       {lineType === "product" && <div className="space-y-4 border-t pt-4">
         <PhysicalProductsEditor storeId={picker.storeId} tracksStock luxuryStock value={products} onChange={setProducts} />
-        <button type="button" className={button} disabled={!contact?.customer_id || !sameCustomer || !products.length || !validProducts}
+        <button type="button" className={button} disabled={Boolean(productsBlocker)}
           onClick={() => addLines(...productLines())}>Agregar productos</button>
+        {productsBlocker && <p role="status" className="text-sm font-bold text-amber-800">Para agregar: {productsBlocker}</p>}
       </div>}
       {lineType && lineType !== "shipment" && lineType !== "product" && <div className="grid gap-4 border-t pt-4 sm:grid-cols-2">
         {lineType === "remittance" && <LuxuryFolioRecipientSelect key={contact?.customer_id} storeId={picker.storeId}
@@ -1085,8 +1112,8 @@ export default function LuxuryInvoicePreview({
         {!wf && lineType === "remittance" && validRemittance && <p className="self-end text-sm" aria-live="polite">
           Cargo de remesa {currency.format(remittanceFee / 100)} · Total {currency.format((principal + remittanceFee) / 100)}
         </p>}
-        <button type="button" className={button} disabled={!contact?.customer_id || !sameCustomer || (!freePickup && !validRemittance)
-          || ((lineType === "other" || (lineType === "pickup" && (wf || !localPickup))) && !notes.trim())}
+        {serviceBlocker && <p role="status" className="self-center text-sm font-bold text-amber-800 sm:col-span-2">Para agregar: {serviceBlocker}</p>}
+        <button type="button" className={button} disabled={Boolean(serviceBlocker)}
           onClick={() => {
             const label = structuredService?.label ?? lineTypes[lineType as keyof typeof lineTypes];
             const description = [lineType === "other" ? "" : label, freePickup ? "Lehigh Acres" : "", notes.trim()].filter(Boolean).join(" · ");
@@ -1221,6 +1248,10 @@ export default function LuxuryInvoicePreview({
               onChange={event => setAdjustmentAmount(event.target.value)} />
           </label>
           <button type="button" className={button} disabled={!canAddAdjustment} onClick={addAdjustment}>Aplicar rebaja</button>
+          {adjustmentAmount && !canAddAdjustment && <p role="status" className="text-sm font-bold text-amber-800 sm:col-span-full">
+            {adjustmentLimit <= 0 ? "No queda importe disponible para rebajar." : adjustmentMode === "percent" && adjustmentValue > 10000
+              ? "El porcentaje no puede pasar de 100 %." : `La rebaja debe ser mayor que $0 y como máximo ${currency.format(adjustmentLimit / 100)}.`}
+          </p>}
         </div>
         <p className="mt-1 text-xs text-slate-600">Disponible para esta rebaja: {currency.format(Math.max(0, adjustmentLimit) / 100)}.</p>
       </fieldset>}
