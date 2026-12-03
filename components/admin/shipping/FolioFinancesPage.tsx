@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import BillingGate from "@/components/admin/shipping/BillingGate";
 import { supabase } from "@/lib/supabase";
@@ -9,11 +10,12 @@ import LuxuryOutflowFields, {
 } from "@/components/admin/shipping/LuxuryOutflowFields";
 
 type MoneyReport = {
-  discounts?: number; rounding?: number; giftCosts?: number;
+  discounts?: number; rounding?: number; giftCosts?: number; giftExtraCosts?: number; supplierNotes?: number;
+  giftBreakdown?: { product: number; shipment: number; amount: number };
   billed: number; received: number; undatedReceipts: number; customerDue: number;
   supplierCosts: number; supplierPaid: number; supplierDue: number; expenses: number;
   providers: { provider_id: string; provider: string; cents: number; paid: number; due: number }[];
-  monthly: { month: string; billed: number; received: number; supplier_paid: number; expenses: number; new_customers: number; returning_customers: number }[];
+  monthly: { month: string; billed: number; received: number; supplier_paid: number; expenses: number; gifts?: number; new_customers: number; returning_customers: number }[];
   services: { service: string; billed: number; costs: number }[];
   expenseCategories: { category: string; count: number; cents: number }[];
 };
@@ -91,6 +93,9 @@ function FinanceReport({ storeId, agencyName, wf }: { storeId: string; agencyNam
     <header>
       <h1 className="text-3xl font-black text-[#061b3a]">Finanzas de {agencyName}</h1>
       <p className="text-sm text-slate-600">Facturación por emisión. Cobros, pagos a proveedores y gastos por fecha del movimiento.</p>
+      {!wf && <Link href="/admin/facturacion/finanzas/liquidaciones" className="mt-2 inline-flex min-h-10 items-center rounded-lg bg-[#061b3a] px-4 py-2 font-bold text-white">
+        Liquidar proveedor por viaje
+      </Link>}
     </header>
     <form className={financePanel + " flex flex-wrap items-end gap-3"} onSubmit={event => {
       event.preventDefault(); setExpensePage(0); setRange({ ...filters });
@@ -116,8 +121,10 @@ function FinanceReport({ storeId, agencyName, wf }: { storeId: string; agencyNam
         {([
           ["Facturado", report.billed], ["Cobrado en el período", report.received],
           ["Descuentos", report.discounts ?? 0], ["Ajustes de centavos", report.rounding ?? 0],
-          ["Costo de obsequios", report.giftCosts ?? 0],
-          ["Margen tras costos registrados", report.billed - report.supplierCosts - (report.giftCosts ?? 0)],
+          ["Obsequios del período", report.giftCosts ?? 0],
+          // Los envíos regalados ya están en los costos del proveedor y los montos regalados ya
+          // se rebajaron de lo facturado: solo el costo de los productos regalados se resta aquí.
+          ["Margen tras costos registrados", report.billed - report.supplierCosts - (report.giftExtraCosts ?? report.giftCosts ?? 0)],
           ["Costos de proveedores", report.supplierCosts], ["Pagado a proveedores", report.supplierPaid],
           ["Gastos operativos", report.expenses], ["Flujo neto registrado", report.received - report.supplierPaid - report.expenses],
           ["Por cobrar a la fecha", report.customerDue], ["Por pagar a la fecha", report.supplierDue],
@@ -125,6 +132,13 @@ function FinanceReport({ storeId, agencyName, wf }: { storeId: string; agencyNam
           <dt className="text-sm">{label}</dt><dd className="text-xl font-black tabular-nums">{financeMoney(value)}</dd>
         </div>)}
       </dl>
+      {report.giftBreakdown && (report.giftCosts ?? 0) > 0 && <p className="text-sm text-slate-600">
+        Obsequios: productos {financeMoney(report.giftBreakdown.product)} · envíos regalados {financeMoney(report.giftBreakdown.shipment)} (incluidos en costos de proveedores)
+        · montos de envío regalados {financeMoney(report.giftBreakdown.amount)} (ya rebajados de lo facturado). Cada obsequio se cuenta una sola vez en el margen.
+      </p>}
+      {!!report.supplierNotes && <p className="text-sm text-slate-600">
+        Notas de crédito/débito de proveedores en el período: {financeMoney(report.supplierNotes)} (incluidas en costos y pagos a proveedores).
+      </p>}
       <p className="text-sm text-slate-600">Los saldos actuales abarcan todos los folios activos. Los pagos ya realizados a proveedores se conservan en el flujo de caja aunque después se cancele la factura.</p>
       {report.undatedReceipts > 0 && <p className="text-sm text-amber-900">
         Cobros históricos sin fecha registrada · {financeMoney(report.undatedReceipts)}. Se muestran por separado del flujo por período.
@@ -139,9 +153,9 @@ function FinanceReport({ storeId, agencyName, wf }: { storeId: string; agencyNam
         <FinanceTable title="Ingresos por fecha del servicio" headers={["Mes del servicio", "Importe de los conceptos"]}
           rows={schedule.revenue.map(row => [row.month, financeMoney(row.billed)])} />
       </>}
-      <FinanceTable title="Comparación mensual" headers={["Mes", "Facturado", "Cobrado", "Pagado a proveedores", "Gastos", "Clientes nuevos", "Clientes recurrentes"]}
+      <FinanceTable title="Comparación mensual" headers={["Mes", "Facturado", "Cobrado", "Pagado a proveedores", "Gastos", "Obsequios", "Clientes nuevos", "Clientes recurrentes"]}
         rows={report.monthly.map(row => [row.month, financeMoney(row.billed), financeMoney(row.received), financeMoney(row.supplier_paid),
-          financeMoney(row.expenses), row.new_customers, row.returning_customers])} />
+          financeMoney(row.expenses), financeMoney(row.gifts ?? 0), row.new_customers, row.returning_customers])} />
       {wf && <>
         <FinanceTable title="Envíos facturados por proveedor en el período"
           headers={["Proveedor", "Facturado", "Costo registrado", "Pagado al proveedor", "Saldo registrado", "Margen bruto", "Conceptos sin costo"]}

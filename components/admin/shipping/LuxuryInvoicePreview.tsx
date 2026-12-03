@@ -62,7 +62,11 @@ type Line = {
   guide?: string;
   hbl?: string;
   boxWeightLb?: number;
-  cargoType?: "general" | "durable";
+  cargoType?: "general" | "durable" | "electronics";
+  /** Teléfono, tablet o laptop: bulto independiente con peso y tarifa arancelaria. */
+  electronicsType?: ElectronicsType;
+  /** Descuento del envío entregado como obsequio (se reporta como obsequio, no como descuento). */
+  giftDiscount?: boolean;
   returningOffer?: boolean;
   offerRate?: number;
   offerLimitLb?: number;
@@ -76,6 +80,11 @@ type Line = {
   unit: string;
   unitPrice: number;
 };
+
+type ElectronicsType = "phone" | "tablet" | "laptop";
+const electronicsLabels: Record<ElectronicsType, string> = { phone: "Teléfono celular", tablet: "Tablet", laptop: "Laptop" };
+const electronicsPrefix = "electronics:";
+const twoDecimals = (value: string) => /^\d+(?:\.\d{1,2})?$/.test(value);
 
 type PrintContact = { name?: string; phone?: string | null; address?: string | null; province?: string | null; municipality?: string | null };
 
@@ -173,6 +182,8 @@ export default function LuxuryInvoicePreview({
   const [guide, setGuide] = useState("");
   const [hbl, setHbl] = useState("");
   const [boxWeight, setBoxWeight] = useState("");
+  // Luxury: peso real de cada caja dorada (una entrada por caja).
+  const [boxWeights, setBoxWeights] = useState<string[]>([""]);
   const [serviceDetails, setServiceDetails] = useState<Record<string, string>>({});
   const [localPickup, setLocalPickup] = useState(true);
   const [amount, setAmount] = useState("");
@@ -214,7 +225,7 @@ export default function LuxuryInvoicePreview({
 
   function providerFor(line: Line) {
     if (line.providerId !== undefined || line.existingIndex !== undefined) return line.providerId || "";
-    if (line.gift || ["customs", "tax", "discount", "surcharge", "rounding"].includes(line.kind)) return "";
+    if ((line.gift && line.kind !== "shipment") || ["customs", "tax", "discount", "surcharge", "rounding"].includes(line.kind)) return "";
     if (wf && line.kind === "shipment" && line.quotedRateId) {
       const assigned = (rateProviders[line.quotedRateId] ?? []).filter(id => activeProviders.some(option => option.id === id));
       if (assigned.length) return assigned.length === 1 ? assigned[0] : "";
@@ -317,6 +328,7 @@ export default function LuxuryInvoicePreview({
     setCargoType("general");
     setHbl("");
     setBoxWeight("");
+    setBoxWeights([""]);
     setServiceDetails({});
     setLocalPickup(true);
     setNotes("");
@@ -433,6 +445,8 @@ export default function LuxuryInvoicePreview({
     ? service.code.toLowerCase() !== "money" && ["per_lb", "fixed"].includes(service.billing_mode)
     : service.code.startsWith("luxury-")));
   const service = availableServices.find(item => item.id === serviceId);
+  const electronicsType = !wf && serviceId.startsWith(electronicsPrefix)
+    ? serviceId.slice(electronicsPrefix.length) as ElectronicsType : null;
   const fixed = service?.billing_mode === "fixed";
   const recipient = recipients.find(item => item.id === recipientId && item.is_active);
   const country = recipient?.country_id || (wf ? undefined : picker.countries.find(item => item.code === "CU")?.id);
@@ -445,7 +459,7 @@ export default function LuxuryInvoicePreview({
   const total = calculatedLines.reduce((sum, line) => sum + line.cents, 0);
   const reductions = calculatedLines.reduce((sum, line) => sum - (["discount", "rounding"].includes(line.kind) ? line.cents : 0), 0);
   const rounded = calculatedLines.reduce((sum, line) => sum - (line.kind === "rounding" ? line.cents : 0), 0);
-  const adjustmentError = lines.some(line => line.gift && (line.giftUnitCostCents === undefined || !Number.isSafeInteger(line.giftUnitCostCents)
+  const adjustmentError = lines.some(line => line.gift && line.kind === "product" && (line.giftUnitCostCents === undefined || !Number.isSafeInteger(line.giftUnitCostCents)
     || line.giftUnitCostCents < 0 || line.giftUnitCostCents > 100_000_000))
     ? "Indica el costo unitario de cada obsequio."
     : lines.some(line => itemDiscountCents(line) > grossLineCents(line) && folioAdjustmentEligible(line.kind) ||
@@ -495,6 +509,12 @@ export default function LuxuryInvoicePreview({
   const remittanceFee = !wf && validRemittance ? remittanceFeeCents(principal) : 0;
   const validBoxWeight = !boxWeight || (quantity === 1 && Number(boxWeight) >= 0.01 && Number(boxWeight) <= 100000
     && Math.abs(Number(boxWeight) * 100 - Math.round(Number(boxWeight) * 100)) < 0.000001);
+  // Luxury: cada caja dorada lleva su peso real (la factura del proveedor suma el peso de las cajas).
+  const luxuryBoxes = !wf && fixed;
+  const validBoxWeights = !luxuryBoxes || (boxWeights.length === quantity && boxWeights.every(value =>
+    twoDecimals(value) && Number(value) >= 0.01 && Number(value) <= 100000));
+  const validDevice = Boolean(electronicsType) && twoDecimals(boxWeight) && Number(boxWeight) >= 0.01 && Number(boxWeight) <= 200
+    && twoDecimals(amount) && Number(amount) > 0 && Number(amount) <= 1000000;
   const validQuantity = validCustomsWeight && Number(units) >= 0 && quantity <= 100000 && Number.isFinite(quantity) && quantity > 0 && (!fixed || Number.isInteger(quantity));
 
   function closeCustomsEditor() {
@@ -605,6 +625,7 @@ export default function LuxuryInvoicePreview({
     setCargoType("general");
     setHbl("");
     setBoxWeight("");
+    setBoxWeights([""]);
     setServiceDetails({});
     setLocalPickup(true);
     setNotes("");
@@ -912,15 +933,37 @@ export default function LuxuryInvoicePreview({
         <LuxuryFolioRecipientSelect key={contact?.customer_id} storeId={picker.storeId} label={wf ? "Destinatario de este envío" : "Destinatario de este envío (opcional)"}
           recipients={recipients} value={recipientId} onSelect={setRecipientId} onAdd={selectDirectoryRecipient} customerId={contact?.customer_id} geography={recipientGeography} onUpdated={recipientUpdated} />
         <label className="block text-sm font-bold">Modalidad
-          <select className={field} value={serviceId} onChange={event => { setServiceId(event.target.value); setUnits(wf && availableServices.find(item => item.id === event.target.value)?.billing_mode === "per_lb" ? "" : "1"); setCargoType("general"); setBoxWeight(""); }}>
+          <select className={field} value={serviceId} onChange={event => { setServiceId(event.target.value); setUnits(wf && availableServices.find(item => item.id === event.target.value)?.billing_mode === "per_lb" ? "" : "1"); setCargoType("general"); setBoxWeight(""); setBoxWeights([""]); setAmount(""); setNotes(""); }}>
             <option value="">Selecciona una modalidad</option>
             {availableServices.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+            {!wf && <optgroup label="Teléfonos, tablets y laptops (aéreo, van aparte)">
+              {(Object.keys(electronicsLabels) as ElectronicsType[]).map(type => <option key={type} value={electronicsPrefix + type}>{electronicsLabels[type]}</option>)}
+            </optgroup>}
           </select>
         </label>
         {service && <label className="block text-sm font-bold">{fixed ? (wf ? "Cantidad" : "Cantidad de cajas") : usesCustomsWeight ? "Peso restante del paquete (lb)" : "Peso en libras"}
-          <input className={field} type="number" min={fixed ? "1" : "0.01"} step={fixed ? "1" : "0.01"}
-            value={units} onChange={event => setUnits(event.target.value)} />
+          <input className={field} type="number" min={fixed ? "1" : "0.01"} max={luxuryBoxes ? "20" : undefined} step={fixed ? "1" : "0.01"}
+            value={units} onChange={event => {
+              setUnits(event.target.value);
+              const count = Number(event.target.value);
+              if (luxuryBoxes && Number.isInteger(count) && count >= 1 && count <= 20)
+                setBoxWeights(current => Array.from({ length: count }, (_, index) => current[index] ?? ""));
+            }} />
         </label>}
+        {electronicsType && <>
+          <p className="text-sm text-slate-700 sm:col-span-2">
+            Cada {electronicsLabels[electronicsType].toLowerCase()} viaja como bulto independiente por avión, sin mezclarse con otra carga.
+          </p>
+          <label className="block text-sm font-bold">Peso del equipo (lb)
+            <input className={field} type="number" min="0.01" max="200" step="0.01" value={boxWeight} onChange={event => setBoxWeight(event.target.value)} />
+          </label>
+          <label className="block text-sm font-bold">Tarifa arancelaria (USD)
+            <input className={field} type="number" min="0.01" step="0.01" value={amount} onChange={event => setAmount(event.target.value)} />
+          </label>
+          <label className="block text-sm font-bold sm:col-span-2">Marca o modelo (opcional)
+            <input className={field} maxLength={80} value={notes} onChange={event => setNotes(event.target.value)} />
+          </label>
+        </>}
         {offerAllowsDurable && <label className="block text-sm font-bold">Tipo de carga
           <select className={field} value={cargoType} onChange={event => setCargoType(event.target.value === "durable" ? "durable" : "general")}>
             <option value="general">Aseo, alimentos, medicinas o miscelánea</option><option value="durable">Duradero</option>
@@ -934,10 +977,14 @@ export default function LuxuryInvoicePreview({
               : !regularRate ? "Configura la tarifa regular que corresponde a esta oferta."
               : "Indica un peso válido con hasta dos decimales."}</p>}
         </div>}
-        {fixed && !wf && <label className="block text-sm font-bold">Peso real de la caja dorada (lb, opcional)
-          <input className={field} type="number" min="0.01" step="0.01" value={boxWeight} onChange={event => setBoxWeight(event.target.value)} />
-          {boxWeight && quantity !== 1 && <span className="font-normal">Agrega una caja por renglón para guardar su peso individual.</span>}
-        </label>}
+        {luxuryBoxes && <fieldset className="grid gap-2 sm:col-span-2 sm:grid-cols-3">
+          <legend className="text-sm font-bold">Peso real de cada caja (lb, obligatorio)</legend>
+          {boxWeights.map((value, index) => <label key={index} className="block text-sm">Caja {index + 1}
+            <input className={field} type="number" min="0.01" step="0.01" required value={value}
+              onChange={event => { const next = event.target.value; setBoxWeights(current => current.map((item, i) => i === index ? next : item)); }} />
+          </label>)}
+          {!validBoxWeights && <p className="text-sm text-slate-600 sm:col-span-3">Indica el peso de todas las cajas: la factura del proveedor suma el peso de las cajas doradas.</p>}
+        </fieldset>}
         <label className="block text-sm font-bold">Número de guía (opcional)
           <input className={field} value={guide} maxLength={80} onChange={event => setGuide(event.target.value)} />
         </label>
@@ -948,32 +995,46 @@ export default function LuxuryInvoicePreview({
           {Number.isFinite(price) ? currency.format(price) + (fixed ? (wf ? " por unidad" : " por caja") : " por libra")
             : "Configura una tarifa para el destino del envío."}
         </p>}
-        {!folioSettings?.disabledServices?.includes("product") && <details className="space-y-3 rounded-xl border p-4 sm:col-span-2" open={products.length > 0 || undefined}>
+        {!electronicsType && !folioSettings?.disabledServices?.includes("product") && <details className="space-y-3 rounded-xl border p-4 sm:col-span-2" open={products.length > 0 || undefined}>
           <summary className="cursor-pointer font-bold">Productos de la tienda física en este envío</summary>
           <PhysicalProductsEditor storeId={picker.storeId} tracksStock luxuryStock value={products} onChange={setProducts}
             onUseWeight={fixed ? undefined : weight => setUnits(String(weight))} />
         </details>}
-        {customsEditor}
+        {!electronicsType && customsEditor}
         {usesCustomsWeight && <p className="text-sm sm:col-span-2" aria-live="polite">
           Escribe en el peso restante solo las libras que aún no incluiste en los artículos con arancel.
           {validQuantity && Number.isFinite(price) && <> Peso facturable: {quantity} lb · Flete {currency.format(Math.round(quantity * price * 100) / 100)}.</>}
           {!validCustomsWeight && " Revisa el peso de los artículos: admite hasta dos decimales."}
         </p>}
-        <button type="button" className={button}
+        {electronicsType ? <button type="button" className={button} disabled={!sameCustomer || !validDevice}
+          onClick={() => {
+            const destination = recipient ? [recipient.name, recipient.address].filter(Boolean).join(" · ") : undefined;
+            addLines({ kind: "shipment", electronicsType, recipientId: recipient?.id, destination,
+              serviceOn: tripArrivalDate(trips, tripId), notes: notes.trim(),
+              description: [electronicsLabels[electronicsType].toUpperCase(), notes.trim()].filter(Boolean).join(" · "),
+              units: 1, unit: "unidad", unitPrice: Number(amount), cargoType: "electronics",
+              boxWeightLb: Number(boxWeight), guide: guide.trim(), hbl: hbl.trim() });
+          }}>Agregar {electronicsLabels[electronicsType].toLowerCase()}</button>
+        : <button type="button" className={button}
           disabled={!sameCustomer
             || (wf && !recipient?.country_id) || !validProducts || !service || !Number.isFinite(price) || price <= 0 || !validQuantity
-            || (isOffer && !offer) || (fixed && !validBoxWeight)}
+            || (isOffer && !offer) || (fixed && !validBoxWeight) || !validBoxWeights}
           onClick={() => {
             if (!service) return;
             try {
               const destination = recipient ? [recipient.name, recipient.address].filter(Boolean).join(" · ") : undefined;
-              addLines({ kind: "shipment", recipientId: recipient?.id, serviceId: service.id,
+              const shipment: Omit<Line, "id"> = { kind: "shipment", recipientId: recipient?.id, serviceId: service.id,
                 serviceOn: tripArrivalDate(trips, tripId),
                 description: service.name,
                 destination, quotedRateId: wf ? rate?.id : undefined, units: quantity, unit: fixed ? (wf ? "unidad" : "caja") : "lb", unitPrice: offer?.regularRate ?? price,
                 cargoType: durable ? "durable" : offerAllowsDurable ? cargoType : fixed ? undefined : "general",
                 guide: guide.trim(), hbl: hbl.trim(), boxWeightLb: fixed && boxWeight ? Number(boxWeight) : undefined,
-                ...(offer ? { ...offer, returningOffer: true } : {}) },
+                ...(offer ? { ...offer, returningOffer: true } : {}) };
+              // Luxury: una línea por caja dorada, cada una con su peso real.
+              const shipments = luxuryBoxes
+                ? boxWeights.map(weight => ({ ...shipment, units: 1, boxWeightLb: Number(weight) }))
+                : [shipment];
+              addLines(...shipments,
               ...(folioSettings?.disabledServices?.includes("product") ? [] : productLines(destination, recipient?.id)), ...normalizeCustomsCharges(customs).map(charge => ({
                 kind: "customs" as const, recipientId: recipient?.id, destination, notes: charge.description,
                 description: "Aduana · " + charge.description, units: 1, unit: "cargo", unitPrice: charge.amount,
@@ -981,7 +1042,7 @@ export default function LuxuryInvoicePreview({
             } catch (cause) {
               setLineError(cause instanceof Error ? cause.message : "Revisa los cargos aduanales.");
             }
-          }}>Agregar envío</button>
+          }}>Agregar envío</button>}
       </div>}
       {lineType === "product" && <div className="space-y-4 border-t pt-4">
         <PhysicalProductsEditor storeId={picker.storeId} tracksStock luxuryStock value={products} onChange={setProducts} />
@@ -1074,15 +1135,17 @@ export default function LuxuryInvoicePreview({
             <LinePriceDetail line={line} />
             {folioAdjustmentEligible(line.kind) && <details className="mt-2">
               <summary className="cursor-pointer text-sm font-semibold text-slate-700">
-                {line.kind === "product" ? "Descuento u obsequio" : "Descuento del concepto"}
+                {line.kind === "product" || line.kind === "shipment" ? "Descuento u obsequio" : "Descuento del concepto"}
               </summary>
-              {line.kind === "product" && <label className="mt-2 flex items-center gap-2 text-sm">
+              {(line.kind === "product" || line.kind === "shipment") && <label className="mt-2 flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={Boolean(line.gift)} onChange={event => updateLine(line.id, {
-                  gift: event.target.checked, discountFixedCents: undefined, discountBps: undefined,
+                  gift: event.target.checked, discountFixedCents: undefined, discountBps: undefined, giftDiscount: undefined,
                 })} />
-                Marcar como obsequio
+                {line.kind === "shipment" ? "Obsequiar este envío completo" : "Marcar como obsequio"}
               </label>}
-              {line.gift ? <label className="mt-2 block text-sm">Costo unitario del obsequio (USD)
+              {line.gift && line.kind === "shipment" ? <p className="mt-2 text-sm text-slate-600">
+                No se cobra al cliente. Se paga igual al proveedor y su costo va a los obsequios del mes, una sola vez.
+              </p> : line.gift ? <label className="mt-2 block text-sm">Costo unitario del obsequio (USD)
                 <input className={field} type="number" min="0" max="1000000" step="0.01"
                   value={line.giftUnitCostCents === undefined ? "" : line.giftUnitCostCents / 100}
                   onChange={event => updateLine(line.id, { giftUnitCostCents: event.target.value === "" ? undefined : decimalToCents(event.target.value) })} />
@@ -1099,6 +1162,10 @@ export default function LuxuryInvoicePreview({
                       discountBps: decimalToCents(event.target.value) || undefined, discountFixedCents: undefined,
                     })} />
                 </label>
+                {line.kind === "shipment" && (line.discountFixedCents || line.discountBps) ? <label className="flex items-center gap-2 text-sm sm:col-span-2">
+                  <input type="checkbox" checked={Boolean(line.giftDiscount)} onChange={event => updateLine(line.id, { giftDiscount: event.target.checked || undefined })} />
+                  Este monto es un obsequio (se reporta en obsequios del mes, no como descuento)
+                </label> : null}
               </div>}
             </details>}
             {editing && line.kind === "shipment" && !lineType && (
@@ -1325,12 +1392,12 @@ function HistoryValues({ values, preserveRepeated = false }: { values: (string |
 }
 
 type PriceDetail = Pick<Line, "units" | "unitPrice" | "cents" | "returningOffer" | "offerRate" | "offerLimitLb" | "offerCents"
-  | "gift" | "discountCents" | "additionalCents" | "handlingCents" | "remittanceFeeCents" | "guide" | "hbl" | "boxWeightLb" | "serviceDetails" | "cargoType">;
+  | "gift" | "giftDiscount" | "discountCents" | "additionalCents" | "handlingCents" | "remittanceFeeCents" | "guide" | "hbl" | "boxWeightLb" | "serviceDetails" | "cargoType">;
 
 function LinePriceDetail({ line }: { line: PriceDetail }) {
   return <div className="space-y-0.5 text-xs text-slate-600">
     {line.gift && <p>Obsequio</p>}
-    {!!line.discountCents && <p>Descuento del concepto · {currency.format(line.discountCents / 100)}</p>}
+    {!!line.discountCents && <p>{line.giftDiscount ? "Obsequio del envío" : "Descuento del concepto"} · {currency.format(line.discountCents / 100)}</p>}
     {line.remittanceFeeCents !== undefined && <p>Cargo de remesa · {currency.format(line.remittanceFeeCents / 100)}</p>}
     {line.returningOffer && <>
       <p>{Math.min(line.units, line.offerLimitLb ?? 70)} lb × {currency.format(line.offerRate ?? 0)} · {currency.format((line.offerCents ?? 0) / 100)}</p>
@@ -1338,11 +1405,16 @@ function LinePriceDetail({ line }: { line: PriceDetail }) {
       <p>Manejo del bulto · {currency.format((line.handlingCents ?? 0) / 100)}</p>
     </>}
     {Object.entries(line.serviceDetails ?? {}).filter(([key]) => key !== "Zona").map(([key, value]) => <p key={key}>{key} · {value}</p>)}
-    {line.cargoType && <p>Carga · {line.cargoType === "durable" ? "Duradero" : "Aseo, alimentos, medicinas o miscelánea"}</p>}
+    {line.cargoType && <p>Carga · {cargoLabel(line.cargoType)}</p>}
     {line.guide && <p>Guía · {line.guide}</p>}
     {line.hbl && <p>HBL · {line.hbl}</p>}
     {line.boxWeightLb !== undefined && <p>Peso real · {line.boxWeightLb} lb</p>}
   </div>;
+}
+
+function cargoLabel(type: NonNullable<Line["cargoType"]>) {
+  return type === "durable" ? "Duradero" : type === "electronics" ? "Teléfono, tablet o laptop (bulto independiente)"
+    : "Aseo, alimentos, medicinas o miscelánea";
 }
 
 function InvoiceAdjustments({ lines }: { lines: Folio["lines"] }) {

@@ -31,7 +31,8 @@ export type FolioDocumentLine = {
   guide?: string;
   hbl?: string;
   boxWeightLb?: number;
-  cargoType?: "general" | "durable";
+  cargoType?: "general" | "durable" | "electronics";
+  giftDiscount?: boolean;
   returningOffer?: boolean;
   offerRate?: number;
   offerLimitLb?: number;
@@ -124,7 +125,7 @@ export function folioShippingBlocks(invoice: FolioDocument) {
 export function folioLineDetails(line: FolioDocumentLine) {
   const details: string[] = [];
   if (line.gift) details.push("Obsequio");
-  if (line.discountCents) details.push(`Descuento del concepto · ${folioMoney(line.discountCents)}`);
+  if (line.discountCents) details.push(`${line.giftDiscount ? "Obsequio del envío" : "Descuento del concepto"} · ${folioMoney(line.discountCents)}`);
   if (line.serviceOn) details.push(`${line.kind === "shipment" ? "Entrega estimada" : "Fecha del servicio"} · ${folioPaymentDate(line.serviceOn)}`);
   if (line.remittanceFeeCents !== undefined) details.push(`Cargo de remesa · ${folioMoney(line.remittanceFeeCents)}`);
   if (line.returningOffer) {
@@ -135,7 +136,8 @@ export function folioLineDetails(line: FolioDocumentLine) {
     if (savings > 0) details.push(`Ahorro frente a tarifa regular · ${folioMoney(savings)}`);
   }
   for (const [name, value] of Object.entries(line.serviceDetails ?? {})) if (name !== "Zona") details.push(`${name} · ${value}`);
-  if (line.cargoType) details.push(`Carga · ${line.cargoType === "durable" ? "Duradero" : "Aseo, alimentos, medicinas o miscelánea"}`);
+  if (line.cargoType) details.push(`Carga · ${line.cargoType === "durable" ? "Duradero"
+    : line.cargoType === "electronics" ? "Teléfono, tablet o laptop (bulto independiente)" : "Aseo, alimentos, medicinas o miscelánea"}`);
   if (line.guide) details.push(`Guía · ${line.guide}`);
   if (line.hbl) details.push(`HBL · ${line.hbl}`);
   if (line.boxWeightLb !== undefined) details.push(`Peso real · ${line.boxWeightLb} lb`);
