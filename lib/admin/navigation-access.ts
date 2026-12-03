@@ -29,7 +29,8 @@ export function canAccessAdminPath(
   if (path === "/admin/folios" || path.startsWith("/admin/folios/")
     || path === "/admin/facturacion" || path.startsWith("/admin/facturacion/")) {
     const billingPath = path.replace(/^\/admin\/folios/, "/admin/facturacion");
-    if (["/admin/facturacion/finanzas", "/admin/facturacion/formas-de-pago"].includes(billingPath))
+    if (["/admin/facturacion/finanzas", "/admin/facturacion/formas-de-pago"].includes(billingPath)
+      || billingPath.startsWith("/admin/facturacion/finanzas/"))
       return ["OWNER", "ADMIN"].includes(membership.role);
     return ["OWNER", "ADMIN", "OPERATIONS"].includes(membership.role)
       && hasShippingPermission(membership, "shipping.view")
