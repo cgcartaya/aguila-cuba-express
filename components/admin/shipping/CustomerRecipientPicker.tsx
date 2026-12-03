@@ -8,6 +8,7 @@ import {
   Contact,
   GripVertical,
   Loader2,
+  Pencil,
   Phone,
   Plus,
   Search,
@@ -17,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 
+import { FolioCustomerEditor } from "./FolioContactEditors";
 import {
   findShippingCustomerDuplicate,
   getShippingCustomerWithRecipients,
@@ -66,6 +68,7 @@ export default function CustomerRecipientPicker({
   initialRecipientId = "",
   onApply,
   inlineRecipientSelection = false,
+  onCustomerUpdated,
 }: {
   storeId: string;
   countries: ShippingCountry[];
@@ -77,6 +80,7 @@ export default function CustomerRecipientPicker({
   initialRecipientId?: string;
   onApply: (selection: CustomerSelection, recipients: ShippingRecipient[]) => void;
   inlineRecipientSelection?: boolean;
+  onCustomerUpdated?: (customer: ShippingCustomer) => void;
 }) {
   const [search, setSearch] = useState(initialPhone);
   const [results, setResults] = useState<ShippingCustomer[]>([]);
@@ -87,6 +91,7 @@ export default function CustomerRecipientPicker({
   const [editorError, setEditorError] = useState("");
   const [creatingCustomer, setCreatingCustomer] = useState(false);
   const [creatingRecipient, setCreatingRecipient] = useState(false);
+  const [editingCustomer, setEditingCustomer] = useState(false);
   const searchRequestRef = useRef(0);
   const suppressNextRealtimeSearchRef = useRef(false);
   const initialSelectionLoadedRef = useRef(false);
@@ -415,6 +420,7 @@ export default function CustomerRecipientPicker({
               onChange={(event) => {
                 setSearch(event.target.value);
                 setCustomer(null);
+                setEditingCustomer(false);
                 setRecipients([]);
                 setRecipientSearch("");
               }}
@@ -485,6 +491,11 @@ export default function CustomerRecipientPicker({
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+              {inlineRecipientSelection && <button type="button" disabled={loading} aria-expanded={editingCustomer}
+                onClick={() => { setCreatingCustomer(false); setCreatingRecipient(false); setEditingCustomer(open => !open); }}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#061b3a] px-4 py-2 text-sm font-bold text-white">
+                <Pencil size={15} /> Editar cliente
+              </button>}
               {inlineRecipientSelection && <Link href={`/admin/customers/${customer.id}`} target="_blank" rel="noopener noreferrer"
                 className="rounded-xl border border-emerald-200 bg-white px-4 py-2 text-sm font-bold text-emerald-800">
                 Gestionar cliente y destinatarios
@@ -499,6 +510,22 @@ export default function CustomerRecipientPicker({
               </div>
             </div>
           </div>
+        )}
+
+        {inlineRecipientSelection && customer && editingCustomer && (
+          <FolioCustomerEditor key={customer.id} storeId={storeId} customer={customer}
+            onClose={() => setEditingCustomer(false)}
+            onSaved={(saved) => {
+              setEditingCustomer(false);
+              setCustomer(saved);
+              const label = `${saved.customer_code} · ${saved.name}`;
+              if (label !== search) {
+                suppressNextRealtimeSearchRef.current = true;
+                setSearch(label);
+              }
+              setMessage(`Cliente ${saved.customer_code} actualizado.`);
+              onCustomerUpdated?.(saved);
+            }} />
         )}
 
         {!inlineRecipientSelection && recipients.length > 0 && !creatingRecipient && (

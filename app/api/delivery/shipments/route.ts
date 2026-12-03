@@ -15,16 +15,20 @@ export async function GET(req:NextRequest) {
     const page=Math.max(0,Math.min(100000,Math.floor(Number(url.searchParams.get('page'))||0)));
     // ?trip=current: solo el viaje marcado como actual (predeterminado) en la web,
     // como trabaja la app de reparto de Águila. Sin el parámetro no cambia nada.
+    // Si la tienda trabaja con un viaje actual por transporte (aéreo y marítimo),
+    // se muestran los envíos de todos sus viajes actuales.
     let currentTrip:{id:string;name:string}|null=null;
+    let currentTripIds:string[]=[];
     if(url.searchParams.get('trip')==='current'){
-      const {data:trip,error:tripError}=await db.from('shipping_trips').select('id,name,trip_number,status')
+      const {data:current,error:tripError}=await db.from('shipping_trips').select('id,name,trip_number,status')
         .eq('store_id',scope.storeId).eq('is_default',true).eq('is_active',true).is('deleted_at',null)
-        .not('status','in','(completed,cancelled)').order('created_at',{ascending:false}).limit(1).maybeSingle();
+        .not('status','in','(completed,cancelled)').order('created_at',{ascending:false}).limit(5);
       if(tripError) throw tripError;
-      if(!trip) return Response.json({rows:[],hasMore:false,currentTrip:null},{headers});
-      currentTrip={id:trip.id,name:trip.name||`Viaje ${trip.trip_number??''}`.trim()};
+      if(!current?.length) return Response.json({rows:[],hasMore:false,currentTrip:null},{headers});
+      currentTripIds=current.map(trip=>trip.id);
+      currentTrip={id:current[0].id,name:current.map(trip=>trip.name||`Viaje ${trip.trip_number??''}`.trim()).join(' · ')};
     }
-    const query=currentTrip?assigned(scope).eq('trip_id',currentTrip.id):assigned(scope);
+    const query=currentTrip?assigned(scope).in('trip_id',currentTripIds):assigned(scope);
     const {data,error}=await query.order('id').range(page*50,page*50+50);
     if(error) throw error;
     const ids=Array.from(new Set((data||[]).slice(0,50).map(row=>row.trip_id).filter(Boolean)));

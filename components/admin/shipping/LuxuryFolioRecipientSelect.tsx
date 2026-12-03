@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import { supabase } from "@/lib/supabase";
 import type { ShippingRecipient } from "@/lib/shipping/customer-types";
+import { FolioRecipientEditor } from "./FolioContactEditors";
 
 export type FolioRecipient = Pick<ShippingRecipient, "id" | "name" | "address" | "country_id" | "is_active">;
 
@@ -13,11 +14,16 @@ type Props = {
   value: string;
   onSelect: (id: string) => void;
   onAdd: (recipient: FolioRecipient) => void;
+  /** Permite corregir al destinatario seleccionado sin salir del folio. */
+  customerId?: string | null;
+  geography?: ComponentProps<typeof FolioRecipientEditor>["geography"];
+  onUpdated?: (recipient: ShippingRecipient) => void;
 };
 
 const field = "mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5";
 
-export default function LuxuryFolioRecipientSelect({ storeId, label, recipients, value, onSelect, onAdd }: Props) {
+export default function LuxuryFolioRecipientSelect({ storeId, label, recipients, value, onSelect, onAdd, customerId, geography, onUpdated }: Props) {
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<FolioRecipient[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -43,13 +49,21 @@ export default function LuxuryFolioRecipientSelect({ storeId, label, recipients,
 
   return <div className="space-y-2">
     <label className="block text-sm font-bold">{label}
-      <select className={field} value={value} onChange={event => onSelect(event.target.value)}>
+      <span className="flex items-end gap-2">
+      <select className={field} value={value} onChange={event => { setEditingId(null); onSelect(event.target.value); }}>
         <option value="">Selecciona un destinatario</option>
         {recipients.filter(item => item.is_active).map(item => <option key={item.id} value={item.id}>
           {[item.name, item.address].filter(Boolean).join(" · ")}
         </option>)}
       </select>
+      {value && customerId && geography && onUpdated && <button type="button" aria-expanded={editingId === value}
+        className="shrink-0 rounded-xl border border-slate-300 bg-white px-3 py-2.5 font-bold text-blue-800"
+        onClick={() => setEditingId(current => current === value ? null : value)}>Editar</button>}
+      </span>
     </label>
+    {editingId && editingId === value && customerId && geography && onUpdated && <FolioRecipientEditor key={editingId}
+      storeId={storeId} customerId={customerId} recipientId={editingId} geography={geography}
+      onClose={() => setEditingId(null)} onSaved={recipient => { setEditingId(null); onUpdated(recipient); }} />}
     <details className="rounded-lg border p-2 text-sm">
       <summary className="cursor-pointer py-1 font-bold">Buscar en todo el directorio</summary>
       <label className="block">Nombre o teléfono

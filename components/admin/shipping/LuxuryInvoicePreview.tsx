@@ -131,6 +131,15 @@ const field = "mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2
 const card = "space-y-4 rounded-2xl border border-slate-200 bg-white p-5";
 const button = "rounded-xl bg-[#061b3a] px-4 py-2.5 font-bold text-white disabled:opacity-40";
 
+/** Fecha (America/New_York) de la llegada estimada del viaje, en formato YYYY-MM-DD. */
+function tripArrivalDate(trips: ShippingTrip[], tripId: string) {
+  const value = trips.find(trip => trip.id === tripId)?.estimated_arrival_date;
+  if (!value) return undefined;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? undefined
+    : new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(date);
+}
+
 function grossLineCents(line: Line) {
   if (line.kind === "product") return Math.round(line.units * Math.round(line.unitPrice * 100));
   return line.grossCents ?? line.cents ?? Math.round(line.units * Math.round(line.unitPrice * 100));
@@ -607,6 +616,28 @@ export default function LuxuryInvoicePreview({
     setRecipientId(recipient.id);
   }
 
+  // Con viaje seleccionado, la fecha de los envíos es la llegada estimada del viaje.
+  // Solo se reemplaza la que vino del viaje anterior o la que estaba vacía.
+  function changeTrip(nextTripId: string) {
+    const previous = tripArrivalDate(trips, tripId);
+    const next = tripArrivalDate(trips, nextTripId);
+    setTripId(nextTripId);
+    setLines(current => current.map(line => line.kind === "shipment" && (!line.serviceOn || line.serviceOn === previous)
+      ? { ...line, serviceOn: next } : line));
+  }
+
+  const recipientGeography = { countries: picker.countries, provinces: picker.provinces,
+    municipalities: picker.municipalities, locations: picker.locations };
+
+  // Al corregir un destinatario se actualiza su opción y las líneas ya agregadas para él.
+  function recipientUpdated(updated: ShippingRecipient) {
+    setRecipients(current => current.map(item => item.id === updated.id ? { ...item, ...updated } : item));
+    const destination = [updated.name, updated.address].filter(Boolean).join(" · ");
+    setLines(current => current.map(line => line.recipientId === updated.id && line.existingIndex === undefined
+      ? { ...line, destination } : line));
+    toast.success(`Destinatario ${updated.name} actualizado.`);
+  }
+
   function applyContact(selection: CustomerSelection, customerRecipients: ShippingRecipient[]) {
     setContact(selection);
     setRecipients(customerRecipients);
@@ -847,7 +878,12 @@ export default function LuxuryInvoicePreview({
       <p className="text-sm text-slate-600">Puedes programarla para una fecha posterior. Los saldos pendientes se muestran en Finanzas.</p>
     </div>
     </>}
-    <div id="luxury-invoice-customer" className="scroll-mt-24"><CustomerRecipientPicker {...picker} inlineRecipientSelection onApply={applyContact} /></div>
+    <div id="luxury-invoice-customer" className="scroll-mt-24"><CustomerRecipientPicker {...picker} inlineRecipientSelection onApply={applyContact}
+      onCustomerUpdated={updated => {
+        setContact(current => current?.customer_id === updated.id ? { ...current, sender_name: updated.name, sender_phone: updated.phone } : current);
+        setCustomer(current => current?.id === updated.id ? { ...current, name: updated.name } : current);
+        toast.success(`Cliente ${updated.customer_code} actualizado.`);
+      }} /></div>
     {customer && !sameCustomer && <p role="alert" className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
       Vuelve a seleccionar a {customer.name} para añadir renglones a esta factura.
     </p>}
@@ -868,13 +904,13 @@ export default function LuxuryInvoicePreview({
       </div>
       {lineType === "shipment" && <div className="grid gap-4 border-t pt-4 sm:grid-cols-2">
         <label className="block text-sm font-bold">Viaje de referencia (opcional)
-          <select className={field} value={tripId} onChange={event => setTripId(event.target.value)}>
+          <select className={field} value={tripId} onChange={event => changeTrip(event.target.value)}>
             <option value="">Sin viaje asociado</option>
             {trips.map(trip => <option key={trip.id} value={trip.id}>{trip.trip_number} · {trip.name}</option>)}
           </select>
         </label>
         <LuxuryFolioRecipientSelect key={contact?.customer_id} storeId={picker.storeId} label={wf ? "Destinatario de este envío" : "Destinatario de este envío (opcional)"}
-          recipients={recipients} value={recipientId} onSelect={setRecipientId} onAdd={selectDirectoryRecipient} />
+          recipients={recipients} value={recipientId} onSelect={setRecipientId} onAdd={selectDirectoryRecipient} customerId={contact?.customer_id} geography={recipientGeography} onUpdated={recipientUpdated} />
         <label className="block text-sm font-bold">Modalidad
           <select className={field} value={serviceId} onChange={event => { setServiceId(event.target.value); setUnits(wf && availableServices.find(item => item.id === event.target.value)?.billing_mode === "per_lb" ? "" : "1"); setCargoType("general"); setBoxWeight(""); }}>
             <option value="">Selecciona una modalidad</option>
@@ -932,6 +968,7 @@ export default function LuxuryInvoicePreview({
             try {
               const destination = recipient ? [recipient.name, recipient.address].filter(Boolean).join(" · ") : undefined;
               addLines({ kind: "shipment", recipientId: recipient?.id, serviceId: service.id,
+                serviceOn: tripArrivalDate(trips, tripId),
                 description: service.name,
                 destination, quotedRateId: wf ? rate?.id : undefined, units: quantity, unit: fixed ? (wf ? "unidad" : "caja") : "lb", unitPrice: offer?.regularRate ?? price,
                 cargoType: durable ? "durable" : offerAllowsDurable ? cargoType : fixed ? undefined : "general",
@@ -954,7 +991,7 @@ export default function LuxuryInvoicePreview({
       {lineType && lineType !== "shipment" && lineType !== "product" && <div className="grid gap-4 border-t pt-4 sm:grid-cols-2">
         {lineType === "remittance" && <LuxuryFolioRecipientSelect key={contact?.customer_id} storeId={picker.storeId}
           label="Destinatario de la remesa (opcional)" recipients={recipients} value={recipientId}
-          onSelect={setRecipientId} onAdd={selectDirectoryRecipient} />}
+          onSelect={setRecipientId} onAdd={selectDirectoryRecipient} customerId={contact?.customer_id} geography={recipientGeography} onUpdated={recipientUpdated} />}
         {!wf && lineType === "pickup" && <label className="block text-sm font-bold">Zona de recogida
           <select className={field} value={localPickup ? "local" : "outside"} onChange={event => setLocalPickup(event.target.value === "local")}>
             <option value="local">Lehigh Acres</option><option value="outside">Otra zona</option>
@@ -1016,7 +1053,8 @@ export default function LuxuryInvoicePreview({
             {wf && line.kind === "shipment" && line.quotedRateId
               && (rateProviders[line.quotedRateId]?.length ?? 0) > 1 && !providerFor(line)
               && <p className="mt-1 text-sm text-slate-600">Hay varios proveedores vinculados a esta tarifa. Elige quién hará el envío.</p>}
-            <label className="mt-2 block max-w-xs text-sm font-semibold">Fecha del servicio (opcional)
+            <label className="mt-2 block max-w-xs text-sm font-semibold">{line.kind === "shipment" && tripId
+              ? "Fecha estimada de entrega" : "Fecha del servicio (opcional)"}
               <input className={field} type="date" value={line.serviceOn ?? ""} onChange={event => {
                 const serviceOn = event.target.value;
                 setLines(current => current.map(item => item.id === line.id ? { ...item, serviceOn } : item));
@@ -1227,7 +1265,7 @@ function CompactInvoice({ invoice }: { invoice: Folio }) {
         {invoice.lines.map((line, index) => <tr key={index} className="border-b border-slate-200">
           <td className="break-words p-2">
             {line.description}
-            {line.serviceOn && <p className="text-xs">Servicio · {folioPaymentDate(line.serviceOn)}</p>}
+            {line.serviceOn && <p className="text-xs">{line.kind === "shipment" ? "Entrega estimada" : "Servicio"} · {folioPaymentDate(line.serviceOn)}</p>}
             <LinePriceDetail line={line} />
             {showRecipientReferences && recipientKeys[index] && <span className="ml-1 text-xs text-slate-600">
               (Dest. {recipientList.findIndex(([key]) => key === recipientKeys[index]) + 1})
