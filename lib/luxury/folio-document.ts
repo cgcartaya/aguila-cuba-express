@@ -125,7 +125,7 @@ export function folioLineDetails(line: FolioDocumentLine) {
   const details: string[] = [];
   if (line.gift) details.push("Obsequio");
   if (line.discountCents) details.push(`Descuento del concepto · ${folioMoney(line.discountCents)}`);
-  if (line.serviceOn) details.push(`Fecha del servicio · ${folioPaymentDate(line.serviceOn)}`);
+  if (line.serviceOn) details.push(`${line.kind === "shipment" ? "Entrega estimada" : "Fecha del servicio"} · ${folioPaymentDate(line.serviceOn)}`);
   if (line.remittanceFeeCents !== undefined) details.push(`Cargo de remesa · ${folioMoney(line.remittanceFeeCents)}`);
   if (line.returningOffer) {
     details.push(`${Math.min(line.units, line.offerLimitLb ?? 70)} lb × ${folioMoney(Math.round((line.offerRate ?? 0) * 100))} · ${folioMoney(line.offerCents ?? 0)}`);

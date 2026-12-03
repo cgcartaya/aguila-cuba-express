@@ -6,6 +6,7 @@ import { Archive, CalendarDays, CircleDollarSign, Loader2, Package, Pencil, Plus
 
 import { useAdminAccess } from "@/hooks/useAdminAccess";
 import { useStore } from "@/hooks/useStore";
+import { supabase } from "@/lib/supabase";
 import { getShippingTripsWithStats, moveShippingTripToTrash, setDefaultShippingTrip } from "@/lib/services/shipping-trips";
 import { getShippingTripStatusLabel, type ShippingTripWithStats } from "@/lib/shipping/types";
 
@@ -16,6 +17,10 @@ function currency(value: number) {
 function formatDate(value: string | null) {
   if (!value) return "Sin fecha";
   return new Intl.DateTimeFormat("es-US", { dateStyle: "medium" }).format(new Date(value));
+}
+
+function transportLabel(mode: string) {
+  return ({ air: "Aéreo", sea: "Marítimo", ground: "Terrestre", mixed: "Mixto", other: "Otro" } as Record<string, string>)[mode] || "Otro";
 }
 
 function statusClass(status: string) {
@@ -36,6 +41,8 @@ export default function ShippingTripsPage() {
   const [error, setError] = useState("");
   const [workingId, setWorkingId] = useState<string | null>(null);
   const [defaultWorkingId, setDefaultWorkingId] = useState<string | null>(null);
+  // Un viaje actual por tipo de transporte (aéreo y marítimo a la vez) o uno solo.
+  const [perTransportDefault, setPerTransportDefault] = useState(false);
 
   const canManage = access?.isSuperAdmin || ["OWNER", "ADMIN", "OPERATIONS"].includes(access?.storeMembership?.role || "");
 
@@ -44,7 +51,12 @@ export default function ShippingTripsPage() {
       if (!activeStore?.id) return setLoading(false);
       setLoading(true);
       setError("");
-      const result = await getShippingTripsWithStats(activeStore.id);
+      const [result, flag] = await Promise.all([
+        getShippingTripsWithStats(activeStore.id),
+        supabase.from("stores").select("trip_default_per_transport").eq("id", activeStore.id)
+          .maybeSingle<{ trip_default_per_transport: boolean }>(),
+      ]);
+      setPerTransportDefault(Boolean(flag.data?.trip_default_per_transport));
       if (result.error) setError(result.error.message || "No se pudieron cargar los viajes.");
       setTrips(result.data || []);
       setLoading(false);
@@ -69,16 +81,22 @@ export default function ShippingTripsPage() {
 
   async function markAsDefault(trip: ShippingTripWithStats) {
     if (!activeStore?.id || trip.is_default) return;
-    // Este es el viaje que la APK (admin y repartidores) va a leer como
-    // "viaje actual" — solo puede haber uno predeterminado a la vez.
-    if (!window.confirm(`¿Marcar “${trip.name}” como el viaje actual? La APK dejará de mostrar el viaje predeterminado anterior.`)) return;
+    // Este es el viaje que la APK (admin y repartidores) lee como "viaje actual".
+    // Si la tienda trabaja con un viaje actual por transporte (aéreo y marítimo
+    // a la vez), solo se reemplaza el del mismo tipo.
+    const perTransport = perTransportDefault;
+    const scope = perTransport ? ` ${transportLabel(trip.transport_mode).toLowerCase()}` : "";
+    if (!window.confirm(`¿Marcar “${trip.name}” como el viaje actual${scope}? Dejará de serlo el viaje actual${scope} anterior.`)) return;
     setDefaultWorkingId(trip.id);
     setError("");
     const result = await setDefaultShippingTrip(activeStore.id, trip.id);
     if (result.error) {
       setError(result.error.message || "No se pudo marcar el viaje como predeterminado.");
     } else {
-      setTrips((current) => current.map((item) => ({ ...item, is_default: item.id === trip.id })));
+      // Se recarga para reflejar exactamente qué viaje dejó de ser el actual.
+      const refreshed = await getShippingTripsWithStats(activeStore.id);
+      if (refreshed.error) setTrips((current) => current.map((item) => ({ ...item, is_default: item.id === trip.id || (perTransport && item.is_default && item.transport_mode !== trip.transport_mode) })));
+      else setTrips(refreshed.data || []);
     }
     setDefaultWorkingId(null);
   }
@@ -126,7 +144,7 @@ export default function ShippingTripsPage() {
                   </div>
                   <div className="flex flex-col items-end gap-2">
                     <span className={`w-fit rounded-full px-3 py-1.5 text-xs font-black ${statusClass(trip.status)}`}>{getShippingTripStatusLabel(trip.status)}</span>
-                    {trip.is_default && <span className="inline-flex w-fit items-center gap-1 rounded-full bg-amber-100 px-3 py-1 text-[10px] font-black uppercase text-amber-800"><Star size={12} className="fill-amber-800" /> Viaje actual (APK)</span>}
+                    {trip.is_default && <span className="inline-flex w-fit items-center gap-1 rounded-full bg-amber-100 px-3 py-1 text-[10px] font-black uppercase text-amber-800"><Star size={12} className="fill-amber-800" /> Viaje actual{perTransportDefault ? ` ${transportLabel(trip.transport_mode).toLowerCase()}` : ""} (APK)</span>}
                   </div>
                 </div>
 
