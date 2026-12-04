@@ -422,11 +422,10 @@ export async function POST(request: Request) {
       return fail("No se pudieron validar los productos del carrito.", 500);
     }
 
-    if (
-      store.slug === "xpress" &&
-      !body.productShipping &&
-      productRows?.some((product) => isXpressFreshProduct(product.category))
-    ) {
+    const includesFreshFruit = store.slug === "xpress" &&
+      (productRows || []).some((product) => isXpressFreshProduct(product.category));
+
+    if (includesFreshFruit && !body.productShipping) {
       return fail("Selecciona el destino del envío Express de frutas.", 422);
     }
 
@@ -766,7 +765,7 @@ export async function POST(request: Request) {
       discountCode = campaign.code;
     }
 
-    const managementFee = customerManagementFee(store.slug);
+    const managementFee = customerManagementFee(store.slug, includesFreshFruit);
     const total = money(Math.max(subtotal + deliveryFee - discountAmount, 0) + managementFee);
 
     const customerIsRecipient = isLocalDelivery || isDistanceDelivery;

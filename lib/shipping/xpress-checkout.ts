@@ -15,6 +15,21 @@ export function isXpressCheckoutRate(mode: string, scope: string) {
 export const XPRESS_PACKAGING_NOTICE =
   "Las frutas están sujetas a disponibilidad en el mercado. Las frutas se embalan en cajitas para el envío. El costo adicional es de aproximadamente $2 USD por cajita. Xpress confirma el importe según la cantidad de cajitas necesarias.";
 
-export function customerManagementFee(storeSlug: string | null | undefined) {
-  return storeSlug === "xpress" ? 1.50 : 0;
+const XPRESS_MANAGEMENT_FEE = 1.50;
+const XPRESS_FRUIT_PURCHASE_FEE = 10;
+
+export function customerManagementFee(storeSlug: string | null | undefined, includesFreshFruit: boolean) {
+  if (storeSlug !== "xpress") return 0;
+  return XPRESS_MANAGEMENT_FEE + (includesFreshFruit ? XPRESS_FRUIT_PURCHASE_FEE : 0);
+}
+
+export function customerManagementFeeLines(total: number) {
+  // Existing orders store the combined amount, which is also used for adjustments.
+  if (total === XPRESS_MANAGEMENT_FEE + XPRESS_FRUIT_PURCHASE_FEE) {
+    return [
+      { label: "Cargo de gestión", amount: XPRESS_MANAGEMENT_FEE },
+      { label: "Gestión de Compra", amount: XPRESS_FRUIT_PURCHASE_FEE },
+    ];
+  }
+  return total > 0 ? [{ label: "Cargo de gestión", amount: total }] : [];
 }

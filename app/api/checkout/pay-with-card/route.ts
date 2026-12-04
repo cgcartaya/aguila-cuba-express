@@ -1,3 +1,4 @@
+import { customerManagementFeeLines } from "@/lib/shipping/xpress-checkout";
 import { getCloverSettings, createCloverCheckout } from "@/lib/services/clover-admin";
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-admin";
@@ -133,14 +134,14 @@ export async function POST(request: NextRequest) {
           },
           quantity: 1,
         },
-        ...(managementFeeCents > 0 ? [{
+        ...customerManagementFeeLines(managementFeeCents / 100).map(({ label, amount }) => ({
           price_data: {
             currency: "usd",
-            product_data: { name: "Cargo de gestión" },
-            unit_amount: managementFeeCents,
+            product_data: { name: label },
+            unit_amount: Math.round(amount * 100),
           },
           quantity: 1,
-        }] : []),
+        })),
         {
           price_data: {
             currency: "usd",

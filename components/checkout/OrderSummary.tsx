@@ -17,6 +17,7 @@ import {
   DiscountCouponBox,
   type AppliedDiscount,
 } from "@/components/checkout/DiscountCouponBox";
+import { customerManagementFeeLines } from "@/lib/shipping/xpress-checkout";
 import Price from "@/components/tienda/Price";
 import { useCurrency } from "@/contexts/CurrencyContext";
 import ZelleIcon from "@/components/checkout/ZelleIcon";
@@ -218,12 +219,12 @@ export function OrderSummary({
           </div>
         )}
 
-        {managementFee > 0 && (
-          <div className="flex items-center justify-between">
-            <span className="text-gray-500">Cargo de gestión</span>
-            <span className="font-bold"><Price usd={managementFee} /></span>
+        {customerManagementFeeLines(managementFee).map(({ label, amount }) => (
+          <div key={label} className="flex items-center justify-between">
+            <span className="text-gray-500">{label}</span>
+            <span className="font-bold"><Price usd={amount} /></span>
           </div>
-        )}
+        ))}
 
         {cardSurcharge > 0 && !deliveryPendingMessage && (
           <div className="flex items-center justify-between font-semibold text-blue-700">

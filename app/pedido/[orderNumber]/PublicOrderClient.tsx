@@ -1,5 +1,6 @@
 "use client";
 
+import { customerManagementFeeLines } from "@/lib/shipping/xpress-checkout";
 import { useState } from "react";
 import Link from "next/link";
 import {
@@ -450,9 +451,9 @@ export function PublicOrderClient({
           <div className="space-y-3 text-sm">
             <div className="flex justify-between"><span className="text-gray-500">Productos</span><strong>${Number(order.subtotal || 0).toFixed(2)}</strong></div>
             <div className="flex justify-between"><span className="text-gray-500">Envío</span><strong>${Number(order.delivery_fee || 0).toFixed(2)}</strong></div>
-            {Number(order.customer_management_fee || 0) > 0 && (
-              <div className="flex justify-between"><span className="text-gray-500">Cargo de gestión</span><strong>${Number(order.customer_management_fee).toFixed(2)}</strong></div>
-            )}
+            {customerManagementFeeLines(Number(order.customer_management_fee || 0)).map(({ label, amount }) => (
+              <div key={label} className="flex justify-between"><span className="text-gray-500">{label}</span><strong>${amount.toFixed(2)}</strong></div>
+            ))}
             {Number(order.discount_amount || 0) > 0 && (
               <div className="flex justify-between text-green-600"><span>Descuento</span><strong>-${Number(order.discount_amount).toFixed(2)}</strong></div>
             )}

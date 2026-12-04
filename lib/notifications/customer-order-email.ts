@@ -1,3 +1,4 @@
+import { customerManagementFeeLines } from "@/lib/shipping/xpress-checkout";
 /* =========================================================
    EMAIL DE CONFIRMACIÓN — COMPRA DEL CLIENTE
 
@@ -71,9 +72,9 @@ export async function sendCustomerOrderConfirmationEmail(
         <tr><td style="padding: 8px 0; border-top: 1px solid #e2e8f0; color: #334155;">Productos</td><td style="text-align: right; padding: 8px 0; border-top: 1px solid #e2e8f0; color: #334155;">$${params.subtotal.toFixed(2)}</td></tr>
         <tr><td style="padding: 4px 0; color: #334155;">Envío</td><td style="text-align: right; color: #334155;">$${params.deliveryFee.toFixed(2)}</td></tr>
         ${
-          managementFee > 0
-            ? `<tr><td style="padding: 4px 0; color: #334155;">Cargo de gestión</td><td style="text-align: right; color: #334155;">$${managementFee.toFixed(2)}</td></tr>`
-            : ""
+          customerManagementFeeLines(managementFee).map(({ label, amount }) =>
+            `<tr><td style="padding: 4px 0; color: #334155;">${label}</td><td style="text-align: right; color: #334155;">$${amount.toFixed(2)}</td></tr>`
+          ).join("")
         }
         ${
           params.discountAmount > 0
