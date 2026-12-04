@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Perla → SolvedCargo",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "Llena la reserva de Cubapack en SolvedCargo con los bultos de Facturación de Perla Marketplace y devuelve el HAWB.",
   "permissions": [
     "tabs",

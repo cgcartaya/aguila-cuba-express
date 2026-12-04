@@ -23,6 +23,9 @@
     shipper: "id_input_nameshipper_reservecp_newlist",
     shipperPassport: "id_input_spassport_reservecp_newlist",
     hawb: "id_input_hbl_reservecp_newlist",
+    classification: "id_input_idclasification_reservecp_newlist",
+    manifest: "id_input_idnumbercp_reservecp_newlist",
+    guide: "id_input_idguidecp_reservecp_newlist",
     goodsName: "id_input_namegood_goodscp_newlist",
   };
   const NEW_CONSIGNEE = (field) => `id_input_${field}_consignee_new`;
@@ -300,6 +303,35 @@
     if (!(payload.lengthIn && payload.widthIn && payload.heightIn)) notes.push("Faltan las medidas: quedaron 15×16×24.");
   }
 
+  // Manifiesto y guía de la última reserva guardada (se proponen; la operadora confirma).
+  const LAST_KEY = "perlaSolvedCargoLast";
+  async function loadLast() {
+    try {
+      if (hasRuntime) return (await chrome.storage.local.get(LAST_KEY))[LAST_KEY] || {};
+      return JSON.parse(localStorage.getItem(LAST_KEY) || "{}");
+    } catch { return {}; }
+  }
+  function saveLast() {
+    const value = { manifest: sel(F.manifest)?.value || "", guide: sel(F.guide)?.value || "" };
+    if (!value.manifest && !value.guide) return;
+    try {
+      if (hasRuntime) chrome.storage.local.set({ [LAST_KEY]: value });
+      else localStorage.setItem(LAST_KEY, JSON.stringify(value));
+    } catch { /* sin almacenamiento */ }
+  }
+
+  async function fillHeader() {
+    const classification = bestOption(options(sel(F.classification)), "ENVIO");
+    if (classification) setField(F.classification, classification);
+    const last = await loadLast();
+    const manifest = last.manifest && options(sel(F.manifest)).find((option) => option === last.manifest);
+    const guide = last.guide && options(sel(F.guide)).find((option) => option === last.guide);
+    if (manifest) setField(F.manifest, manifest);
+    if (guide) setField(F.guide, guide);
+    if (manifest && guide) return `Manifiesto y guía de la última reserva (${manifest} · ${guide.split("/")[0]}): confírmalos.`;
+    return "Elige el manifiesto y la guía o buque.";
+  }
+
   async function fill(payload) {
     const notes = [];
     if (!(await openNewReservation())) {
@@ -314,6 +346,7 @@
     if (shipper.warning) notes.push(shipper.warning);
 
     await fillGoods(payload, notes);
+    reminder = await fillHeader();
     watchSave(payload);
     return notes;
   }
@@ -321,6 +354,7 @@
   // Al presionar Guardar se toma el HAWB del formulario y, si la reserva se guardó
   // (el formulario se cierra o el HAWB aparece en la lista), se avisa a Perla.
   let watched = null;
+  let reminder = "";
   function watchSave(payload) {
     watched = payload;
     panel.setHawb(sel(F.hawb)?.value?.trim());
@@ -332,6 +366,7 @@
     const payload = watched;
     const hawb = sel(F.hawb)?.value?.trim();
     if (!hawb) return;
+    saveLast();
     setTimeout(async () => {
       const saved = await waitFor(() => !visible(sel(F.form)) || document.body.innerText.includes(hawb), 8000);
       if (saved) report(payload, hawb);
@@ -437,10 +472,10 @@
     try {
       const notes = await fill(payload);
       if (notes.length) {
-        panel.notes(notes);
+        panel.notes(reminder ? [...notes, reminder] : notes);
         notify("error", notes.join(" "));
       } else {
-        panel.status("Lista. Revísala y presiona GUARDAR en SolvedCargo.", "ok");
+        panel.status(`Lista. ${reminder} Después presiona GUARDAR.`, "ok");
         notify("info", "Reserva llenada. Revísala y guarda en SolvedCargo.");
       }
     } catch (error) {
