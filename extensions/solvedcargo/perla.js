@@ -1,5 +1,5 @@
-// Corre en el panel de Perla. Avisa que la extensión está instalada y hace de
-// puente entre la página (window.postMessage) y el service worker.
+// Corre en el panel de Perla. Avisa que la extensión está instalada, pasa los bultos
+// al service worker y entrega a la página los HAWB que llegan de SolvedCargo.
 (() => {
   const APP = "perla-app";
   const EXT = "perla-solvedcargo-ext";
@@ -8,18 +8,42 @@
   mark();
   document.addEventListener("DOMContentLoaded", mark);
 
+  const toPage = (message) => window.postMessage({ source: EXT, ...message }, location.origin);
+
   window.addEventListener("message", (event) => {
     if (event.source !== window || event.origin !== location.origin) return;
     const data = event.data;
     if (!data || data.source !== APP || data.type !== "fill" || !data.payload?.packageId) return;
     chrome.runtime.sendMessage({ type: "fill", payload: data.payload }).catch(() => {
-      window.postMessage({ source: EXT, type: "status", level: "error", packageId: data.payload.packageId,
-        message: "La extensión de SolvedCargo no respondió. Recarga esta página e inténtalo otra vez." }, location.origin);
+      toPage({ type: "status", level: "error", packageId: data.payload.packageId,
+        message: "La extensión de SolvedCargo no respondió. Recarga esta página e inténtalo otra vez." });
     });
   });
 
   chrome.runtime.onMessage.addListener((message) => {
     if (!message || (message.type !== "hawb" && message.type !== "status")) return;
-    window.postMessage({ source: EXT, ...message }, location.origin);
+    toPage(message);
   });
+
+  // HAWB en cola: se entregan a la página hasta que el bulto los muestre ("HAWB 1305…"),
+  // y entonces se sacan de la cola. Así no se pierden si el folio no estaba abierto.
+  const lastPosted = {};
+  async function deliverPending() {
+    // Se lee storage directamente (sin despertar al service worker cada 4 s).
+    let queue = {};
+    try { queue = (await chrome.storage.local.get("pendingHawbs")).pendingHawbs || {}; } catch { return; }
+    if (!Object.keys(queue).length) return;
+    const text = document.body?.innerText || "";
+    for (const [packageId, item] of Object.entries(queue)) {
+      if (text.includes(`HAWB ${item.hawb}`)) {
+        chrome.runtime.sendMessage({ type: "ackHawb", packageId, hawb: item.hawb }).catch(() => {});
+        continue;
+      }
+      if (Date.now() - (lastPosted[packageId] || 0) < 15000) continue;
+      lastPosted[packageId] = Date.now();
+      toPage({ type: "hawb", packageId, hawb: item.hawb });
+    }
+  }
+  setInterval(deliverPending, 4000);
+  window.addEventListener("load", () => setTimeout(deliverPending, 1500));
 })();
