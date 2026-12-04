@@ -166,6 +166,26 @@
     return true;
   }
 
+  // SolvedCargo exige la nacionalidad del embarcador y Perla no la guarda: se deduce del
+  // documento. 11 dígitos que empiezan por una fecha (AAMMDD) = carnet cubano → CUB;
+  // 9 dígitos = pasaporte de EE. UU. → US; si no se sabe, CUB (la mayoría) y se avisa.
+  function guessNationality(documentNumber) {
+    const doc = String(documentNumber ?? "").replace(/\s+/g, "").toUpperCase();
+    const month = Number(doc.slice(2, 4)), day = Number(doc.slice(4, 6));
+    if (/^\d{11}$/.test(doc) && month >= 1 && month <= 12 && day >= 1 && day <= 31) return { code: "CUB", sure: true };
+    if (/^\d{9}$/.test(doc)) return { code: "US", sure: true };
+    return { code: "CUB", sure: false };
+  }
+
+  function setSelect(id, value) {
+    const el = sel(id);
+    if (!el || ![...el.options].some((option) => option.value === value)) return false;
+    el.value = value;
+    fire(el, "input", "change");
+    return true;
+  }
+
+  let lastShipperNationalityGuess = null;
   async function openNewShipper(person) {
     if (!clickAdd(F.shipper)) return false;
     if (!(await waitFor(() => visible(sel(NEW_SHIPPER("name"))), 4000))) return false;
@@ -175,6 +195,8 @@
     setField(NEW_SHIPPER("address"), clean(person.address).slice(0, 150));
     setField(NEW_SHIPPER("email"), person.email);
     if (person.birthDate) setField(NEW_SHIPPER("birthday"), String(person.birthDate).slice(0, 10));
+    lastShipperNationalityGuess = guessNationality(person.passport);
+    setSelect(NEW_SHIPPER("nacionality"), lastShipperNationalityGuess.code);
     sel(NEW_SHIPPER("name"))?.focus();
     return true;
   }
@@ -194,7 +216,11 @@
 
     const opened = isConsignee ? await openNewConsignee(person) : await openNewShipper(person);
     if (!opened) return { ok: false, note: `Falta crear el ${label} con ⊕ (datos en el panel).` };
-    panel.status(`${isConsignee ? "Consignatario" : "Embarcador"} nuevo: revisa su ficha (nombres, apellidos, provincia…) y presiona GUARDAR en esa ventana.`, "warn");
+    const nationalityHint = !isConsignee && lastShipperNationalityGuess && !lastShipperNationalityGuess.sure
+      ? ` Confirma la nacionalidad (puse ${lastShipperNationalityGuess.code}).` : "";
+    panel.status(isConsignee
+      ? "Consignatario nuevo: revisa su ficha (nombres, apellidos, provincia y municipio) y presiona GUARDAR en esa ventana."
+      : `Embarcador nuevo: revisa su ficha (nombre, pasaporte, nacionalidad) y presiona GUARDAR en esa ventana.${nationalityHint}`, "warn");
     const formField = isConsignee ? NEW_CONSIGNEE("firstname") : NEW_SHIPPER("name");
     const closed = await waitFor(() => !visible(sel(formField)), PERSON_WAIT_MS);
     if (!closed) return { ok: false, note: `No se guardó el ${label} nuevo.` };
