@@ -25,10 +25,15 @@ export type SolvedCargoPayload = {
   heightIn: number | null;
   service: string | null;
   providerHawb: string | null;
-  sender: { name: string | null; phone: string | null; address: string | null; passport: string | null };
+  provider?: string | null;
+  sender: {
+    name: string | null; phone: string | null; address: string | null; passport: string | null;
+    email?: string | null; birthDate?: string | null; nameParts?: Record<string, string> | null;
+  };
   recipient: {
     name: string | null; phone: string | null; address: string | null;
     province: string | null; municipality: string | null; identityCard: string | null;
+    nameParts?: Record<string, string> | null; addressParts?: Record<string, string> | null;
   };
 };
 
