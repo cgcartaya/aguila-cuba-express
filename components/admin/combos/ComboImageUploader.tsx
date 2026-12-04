@@ -10,7 +10,6 @@
    - Mostrar preview
 ========================================================= */
 
-import { useStore } from "@/hooks/useStore";
 import { useState } from "react";
 import Image from "next/image";
 import { ImageIcon, Upload, X } from "lucide-react";
@@ -20,15 +19,16 @@ import type { ComboFormData } from "./types";
 import { optimizeImageFile } from "@/lib/images/optimizeImage";
 
 type ComboImageUploaderProps = {
+  storeId: string;
   formData: ComboFormData;
   setFormData: React.Dispatch<React.SetStateAction<ComboFormData>>;
 };
 
 export default function ComboImageUploader({
+  storeId,
   formData,
   setFormData,
 }: ComboImageUploaderProps) {
-  const { store } = useStore();
   const [uploading, setUploading] = useState(false);
 
   /* =========================================================
@@ -48,8 +48,7 @@ export default function ComboImageUploader({
       const optimizedFile = await optimizeImageFile(file, "combo");
       const fileExt = optimizedFile.name.split(".").pop() || "webp";
       const fileName = `combo-${crypto.randomUUID()}.${fileExt}`;
-      if (!store?.id) throw new Error("Selecciona una tienda antes de subir una imagen.");
-      const filePath = `tenants/${store.id}/combos/${fileName}`;
+      const filePath = `tenants/${storeId}/combos/${fileName}`;
 
       const { error: uploadError } = await supabase.storage
         .from("product-images")
