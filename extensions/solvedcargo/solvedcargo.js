@@ -1,12 +1,13 @@
 // Corre en SolvedCargo (solved-anmart.com/cargo). Llena el formulario "Reservas Cubapack"
 // con un bulto de Perla y, cuando la operadora presiona Guardar, devuelve el HAWB.
-// Nunca presiona Guardar: la operadora revisa y guarda.
+// Nunca presiona Guardar (ni en la reserva ni en las fichas de persona): la operadora revisa y guarda.
 (() => {
   if (window.__perlaSolvedCargo) return;
   window.__perlaSolvedCargo = true;
 
   const hasRuntime = typeof chrome !== "undefined" && chrome.runtime?.id;
   const DEFAULT_GOODS = "CALZADO";
+  const PERSON_WAIT_MS = 15 * 60 * 1000;
   const sel = (id) => document.getElementById(id);
   const visible = (el) => Boolean(el && el.offsetParent);
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -21,25 +22,11 @@
     consigneeId: "id_input_cidentity_reservecp_newlist",
     shipper: "id_input_nameshipper_reservecp_newlist",
     shipperPassport: "id_input_spassport_reservecp_newlist",
-    quantity: "id_input_quantity_reservecp_newlist",
-    weight: "id_input_weight_reservecp_newlist",
-    volume: "id_input_volume_reservecp_newlist",
     hawb: "id_input_hbl_reservecp_newlist",
-    goods: {
-      name: "id_input_namegood_goodscp_newlist",
-      quantity: "id_input_quantity_goodscp_newlist",
-      labels: "id_input_quantityb_goodscp_newlist",
-      weight: "id_input_weight_goodscp_newlist",
-      width: "id_input_width_goodscp_newlist",
-      length: "id_input_length_goodscp_newlist",
-      height: "id_input_height_goodscp_newlist",
-      volume: "id_input_volume_goodscp_newlist",
-      value: "id_input_value_goodscp_newlist",
-      valueBill: "id_input_valuebill_goodscp_newlist",
-      piece: "id_input_numberg_goodscp_newlist",
-      notes: "id_input_observation_goodscp_newlist",
-    },
+    goodsName: "id_input_namegood_goodscp_newlist",
   };
+  const NEW_CONSIGNEE = (field) => `id_input_${field}_consignee_new`;
+  const NEW_SHIPPER = (field) => `id_input_${field}_shipper_new`;
 
   async function waitFor(check, timeout = 5000) {
     const start = Date.now();
@@ -81,42 +68,148 @@
     return list ? [...list.options].map((option) => option.value).filter(Boolean) : [];
   }
 
+  function bestOption(list, wanted) {
+    const target = norm(wanted);
+    if (!target) return null;
+    return list.find((option) => norm(option) === target)
+      || list.find((option) => norm(option).startsWith(target))
+      || list.find((option) => norm(option).includes(target))
+      || list.find((option) => target.includes(norm(option)) && norm(option).length > 3)
+      || null;
+  }
+
+  function mark(el, missing) {
+    if (!el) return;
+    el.style.outline = missing ? "2px solid #dc2626" : "";
+    el.style.background = missing ? "#fef2f2" : "";
+  }
+
   // Busca a la persona en la lista de SolvedCargo y la elige (así se llenan cédula,
-  // dirección y teléfono, que son de solo lectura).
+  // dirección y teléfono, que son de solo lectura). Si no está, deja el campo vacío.
   async function pickPerson(id, name, checkId, checkValue) {
     const el = sel(id);
-    if (!el || !name) return { ok: false, reason: "sin nombre" };
-    const target = norm(name);
+    if (!el || !name) return { ok: false, reason: "sin nombre en Perla" };
     el.focus();
     el.value = clean(name);
     fire(el, "input", "keyup");
-    const found = await waitFor(() => {
-      const list = options(el);
-      return list.find((option) => norm(option) === target)
-        || list.find((option) => norm(option).startsWith(target))
-        || list.find((option) => norm(option).includes(target));
-    }, 4000);
-    if (!found) return { ok: false, reason: `"${name}" no existe en SolvedCargo` };
+    const found = await waitFor(() => bestOption(options(el), name), 2500);
+    if (!found) {
+      el.value = "";
+      fire(el, "input");
+      mark(el, true);
+      return { ok: false, missing: true };
+    }
     el.value = found;
     fire(el, "input", "change");
     el.blur();
     fire(el, "blur");
+    mark(el, false);
     if (checkId && checkValue) {
       const got = await waitFor(() => norm(sel(checkId)?.value), 3000);
       if (got && norm(checkValue) !== got) {
-        return { ok: true, warning: `Se eligió "${found}", pero su documento (${sel(checkId).value}) no coincide con ${checkValue}. Revísalo.` };
+        return { ok: true, warning: `Se eligió "${found}" pero su documento no coincide con ${checkValue}. Revísalo.` };
       }
     }
     return { ok: true };
   }
 
+  // "MARIA DE LOS ANGELES AMADOR GARCIA" → nombres "MARIA" / "DE LOS ANGELES",
+  // apellidos "AMADOR" / "GARCIA". Las partículas (DE, LA, DEL…) se pegan al apellido.
+  const PARTICLES = new Set(["DE", "DEL", "LA", "LAS", "LOS", "Y", "SAN", "SANTA"]);
+  function splitName(full) {
+    const tokens = clean(full).toUpperCase().split(" ").filter(Boolean);
+    const takeSurname = () => {
+      if (!tokens.length) return "";
+      const parts = [tokens.pop()];
+      while (tokens.length > 1 && PARTICLES.has(tokens[tokens.length - 1])) parts.unshift(tokens.pop());
+      return parts.join(" ");
+    };
+    if (tokens.length <= 1) return { first: tokens[0] || "", second: "", surname: "", second_surname: "" };
+    if (tokens.length === 2) return { first: tokens[0], second: "", surname: tokens[1], second_surname: "" };
+    const secondSurname = takeSurname();
+    const surname = tokens.length > 1 ? takeSurname() : "";
+    const [first = "", ...rest] = tokens;
+    return surname
+      ? { first, second: rest.join(" "), surname, second_surname: secondSurname }
+      : { first, second: "", surname: secondSurname, second_surname: "" };
+  }
+
+  function clickAdd(id) {
+    const button = sel(`${id}_btn_add`);
+    if (!button) return false;
+    button.click();
+    return true;
+  }
+
+  // Abre ⊕ de consignatario y llena la ficha. El primer nombre va primero: SolvedCargo
+  // avisa "El primer nombre no puede estar vacío" si se sale de ese campo vacío.
+  async function openNewConsignee(person) {
+    if (!clickAdd(F.consignee)) return false;
+    if (!(await waitFor(() => visible(sel(NEW_CONSIGNEE("firstname"))), 4000))) return false;
+    const name = splitName(person.name);
+    setField(NEW_CONSIGNEE("firstname"), name.first);
+    setField(NEW_CONSIGNEE("secondname"), name.second);
+    setField(NEW_CONSIGNEE("surname"), name.surname);
+    setField(NEW_CONSIGNEE("sndsurname"), name.second_surname);
+    setField(NEW_CONSIGNEE("identity"), person.identityCard);
+    setField(NEW_CONSIGNEE("telephone"), person.phone);
+    setField(NEW_CONSIGNEE("street"), clean(person.address).slice(0, 150));
+    const province = bestOption(options(sel(NEW_CONSIGNEE("idprovince"))), person.province);
+    if (province) {
+      setField(NEW_CONSIGNEE("idprovince"), province);
+      // Al elegir la provincia, SolvedCargo reduce la lista de municipios.
+      await sleep(600);
+      const municipality = bestOption(options(sel(NEW_CONSIGNEE("idmunicipality"))), person.municipality);
+      if (municipality) setField(NEW_CONSIGNEE("idmunicipality"), municipality);
+    }
+    sel(NEW_CONSIGNEE("firstname"))?.focus();
+    return true;
+  }
+
+  async function openNewShipper(person) {
+    if (!clickAdd(F.shipper)) return false;
+    if (!(await waitFor(() => visible(sel(NEW_SHIPPER("name"))), 4000))) return false;
+    setField(NEW_SHIPPER("name"), clean(person.name).toUpperCase());
+    setField(NEW_SHIPPER("passport"), person.passport);
+    setField(NEW_SHIPPER("phone"), person.phone);
+    setField(NEW_SHIPPER("address"), clean(person.address).slice(0, 150));
+    setField(NEW_SHIPPER("email"), person.email);
+    if (person.birthDate) setField(NEW_SHIPPER("birthday"), String(person.birthDate).slice(0, 10));
+    sel(NEW_SHIPPER("name"))?.focus();
+    return true;
+  }
+
+  // Elige a la persona; si no existe, abre su ficha nueva llena, espera a que la
+  // operadora la guarde y la vuelve a buscar.
+  async function ensurePerson(kind, person) {
+    const isConsignee = kind === "consignee";
+    const label = isConsignee ? "consignatario" : "embarcador";
+    const fieldId = isConsignee ? F.consignee : F.shipper;
+    const pick = () => isConsignee
+      ? pickPerson(F.consignee, person.name, F.consigneeId, person.identityCard)
+      : pickPerson(F.shipper, person.name, F.shipperPassport, person.passport);
+
+    const first = await pick();
+    if (first.ok || !first.missing) return first.ok ? first : { ok: false, note: `Falta el ${label}: ${first.reason}.` };
+
+    const opened = isConsignee ? await openNewConsignee(person) : await openNewShipper(person);
+    if (!opened) return { ok: false, note: `Falta crear el ${label} con ⊕ (datos en el panel).` };
+    panel.status(`${isConsignee ? "Consignatario" : "Embarcador"} nuevo: revisa su ficha (nombres, apellidos, provincia…) y presiona GUARDAR en esa ventana.`, "warn");
+    const formField = isConsignee ? NEW_CONSIGNEE("firstname") : NEW_SHIPPER("name");
+    const closed = await waitFor(() => !visible(sel(formField)), PERSON_WAIT_MS);
+    if (!closed) return { ok: false, note: `No se guardó el ${label} nuevo.` };
+    await sleep(800);
+
+    // Al guardar, SolvedCargo suele ponerlo en la reserva; si no, se busca otra vez.
+    const checkId = isConsignee ? F.consigneeId : F.shipperPassport;
+    if (sel(fieldId)?.value && sel(checkId)?.value) { mark(sel(fieldId), false); return { ok: true }; }
+    const again = await pick();
+    return again.ok ? again : { ok: false, note: `El ${label} no quedó elegido: búscalo en la lista.` };
+  }
+
   function pickGoodsType(preferred) {
-    const el = sel(F.goods.name);
-    const list = options(el);
-    const want = norm(preferred || DEFAULT_GOODS);
-    return list.find((option) => norm(option).startsWith(want))
-      || list.find((option) => norm(option).includes(want))
-      || list[0] || null;
+    const list = options(sel(F.goodsName));
+    return bestOption(list, preferred || DEFAULT_GOODS) || list[0] || null;
   }
 
   // Celda de una línea de mercancía ya agregada: se edita con doble clic (así lo hace SolvedCargo).
@@ -141,67 +234,60 @@
     .map((tr) => Number(tr.id.replace("id_tr_goodscp_newlist_", "")))
     .filter((n) => Number.isFinite(n) && (sel(`id_td_namegood_goodscp_newlist_${n}`)?.innerText || "").trim());
 
+  const newReservationButton = () => [...document.querySelectorAll("button")]
+    .find((b) => visible(b) && /crear nueva reserva/i.test(b.title || b.getAttribute("aria-label") || ""));
+
   async function openNewReservation() {
     if (visible(sel(F.form))) return true;
-    // Abrir la ventana "Reservas Cubapcak" si está cerrada.
-    if (![...document.querySelectorAll("button")].some((b) => visible(b) && /crear nueva reserva/i.test(b.title || ""))) {
+    if (!newReservationButton()) {
+      // Abrir la ventana "Reservas Cubapcak" si está cerrada.
       const link = [...document.querySelectorAll("a, div, span")].find((el) => visible(el)
         && /reservas cubapcak/i.test((el.title || el.textContent || "").trim()) && (el.textContent || "").trim().length < 40);
       link?.click();
-      await waitFor(() => [...document.querySelectorAll("button")].some((b) => visible(b) && /crear nueva reserva/i.test(b.title || "")), 5000);
+      await waitFor(newReservationButton, 5000);
     }
-    const button = [...document.querySelectorAll("button")].find((b) => visible(b) &&
-      /crear nueva reserva/i.test(b.title || b.getAttribute("aria-label") || "") || /^\s*nuevo\s*$/i.test(b.textContent || ""));
+    const button = newReservationButton();
     if (!button) return false;
     button.click();
     return Boolean(await waitFor(() => visible(sel(F.form)), 6000));
   }
 
+  async function fillGoods(payload, notes) {
+    const before = new Set(goodsRows());
+    const goodsType = pickGoodsType();
+    if (!goodsType) { notes.push("Elige el tipo de mercancía y escribe peso y medidas."); return; }
+    // Al elegir el tipo, SolvedCargo agrega la línea con sus valores por defecto (peso 0, 15×16×24).
+    setField(F.goodsName, goodsType);
+    // waitFor necesita un valor "verdadero": la fila 0 se envuelve en un objeto.
+    const added = await waitFor(() => { const n = goodsRows().find((i) => !before.has(i)); return n === undefined ? null : { n }; }, 3000);
+    if (!added) { notes.push("No se agregó la línea de mercancía: elige el tipo a mano."); return; }
+    const failed = [];
+    for (const [field, value, label] of [
+      ["weight", payload.weightLb, "peso"], ["width", payload.widthIn, "ancho"], ["length", payload.lengthIn, "largo"],
+      ["height", payload.heightIn, "alto"],
+      ["observation", clean(`Perla ${payload.code}${payload.contents ? " - " + payload.contents : ""}`).slice(0, 200), "observaciones"],
+    ]) {
+      if (!(await editGoodsCell(added.n, field, value))) failed.push(label);
+    }
+    if (failed.length) notes.push(`Revisa en la mercancía: ${failed.join(", ")}.`);
+    if (!payload.weightLb) notes.push("Falta el peso del bulto.");
+    if (!(payload.lengthIn && payload.widthIn && payload.heightIn)) notes.push("Faltan las medidas: quedaron 15×16×24.");
+  }
+
   async function fill(payload) {
     const notes = [];
     if (!(await openNewReservation())) {
-      throw new Error("No encontré el formulario de nueva reserva. Abre \"Reservas Cubapack\" en SolvedCargo y vuelve a presionar Llenar.");
+      throw new Error("No encontré el formulario de nueva reserva. Abre \"Reservas Cubapack\" y presiona Llenar otra vez.");
     }
-    const r = payload.recipient || {};
-    const s = payload.sender || {};
-
-    const consignee = await pickPerson(F.consignee, r.name, F.consigneeId, r.identityCard);
-    if (!consignee.ok) notes.push(`Consignatario: ${consignee.reason}. Créalo con ⊕ usando los datos de este panel.`);
+    const consignee = await ensurePerson("consignee", payload.recipient || {});
+    if (consignee.note) notes.push(consignee.note);
     if (consignee.warning) notes.push(consignee.warning);
 
-    const shipper = await pickPerson(F.shipper, s.name, F.shipperPassport, s.passport);
-    if (!shipper.ok) notes.push(`Embarcador: ${shipper.reason}. Créalo con ⊕ usando los datos de este panel.`);
+    const shipper = await ensurePerson("shipper", payload.sender || {});
+    if (shipper.note) notes.push(shipper.note);
     if (shipper.warning) notes.push(shipper.warning);
 
-    // Cantidad, peso y volumen de arriba los calcula SolvedCargo con las líneas de mercancía.
-    // Al elegir el tipo de mercancía SolvedCargo agrega la línea con sus valores por defecto
-    // (peso 0, 15×16×24); después se corrige celda por celda.
-    const before = new Set(goodsRows());
-    const goodsType = pickGoodsType();
-    if (!goodsType) {
-      notes.push("Elige el tipo de mercancía y escribe peso y medidas a mano.");
-    } else {
-      setField(F.goods.name, goodsType);
-      // waitFor necesita un valor "verdadero": la fila 0 se envuelve en un objeto.
-      const added = await waitFor(() => { const n = goodsRows().find((i) => !before.has(i)); return n === undefined ? null : { n }; }, 3000);
-      const row = added?.n;
-      if (row === undefined) {
-        notes.push("No se agregó la línea de mercancía: elige el tipo de mercancía a mano.");
-      } else {
-        const failed = [];
-        for (const [field, value, label] of [
-          ["weight", payload.weightLb, "peso"], ["width", payload.widthIn, "ancho"], ["length", payload.lengthIn, "largo"],
-          ["height", payload.heightIn, "alto"],
-          ["observation", clean(`Perla ${payload.code}${payload.contents ? " - " + payload.contents : ""}`).slice(0, 200), "observaciones"],
-        ]) {
-          if (!(await editGoodsCell(row, field, value))) failed.push(label);
-        }
-        if (failed.length) notes.push(`Revisa en la línea de mercancía: ${failed.join(", ")}.`);
-        if (!payload.weightLb) notes.push("El bulto no tiene peso en Perla: corrige el peso en la línea de mercancía.");
-        if (!(payload.lengthIn && payload.widthIn && payload.heightIn)) notes.push("El bulto no tiene medidas en Perla: SolvedCargo dejó 15×16×24, corrígelas.");
-      }
-    }
-
+    await fillGoods(payload, notes);
     watchSave(payload);
     return notes;
   }
@@ -211,14 +297,11 @@
   let watched = null;
   function watchSave(payload) {
     watched = payload;
-    const hawb = sel(F.hawb)?.value?.trim();
-    panel.setHawb(hawb);
+    panel.setHawb(sel(F.hawb)?.value?.trim());
   }
   document.addEventListener("click", (event) => {
     const button = event.target.closest?.("button");
-    if (!watched || !button) return;
-    const label = `${button.title || ""}|${(button.textContent || "").trim()}`;
-    if (!/^guardar\|/i.test(label) && !/\|guardar$/i.test(label)) return;
+    if (!watched || !button || button.id !== "id_btn_save_reservecp_new") return;
     if (!visible(sel(F.form))) return;
     const payload = watched;
     const hawb = sel(F.hawb)?.value?.trim();
@@ -226,46 +309,49 @@
     setTimeout(async () => {
       const saved = await waitFor(() => !visible(sel(F.form)) || document.body.innerText.includes(hawb), 8000);
       if (saved) report(payload, hawb);
-      else panel.status(`No pude confirmar que se guardó. Si la reserva quedó guardada, presiona "Enviar HAWB a Perla".`, true);
+      else panel.status("No pude confirmar que se guardó. Si quedó guardada, presiona \"Enviar HAWB a Perla\".", "error");
     }, 500);
   }, true);
 
   function report(payload, hawb) {
     watched = null;
-    panel.setHawb(hawb, true);
-    panel.status(`Reserva guardada. HAWB ${hawb} enviado a Perla.`);
+    panel.setHawb(hawb);
+    panel.status(`Reserva guardada. HAWB ${hawb} enviado a Perla.`, "ok");
     if (hasRuntime) chrome.runtime.sendMessage({ type: "hawb", packageId: payload.packageId, hawb });
   }
 
-  // ---------- Panel flotante con los datos (para copiar lo que no se llene solo) ----------
+  // ---------- Panel flotante: plegado muestra solo el estado; desplegado, los datos para copiar ----------
   const panel = (() => {
     const host = document.createElement("div");
-    host.style.cssText = "position:fixed;right:12px;bottom:12px;z-index:2147483647;";
+    host.style.cssText = "position:fixed;left:12px;bottom:12px;z-index:2147483647;";
     const root = host.attachShadow({ mode: "open" });
     root.innerHTML = `<style>
-      .box{width:340px;max-height:70vh;overflow:auto;font:13px system-ui,sans-serif;background:#fff;color:#0f172a;border:1px solid #cbd5e1;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
-      header{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;background:#061b3a;color:#fff;border-radius:14px 14px 0 0;font-weight:800}
-      header button{background:none;border:0;color:#fff;font-size:16px;cursor:pointer}
-      .body{padding:10px 12px}
-      h4{margin:10px 0 4px;font-size:11px;letter-spacing:.06em;color:#64748b;text-transform:uppercase}
-      .row{display:flex;gap:6px;align-items:flex-start;padding:2px 0}
-      .row b{min-width:84px;color:#475569;font-weight:600}
+      .box{width:320px;font:13px system-ui,sans-serif;background:#fff;color:#0f172a;border:1px solid #cbd5e1;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+      header{display:flex;gap:6px;justify-content:space-between;align-items:center;padding:8px 10px;background:#061b3a;color:#fff;border-radius:12px 12px 0 0;font-weight:800;font-size:12px}
+      header button{background:none;border:0;color:#fff;font-size:14px;cursor:pointer;padding:0 4px}
+      .body{padding:8px 10px}
+      .details{max-height:38vh;overflow:auto;border-top:1px solid #e2e8f0;margin-top:8px;padding-top:4px}
+      h4{margin:8px 0 2px;font-size:10px;letter-spacing:.06em;color:#64748b;text-transform:uppercase}
+      .row{display:flex;gap:6px;align-items:flex-start;padding:1px 0;font-size:12px}
+      .row b{min-width:76px;color:#475569;font-weight:600}
       .row span{flex:1;word-break:break-word}
-      .row button{border:1px solid #cbd5e1;background:#f8fafc;border-radius:6px;font-size:11px;cursor:pointer;padding:1px 6px}
-      .msg{margin-top:8px;padding:8px;border-radius:8px;background:#f0f9ff;color:#075985}
-      .msg.err{background:#fef2f2;color:#b91c1c}
-      .actions{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
-      .actions button{flex:1;padding:7px;border-radius:8px;border:1px solid #059669;background:#059669;color:#fff;font-weight:700;cursor:pointer}
+      .row button{border:1px solid #cbd5e1;background:#f8fafc;border-radius:6px;font-size:10px;cursor:pointer;padding:0 5px}
+      .msg{margin-top:6px;padding:6px 8px;border-radius:8px;background:#f0f9ff;color:#075985;font-size:12px}
+      .msg.error{background:#fef2f2;color:#b91c1c}.msg.warn{background:#fffbeb;color:#92400e}.msg.ok{background:#ecfdf5;color:#065f46}
+      .actions{display:flex;gap:6px;margin-top:8px}
+      .actions button{flex:1;padding:6px;border-radius:8px;border:1px solid #059669;background:#059669;color:#fff;font-weight:700;cursor:pointer;font-size:12px}
       .actions button.alt{background:#fff;color:#0f172a;border-color:#cbd5e1}
+      .toggle{margin-top:6px;background:none;border:0;color:#0369a1;cursor:pointer;font-size:12px;padding:0}
       .hidden{display:none}
     </style>
-    <div class="box hidden"><header><span>Perla → SolvedCargo</span><button title="Cerrar">✕</button></header><div class="body"></div></div>`;
+    <div class="box hidden"><header><span class="title">Perla → SolvedCargo</span><span><button data-act="min" title="Minimizar">–</button><button data-act="close" title="Cerrar">✕</button></span></header><div class="body"></div></div>`;
     const box = root.querySelector(".box");
     const body = root.querySelector(".body");
-    root.querySelector("header button").onclick = () => box.classList.add("hidden");
     let current = null;
     let hawbValue = "";
     let messages = [];
+    let expanded = false;
+    let minimized = false;
 
     const esc = (value) => String(value ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
     function row(label, value) {
@@ -275,47 +361,67 @@
     function render() {
       if (!current) return;
       const p = current, r = p.recipient || {}, s = p.sender || {};
+      root.querySelector(".title").textContent = `Perla · Folio #${String(p.folio).padStart(6, "0")} · bulto ${p.pieceNumber}/${p.pieceCount}`;
+      body.classList.toggle("hidden", minimized);
       body.innerHTML = `
-        <div><b>Folio #${String(p.folio).padStart(6, "0")}</b> · bulto ${p.pieceNumber} de ${p.pieceCount} · <code>${esc(p.code)}</code></div>
-        <h4>Consignatario</h4>${row("Nombre", r.name)}${row("C. Identidad", r.identityCard)}${row("Teléfono", r.phone)}${row("Dirección", r.address)}${row("Municipio", r.municipality)}${row("Provincia", r.province)}
-        <h4>Embarcador</h4>${row("Nombre", s.name)}${row("Pasaporte", s.passport)}${row("Teléfono", s.phone)}${row("Dirección", s.address)}
-        <h4>Bulto</h4>${row("Peso (lb)", p.weightLb)}${row("Largo (in)", p.lengthIn)}${row("Ancho (in)", p.widthIn)}${row("Alto (in)", p.heightIn)}${row("Contenido", p.contents)}
-        <h4>HAWB</h4>${row("HAWB", hawbValue || "— aparece al llenar")}
-        ${messages.map((m) => `<div class="msg ${m.err ? "err" : ""}">${esc(m.text)}</div>`).join("")}
-        <div class="actions"><button data-act="fill">Llenar reserva</button><button class="alt" data-act="hawb">Enviar HAWB a Perla</button></div>`;
+        <div class="row"><b>Para</b><span>${esc(r.name || "—")}</span></div>
+        <div class="row"><b>HAWB</b><span>${esc(hawbValue || "aparece al llenar")}</span></div>
+        ${messages.map((m) => `<div class="msg ${m.level}">${esc(m.text)}</div>`).join("")}
+        <div class="actions"><button data-act="fill">Llenar reserva</button><button class="alt" data-act="hawb">Enviar HAWB a Perla</button></div>
+        <button class="toggle" data-act="toggle">${expanded ? "Ocultar datos ▴" : "Ver todos los datos ▾"}</button>
+        <div class="details ${expanded ? "" : "hidden"}">
+          <h4>Consignatario</h4>${row("Nombre", r.name)}${row("C. Identidad", r.identityCard)}${row("Teléfono", r.phone)}${row("Dirección", r.address)}${row("Municipio", r.municipality)}${row("Provincia", r.province)}
+          <h4>Embarcador</h4>${row("Nombre", s.name)}${row("Pasaporte", s.passport)}${row("Teléfono", s.phone)}${row("Dirección", s.address)}${row("Email", s.email)}${row("Nacimiento", s.birthDate)}
+          <h4>Bulto ${esc(p.code)}</h4>${row("Peso (lb)", p.weightLb)}${row("Largo (in)", p.lengthIn)}${row("Ancho (in)", p.widthIn)}${row("Alto (in)", p.heightIn)}${row("Contenido", p.contents)}
+        </div>`;
       box.classList.remove("hidden");
     }
     root.addEventListener("click", (event) => {
       const copy = event.target.closest?.("[data-copy]");
       if (copy) { navigator.clipboard.writeText(copy.dataset.copy); copy.textContent = "✓"; return; }
       const act = event.target.closest?.("[data-act]")?.dataset.act;
+      if (act === "close") box.classList.add("hidden");
+      if (act === "min") { minimized = !minimized; render(); }
+      if (act === "toggle") { expanded = !expanded; render(); }
       if (act === "fill" && current) run(current);
       if (act === "hawb" && current) {
         const value = sel(F.hawb)?.value?.trim() || hawbValue;
-        if (value) report(current, value); else api.status("No hay HAWB para enviar.", true);
+        if (value) report(current, value); else api.status("No hay HAWB para enviar.", "error");
       }
     });
     const api = {
-      show(payload) { current = payload; hawbValue = payload.providerHawb || ""; messages = []; render(); },
+      show(payload) { current = payload; hawbValue = payload.providerHawb || ""; messages = []; minimized = false; render(); },
       setHawb(value) { if (value) hawbValue = value; render(); },
-      status(text, err = false) { messages = [{ text, err }]; render(); },
-      notes(list) { messages = list.map((text) => ({ text, err: true })); render(); },
+      status(text, level = "info") { messages = [{ text, level }]; render(); },
+      notes(list) { messages = list.map((text) => ({ text, level: "error" })); render(); },
     };
     (document.body || document.documentElement).appendChild(host);
     return api;
   })();
 
+  let running = false;
   async function run(payload) {
+    if (running) return;
+    running = true;
     panel.show(payload);
+    panel.status("Llenando la reserva…");
+    const notify = (level, message) => {
+      if (hasRuntime) chrome.runtime.sendMessage({ type: "status", level, packageId: payload.packageId, message });
+    };
     try {
       const notes = await fill(payload);
-      if (notes.length) panel.notes(notes);
-      else panel.status("Reserva llenada. Revísala y presiona GUARDAR en SolvedCargo.");
-      if (hasRuntime) chrome.runtime.sendMessage({ type: "status", level: notes.length ? "error" : "info", packageId: payload.packageId,
-        message: notes.length ? `SolvedCargo: ${notes.join(" ")}` : "Reserva llenada en SolvedCargo. Revísala y presiona Guardar allí." });
+      if (notes.length) {
+        panel.notes(notes);
+        notify("error", notes.join(" "));
+      } else {
+        panel.status("Lista. Revísala y presiona GUARDAR en SolvedCargo.", "ok");
+        notify("info", "Reserva llenada. Revísala y guarda en SolvedCargo.");
+      }
     } catch (error) {
-      panel.status(error.message || String(error), true);
-      if (hasRuntime) chrome.runtime.sendMessage({ type: "status", level: "error", packageId: payload.packageId, message: error.message || String(error) });
+      panel.status(error.message || String(error), "error");
+      notify("error", error.message || String(error));
+    } finally {
+      running = false;
     }
   }
 
@@ -331,4 +437,5 @@
 
   // Para pruebas desde la consola.
   window.__perlaSolvedCargoRun = run;
+  window.__perlaSplitName = splitName;
 })();

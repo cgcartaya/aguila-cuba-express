@@ -34,6 +34,7 @@ export default function FolioPackagesPanel({ storeId, invoice, packages, loading
   const [error, setError] = useState("");
   const lines = packageLines(invoice as unknown as FolioDocument);
   const extension = useSolvedCargoExtension();
+  const [providerStatus, setProviderStatus] = useState<Record<string, { level: "info" | "error" | "ok"; text: string }>>({});
   const canSendToProvider = Boolean(extension) && editable && !invoice.is_test;
 
   // La extensión devuelve el HAWB cuando la operadora guarda la reserva en SolvedCargo.
@@ -42,12 +43,16 @@ export default function FolioPackagesPanel({ storeId, invoice, packages, loading
   useEffect(() => onSolvedCargoEvent(event => {
     if (!ownIds.current.has(event.packageId)) return;
     if (event.type === "status") {
-      if (event.level === "error") { setError(event.message); toast.error(event.message); }
-      else toast.info(event.message);
+      setProviderStatus(current => ({ ...current, [event.packageId]: { level: event.level === "error" ? "error" : "info", text: event.message } }));
+      if (event.level === "error") toast.error("SolvedCargo necesita revisión: mira el aviso del bulto.");
       return;
     }
     void call(event.packageId, "set_billing_folio_package_provider_hawb", { p_store: storeId, p_id: event.packageId, p_hawb: event.hawb })
-      .then(ok => { if (ok) toast.success(`HAWB ${event.hawb} guardado en el bulto.`); });
+      .then(ok => {
+        if (!ok) return;
+        setProviderStatus(current => ({ ...current, [event.packageId]: { level: "ok", text: `Guardado en SolvedCargo · HAWB ${event.hawb}` } }));
+        toast.success(`HAWB ${event.hawb} guardado en el bulto.`);
+      });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [storeId]);
 
@@ -79,17 +84,47 @@ export default function FolioPackagesPanel({ storeId, invoice, packages, loading
       toast.success(`Envío con ${count} ${count === 1 ? "bulto" : "bultos"}.`);
   }
 
+  // Peso y medidas son obligatorios en SolvedCargo: si faltan se piden aquí y se guardan
+  // en el bulto antes de enviar. Las últimas medidas usadas se proponen por defecto.
+  async function completeForProvider(item: FolioPackage) {
+    let weight = item.weightLb;
+    if (!weight) {
+      const answer = window.prompt(`Peso en libras del bulto ${item.code}:`, "");
+      if (answer === null) return false;
+      weight = Number(answer.replace(",", "."));
+      if (!Number.isFinite(weight) || weight <= 0) { setError("El peso debe ser un número mayor que cero."); return false; }
+    }
+    let dims: number[] = [item.lengthIn, item.widthIn, item.heightIn].map(value => Number(value ?? 0));
+    if (dims.some(value => !(value > 0))) {
+      const key = `solvedcargo-dims-${storeId}`;
+      let last = "";
+      try { last = window.localStorage.getItem(key) ?? ""; } catch { /* sin almacenamiento */ }
+      const answer = window.prompt(`Medidas del bulto ${item.code} en pulgadas: largo × ancho × alto (ej. 16 x 15 x 24):`, last);
+      if (answer === null) return false;
+      dims = (answer.match(/\d+(?:[.,]\d+)?/g) ?? []).map(value => Number(value.replace(",", ".")));
+      if (dims.length !== 3 || dims.some(value => !(value > 0))) { setError("Escribe las tres medidas, por ejemplo 16 x 15 x 24."); return false; }
+      try { window.localStorage.setItem(key, dims.join(" x ")); } catch { /* sin almacenamiento */ }
+    }
+    if (weight === item.weightLb && dims[0] === item.lengthIn && dims[1] === item.widthIn && dims[2] === item.heightIn) return true;
+    return call(item.id, "update_billing_folio_package", {
+      p_store: storeId, p_id: item.id, p_contents: item.contents ?? "",
+      p_weight_lb: weight, p_length_in: dims[0], p_width_in: dims[1], p_height_in: dims[2],
+    });
+  }
+
   async function sendProvider(item: FolioPackage) {
     if (item.providerHawb && !window.confirm(`Este bulto ya tiene el HAWB ${item.providerHawb} en SolvedCargo. ¿Enviarlo otra vez?`)) return;
-    setBusy("provider-" + item.id);
     setError("");
+    if (!(await completeForProvider(item))) return;
+    setBusy("provider-" + item.id);
+    setProviderStatus(current => ({ ...current, [item.id]: { level: "info", text: "Llenando en SolvedCargo…" } }));
     try {
       const { data, error: cause } = await supabase.rpc("billing_folio_package_provider_payload", { p_store: storeId, p_id: item.id });
       if (cause || !data) throw new Error(cause?.message || "No se pudieron preparar los datos del bulto.");
       sendToSolvedCargo(data as SolvedCargoPayload);
-      toast.info("Llenando la reserva en SolvedCargo… Revísala y presiona Guardar allí.");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "No se pudo enviar a SolvedCargo.");
+      const message = cause instanceof Error ? cause.message : "No se pudo enviar a SolvedCargo.";
+      setProviderStatus(current => ({ ...current, [item.id]: { level: "error", text: message } }));
     } finally {
       setBusy("");
     }
@@ -220,6 +255,9 @@ export default function FolioPackagesPanel({ storeId, invoice, packages, loading
                             disabled={busy === "provider-" + item.id} onClick={() => void sendProvider(item)}
                             title="Llenar la reserva de este bulto en SolvedCargo">
                             <Send size={14} aria-hidden="true" />{busy === "provider-" + item.id ? "Enviando…" : "SolvedCargo"}</button>}
+                          {providerStatus[item.id] && <p role="status" className={"max-w-[11rem] rounded-lg px-2 py-1 text-[11px] font-semibold leading-snug " + ({
+                            info: "bg-sky-50 text-sky-800", error: "bg-red-50 text-red-700", ok: "bg-emerald-50 text-emerald-700",
+                          } as const)[providerStatus[item.id].level]}>{providerStatus[item.id].text}</p>}
                         </>}
                       </div>
                     </td>
