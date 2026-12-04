@@ -136,8 +136,10 @@
     return true;
   }
 
+  // Filas de mercancía ya agregadas (SolvedCargo también crea una fila vacía extra; esa no cuenta).
   const goodsRows = () => [...document.querySelectorAll("tr[id^='id_tr_goodscp_newlist_']")]
-    .map((tr) => Number(tr.id.replace("id_tr_goodscp_newlist_", ""))).filter(Number.isFinite);
+    .map((tr) => Number(tr.id.replace("id_tr_goodscp_newlist_", "")))
+    .filter((n) => Number.isFinite(n) && (sel(`id_td_namegood_goodscp_newlist_${n}`)?.innerText || "").trim());
 
   async function openNewReservation() {
     if (visible(sel(F.form))) return true;
