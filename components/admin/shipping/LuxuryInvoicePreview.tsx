@@ -9,11 +9,14 @@ import { useCallback, useEffect, useRef, useState, type ComponentProps } from "r
 import { supabase } from "@/lib/supabase";
 import LuxuryFolioControls, { easternToday, earliestFolioPaymentDate, publicPaymentMethods, type FolioSettings, folioIsClosed } from "./LuxuryFolioControls";
 import { luxuryCountryRate, luxuryOfferRegularRate, quoteLuxuryBulto, remittanceFeeCents } from "@/lib/luxury/folio-pricing";
-import { decimalToCents, folioAdjustmentEligible } from "@/lib/luxury/folio-adjustments";
+import { decimalToCents, folioAdjustmentEligible, folioLineDiscountAllowed, folioLineDiscountBase } from "@/lib/luxury/folio-adjustments";
 import { lineChoices, lineTypes, luxuryFolioServices, type LineType, type LuxuryFolioService } from "@/lib/luxury/folio-services";
 import LuxuryFolioDocumentActions from "./LuxuryFolioDocumentActions";
 import FolioOverview from "@/components/admin/billing/FolioOverview";
-import { folioPaymentDate, folioDocumentInfo, folioShippingBlocks, folioTotals, type FolioDocumentDetails } from "@/lib/luxury/folio-document";
+import {
+  folioPaymentDate, folioDocumentInfo, folioShippingBlocks, folioTotals, isTravelService, remittanceBanks, remittanceDeliveryLabels,
+  remittanceDeliveryText, serviceDateLabels, type FolioDocumentDetails, type FolioRemittanceDelivery, type RemittanceDeliveryMode,
+} from "@/lib/luxury/folio-document";
 import FolioServicesSettings from "./FolioServicesSettings";
 import LuxuryFolioSupplierCosts from "./LuxuryFolioSupplierCosts";
 import CustomsCatalog from "./CustomsCatalog";
@@ -56,6 +59,9 @@ type Line = {
   groupId?: string;
   recipientId?: string;
   serviceOn?: string;
+  /** Fin del servicio (regreso, salida del hotel, devolución…). */
+  serviceEnd?: string;
+  remittanceDelivery?: FolioRemittanceDelivery;
   serviceId?: string;
   notes?: string;
   serviceDetails?: Record<string, string>;
@@ -101,7 +107,7 @@ export type Folio = {
   customer_id: string;
   payment_control?: boolean;
   paid_cents?: number;
-  payments?: { methodName: string; publicMethod?: string; receivedOn?: string; reference?: string; cents: number }[];
+  payments?: { methodName: string; publicMethod?: string; receivedOn?: string; reference?: string; cents: number; kind?: "refund"; reason?: string }[];
   id: string;
   folio: number;
   customer_name: string;
@@ -155,7 +161,7 @@ function grossLineCents(line: Line) {
 }
 
 function itemDiscountCents(line: Line) {
-  return line.discountFixedCents ?? Math.round(grossLineCents(line) * (line.discountBps ?? 0) / 10000);
+  return line.discountFixedCents ?? Math.round(folioLineDiscountBase(line, grossLineCents(line)) * (line.discountBps ?? 0) / 10000);
 }
 
 function lineCents(line: Line, eligible = 0) {
@@ -186,6 +192,18 @@ export default function LuxuryInvoicePreview({
   const [boxWeights, setBoxWeights] = useState<string[]>([""]);
   const [serviceDetails, setServiceDetails] = useState<Record<string, string>>({});
   const [localPickup, setLocalPickup] = useState(true);
+  // Remesa: modalidad de entrega (USD, CUP con la tasa del momento, MLC o tarjeta clásica).
+  const [remitMode, setRemitMode] = useState<RemittanceDeliveryMode>("usd");
+  const [cupRate, setCupRate] = useState("");
+  const [cardNumber, setCardNumber] = useState("");
+  const [bank, setBank] = useState("");
+  const [cardHolder, setCardHolder] = useState("");
+  // Turismo: fecha de inicio (ida, entrada…) y de fin (regreso, salida…).
+  const [serviceStart, setServiceStart] = useState("");
+  const [serviceEnd, setServiceEnd] = useState("");
+  // Reembolso del excedente cuando al editar lo cobrado supera el nuevo total.
+  const [refund, setRefund] = useState({ methodId: "", publicMethod: "", receivedOn: "", reference: "", reason: "" });
+  const refundId = useRef<string | null>(null);
   const [amount, setAmount] = useState("");
   const [notes, setNotes] = useState("");
   const [products, setProducts] = useState<PhysicalProductLine[]>([]);
@@ -268,6 +286,18 @@ export default function LuxuryInvoicePreview({
     return () => { active = false; };
   }, [picker.storeId, wf]);
 
+  // La tasa de la última remesa en CUP sirve de punto de partida ("cambio del momento").
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve(supabase.from("luxury_service_folios").select("lines").eq("store_id", picker.storeId)
+      .contains("lines", JSON.stringify([{ remittanceDelivery: { mode: "cup" } }]))
+      .order("created_at", { ascending: false }).limit(1).returns<{ lines: Line[] }[]>()).then(({ data }) => {
+      const rate = data?.[0]?.lines.findLast(line => line.remittanceDelivery?.mode === "cup")?.remittanceDelivery?.cupRate;
+      if (active && rate) setCupRate(current => current || String(rate));
+    });
+    return () => { active = false; };
+  }, [picker.storeId]);
+
   const loadSettings = useCallback(async () => {
     const { data, error: cause } = await supabase.rpc("luxury_folio_settings", { p_store: picker.storeId });
     if (cause) setSettingsError(cause.message);
@@ -297,10 +327,25 @@ export default function LuxuryInvoicePreview({
     setTripId(invoice.trip_id ?? "");
     setLines(invoice.lines.map((line, existingIndex) => ({ ...line, existingIndex, id: crypto.randomUUID() })));
     setPayments([]);
+    resetRefund();
     setSaved(null);
     setQuickStatusAction(null);
     setHistory(null);
     setError("");
+  }
+
+  function resetRefund() {
+    refundId.current = null;
+    setRefund({ methodId: "", publicMethod: "", receivedOn: easternToday(), reference: "", reason: "" });
+  }
+
+  function resetServiceForm() {
+    setRemitMode("usd");
+    setCardNumber("");
+    setBank("");
+    setCardHolder("");
+    setServiceStart("");
+    setServiceEnd("");
   }
 
   function clearDraft() {
@@ -331,6 +376,8 @@ export default function LuxuryInvoicePreview({
     setBoxWeights([""]);
     setServiceDetails({});
     setLocalPickup(true);
+    resetServiceForm();
+    resetRefund();
     setNotes("");
     setLineError("");
   }
@@ -363,6 +410,10 @@ export default function LuxuryInvoicePreview({
       setError("El vencimiento del cliente debe ser igual o posterior a la emisión.");
       return;
     }
+    if (refundCents > 0 && refundBlocker) {
+      setError(`Para guardar, ${refundBlocker}`);
+      return;
+    }
     savingRef.current = true;
     setSaving(true);
     setError("");
@@ -373,8 +424,16 @@ export default function LuxuryInvoicePreview({
         p_trip: lines.some(line => line.kind === "shipment") ? tripId || null : null,
         p_lines: lines.map(line => ({ ...line, providerId: providerFor(line) })), p_total_cents: total,
       };
+      if (editing && refundCents > 0) refundId.current ??= crypto.randomUUID();
       const { data, error: cause } = await (testMode
         ? supabase.rpc("write_wf_test_folio", draft)
+        : editing && refundCents > 0 ? supabase.rpc("write_luxury_service_folio_refund", {
+          p_id: draft.p_id, p_store: draft.p_store, p_customer: draft.p_customer, p_trip: draft.p_trip,
+          p_lines: draft.p_lines, p_total_cents: draft.p_total_cents, p_revision: editing.revision,
+          p_issued_on: issuedOn || null, p_customer_due_on: customerDueOn || null,
+          p_refund: { id: refundId.current, cents: refundCents, methodId: refund.methodId, publicMethod: refund.publicMethod,
+            receivedOn: refund.receivedOn, reference: refund.reference, reason: refund.reason },
+        })
         : supabase.rpc("write_luxury_service_folio_schedule", { ...draft,
         p_number: editing || !folioNumber ? null : Number(folioNumber),
         p_revision: editing?.revision ?? null,
@@ -388,7 +447,8 @@ export default function LuxuryInvoicePreview({
       })).single<Folio>();
       if (cause || !data) throw new Error(cause?.message || "No se pudo guardar la factura.");
       clearDraft();
-      toast.success(editing ? `Cambios del folio #${folioLabel(data.folio)} guardados.`
+      toast.success(editing && refundCents > 0 ? `Cambios del folio #${folioLabel(data.folio)} guardados con un reembolso de ${currency.format(refundCents / 100)}.`
+        : editing ? `Cambios del folio #${folioLabel(data.folio)} guardados.`
         : testMode ? `Factura de prueba #${folioLabel(data.folio)} guardada.` : `Factura #${folioLabel(data.folio)} guardada.`);
       setSaved(data);
       setHistory(null);
@@ -458,11 +518,20 @@ export default function LuxuryInvoicePreview({
   const eligible = lines.reduce((sum, line) => sum + (folioAdjustmentEligible(line.kind) ? lineCents(line) : 0), 0);
   const calculatedLines = lines.map(line => ({ ...line, cents: lineCents(line, eligible), discountCents: itemDiscountCents(line) }));
   const total = calculatedLines.reduce((sum, line) => sum + line.cents, 0);
+  // Al editar, si lo cobrado supera el nuevo total, el excedente se devuelve al cliente.
+  const refundCents = editing ? Math.max(0, (editing.paid_cents ?? 0) - total) : 0;
+  const refundBlocker = refundCents <= 0 ? ""
+    : !folioSettings?.canManage ? `lo cobrado supera el nuevo total en ${currency.format(refundCents / 100)}: un administrador debe registrar el reembolso.`
+    : !refund.methodId || !refund.publicMethod || !refund.receivedOn
+      ? `registra el reembolso de ${currency.format(refundCents / 100)} (cuenta, forma y fecha).`
+    : refund.reason.trim().length < 3 ? "escribe el motivo del reembolso." : "";
   const reductions = calculatedLines.reduce((sum, line) => sum - (["discount", "rounding"].includes(line.kind) ? line.cents : 0), 0);
   const rounded = calculatedLines.reduce((sum, line) => sum - (line.kind === "rounding" ? line.cents : 0), 0);
   const adjustmentError = lines.some(line => line.gift && line.kind === "product" && (line.giftUnitCostCents === undefined || !Number.isSafeInteger(line.giftUnitCostCents)
     || line.giftUnitCostCents < 0 || line.giftUnitCostCents > 100_000_000))
     ? "Indica el costo unitario de cada obsequio."
+    : lines.some(line => line.kind === "remittance" && itemDiscountCents(line) > folioLineDiscountBase(line, grossLineCents(line)))
+      ? "El descuento de una remesa no puede superar su cargo: el importe a entregar va completo."
     : lines.some(line => itemDiscountCents(line) > grossLineCents(line) && folioAdjustmentEligible(line.kind) ||
       (line.discountBps ?? 0) > 10000)
       ? "El descuento supera el importe del concepto."
@@ -526,6 +595,7 @@ export default function LuxuryInvoicePreview({
     : invalidLineQuantity ? "la cantidad de cada producto debe estar entre 1 y 999."
     : lineType ? `tienes abierto el formulario «${openConcept}». Agrega ese concepto o ciérralo con «Cerrar».`
     : customsShipmentId ? "termina o cierra la edición de cargos aduanales."
+    : refundBlocker ? refundBlocker
     : !editing && !testMode && !folioSettings?.nextNumber ? "un administrador debe configurar el primer número de folio en Facturación."
     : !editing && !testMode && folioNumber !== "" && !(Number.isInteger(Number(folioNumber)) && Number(folioNumber) >= 1)
       ? "el número de folio no es válido." : "";
@@ -639,10 +709,24 @@ export default function LuxuryInvoicePreview({
     : fixed && !validBoxWeight ? "el peso de la caja no es válido; agrega una caja por renglón."
     : !validBoxWeights ? "indica el peso real de cada caja dorada."
     : !validProducts ? "la cantidad de cada producto debe estar entre 1 y 999." : "";
+  const travelLine = Boolean(lineType) && isTravelService(lineType);
+  const [startLabel, endLabel] = serviceDateLabels(lineType);
+  const cardDigits = cardNumber.replace(/\D/g, "");
+  const validCupRate = /^\d+(?:\.\d{1,4})?$/.test(cupRate) && Number(cupRate) > 0 && Number(cupRate) <= 100000;
+  const remittanceDelivery: FolioRemittanceDelivery = remitMode === "cup" ? { mode: "cup", cupRate: Number(cupRate) }
+    : remitMode === "mlc" || remitMode === "classic" ? { mode: remitMode, cardNumber: cardDigits, bank, cardHolder: cardHolder.trim() || undefined }
+    : { mode: "usd" };
   const serviceBlocker = customerBlocker
     || (!freePickup && !validRemittance ? "indica un importe mayor que $0."
     : (lineType === "other" || (lineType === "pickup" && (wf || !localPickup))) && !notes.trim()
-      ? (lineType === "other" ? "escribe el nombre del servicio." : "escribe el lugar de recogida.") : "");
+      ? (lineType === "other" ? "escribe el nombre del servicio." : "escribe el lugar de recogida.")
+    : lineType === "remittance" && remitMode === "cup" && !validCupRate ? "indica la tasa de cambio (CUP por cada USD)."
+    : lineType === "remittance" && (remitMode === "mlc" || remitMode === "classic") && !/^\d{16}$/.test(cardDigits)
+      ? "el número de la tarjeta debe tener 16 dígitos."
+    : lineType === "remittance" && (remitMode === "mlc" || remitMode === "classic") && !bank ? "elige el banco de la tarjeta."
+    : travelLine && !serviceStart ? `indica la fecha de ${startLabel.toLowerCase()}.`
+    : travelLine && serviceEnd && serviceEnd < serviceStart ? `la fecha de ${endLabel.toLowerCase()} no puede ser anterior a la de ${startLabel.toLowerCase()}.`
+    : "");
   function addLines(...entries: Omit<Line, "id">[]) {
     if (!contact?.customer_id || !sameCustomer) return;
     if (lines.length + entries.length > 100) {
@@ -666,6 +750,7 @@ export default function LuxuryInvoicePreview({
     setBoxWeights([""]);
     setServiceDetails({});
     setLocalPickup(true);
+    resetServiceForm();
     setNotes("");
     setLineType("");
   }
@@ -955,7 +1040,7 @@ export default function LuxuryInvoicePreview({
       <div className="flex flex-wrap gap-2">
         {lineChoices.filter(([type]) => type !== "discount" && !folioSettings?.disabledServices?.includes(type)).map(([type, label]) => (
           <button key={type} type="button" disabled={Boolean(conceptBlocker)}
-            aria-pressed={lineType === type} onClick={() => { if (type !== lineType) { setProducts([]); setCustoms([]); setShowCustomsCatalog(false); setLineError(""); setServiceDetails({}); setLocalPickup(true); setAmount(""); setNotes(""); setLineType(type); } }}
+            aria-pressed={lineType === type} onClick={() => { if (type !== lineType) { setProducts([]); setCustoms([]); setShowCustomsCatalog(false); setLineError(""); setServiceDetails({}); setLocalPickup(true); resetServiceForm(); setAmount(""); setNotes(""); setLineType(type); } }}
             className={`rounded-xl border px-4 py-2.5 text-sm font-bold disabled:opacity-40 ${lineType === type ? "border-blue-700 bg-blue-50 text-blue-900" : "border-slate-300 text-slate-700"}`}>
             + {label}
           </button>
@@ -1102,10 +1187,46 @@ export default function LuxuryInvoicePreview({
           <input className={field} type="number" min={freePickup ? "0" : "0.01"} step="0.01" value={freePickup ? "0.00" : amount}
             disabled={freePickup} onChange={event => setAmount(event.target.value)} />
         </label>
-        {structuredService?.fields.map(label => <label key={label} className="block text-sm font-bold">{label}
+        {structuredService?.fields.filter(label => !(travelLine && label === "Fechas")).map(label => <label key={label} className="block text-sm font-bold">{label}
           <input className={field} value={serviceDetails[label] ?? ""} maxLength={160}
             onChange={event => setServiceDetails(current => ({ ...current, [label]: event.target.value }))} />
         </label>)}
+        {travelLine && <>
+          <label className="block text-sm font-bold">{startLabel}
+            <input className={field} type="date" required value={serviceStart} onChange={event => setServiceStart(event.target.value)} />
+          </label>
+          <label className="block text-sm font-bold">{endLabel} (opcional)
+            <input className={field} type="date" min={serviceStart || undefined} value={serviceEnd} onChange={event => setServiceEnd(event.target.value)} />
+          </label>
+          <p className="text-sm text-slate-600 sm:col-span-2">El servicio cuenta en los ingresos del mes de {startLabel.toLowerCase()} y aparece en la Agenda de servicios de ese día.</p>
+        </>}
+        {lineType === "remittance" && <>
+          <label className="block text-sm font-bold">Modalidad de entrega
+            <select className={field} value={remitMode} onChange={event => setRemitMode(event.target.value as RemittanceDeliveryMode)}>
+              {(Object.keys(remittanceDeliveryLabels) as RemittanceDeliveryMode[]).map(mode => <option key={mode} value={mode}>{remittanceDeliveryLabels[mode]}</option>)}
+            </select>
+          </label>
+          {remitMode === "cup" && <label className="block text-sm font-bold">Tasa de cambio (CUP por cada USD)
+            <input className={field} type="number" min="0.0001" step="0.0001" value={cupRate} onChange={event => setCupRate(event.target.value)} />
+            {validRemittance && validCupRate && <span className="mt-1 block font-normal text-slate-700" aria-live="polite">
+              A entregar: {new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Math.round(principal * Number(cupRate)) / 100)} CUP
+            </span>}
+          </label>}
+          {(remitMode === "mlc" || remitMode === "classic") && <>
+            <label className="block text-sm font-bold">Número de la tarjeta
+              <input className={field} inputMode="numeric" autoComplete="off" maxLength={19} value={cardNumber}
+                onChange={event => setCardNumber(event.target.value.replace(/[^\d ]/g, ""))} placeholder="16 dígitos" />
+            </label>
+            <label className="block text-sm font-bold">Banco donde se carga la remesa
+              <select className={field} value={bank} onChange={event => setBank(event.target.value)}>
+                <option value="">Seleccionar</option>{remittanceBanks.map(name => <option key={name}>{name}</option>)}
+              </select>
+            </label>
+            <label className="block text-sm font-bold">Titular de la tarjeta (opcional)
+              <input className={field} maxLength={120} value={cardHolder} onChange={event => setCardHolder(event.target.value)} />
+            </label>
+          </>}
+        </>}
         <label className="block text-sm font-bold">{lineType === "other" ? "Nombre del servicio" : lineType === "pickup" && (wf || !localPickup) ? "Lugar de recogida" : "Detalle o referencia externa (opcional)"}
           <input className={field} value={notes} onChange={event => setNotes(event.target.value)} maxLength={200} />
         </label>
@@ -1121,9 +1242,12 @@ export default function LuxuryInvoicePreview({
             addLines({ kind: lineType, notes: notes.trim(), description, units: 1, unit: "servicio",
               unitPrice: freePickup ? 0 : (lineType === "discount" ? -principal : principal) / 100,
               serviceDetails: lineType === "pickup" ? { Zona: freePickup ? "Lehigh Acres" : notes.trim() } : details,
+              ...(travelLine ? { serviceOn: serviceStart, serviceEnd: serviceEnd || undefined } : {}),
               ...(lineType === "remittance" ? {
                 recipientId: recipient?.id, destination: recipient ? [recipient.name, recipient.address].filter(Boolean).join(" · ") : undefined,
                 cents: principal + remittanceFee, remittanceFeeCents: wf ? undefined : remittanceFee,
+                remittanceDelivery: remitMode === "cup"
+                  ? { ...remittanceDelivery, cupAmount: Math.round(principal * Number(cupRate)) / 100 } : remittanceDelivery,
               } : {}) });
           }}>Agregar servicio</button>
       </div>}
@@ -1154,13 +1278,22 @@ export default function LuxuryInvoicePreview({
             {wf && line.kind === "shipment" && line.quotedRateId
               && (rateProviders[line.quotedRateId]?.length ?? 0) > 1 && !providerFor(line)
               && <p className="mt-1 text-sm text-slate-600">Hay varios proveedores vinculados a esta tarifa. Elige quién hará el envío.</p>}
-            <label className="mt-2 block max-w-xs text-sm font-semibold">{line.kind === "shipment" && tripId
+            {isTravelService(line.kind) ? <div className="mt-2 grid max-w-md gap-2 sm:grid-cols-2">
+              <label className="block text-sm font-semibold">{serviceDateLabels(line.kind)[0]}
+                <input className={field} type="date" required value={line.serviceOn ?? ""}
+                  onChange={event => updateLine(line.id, { serviceOn: event.target.value })} />
+              </label>
+              <label className="block text-sm font-semibold">{serviceDateLabels(line.kind)[1]} (opcional)
+                <input className={field} type="date" min={line.serviceOn || undefined} value={line.serviceEnd ?? ""}
+                  onChange={event => updateLine(line.id, { serviceEnd: event.target.value })} />
+              </label>
+            </div> : <label className="mt-2 block max-w-xs text-sm font-semibold">{line.kind === "shipment" && tripId
               ? "Fecha estimada de entrega" : "Fecha del servicio (opcional)"}
               <input className={field} type="date" value={line.serviceOn ?? ""} onChange={event => {
                 const serviceOn = event.target.value;
                 setLines(current => current.map(item => item.id === line.id ? { ...item, serviceOn } : item));
               }} />
-            </label>
+            </label>}
             </>}
             {line.destination && <p className="text-sm text-slate-600">{line.destination}</p>}
             {editing && line.kind === "product" && line.existingIndex !== undefined ? <label className="my-2 block text-sm font-semibold">
@@ -1173,10 +1306,14 @@ export default function LuxuryInvoicePreview({
               <span className="ml-2 font-normal text-slate-600">{currency.format(line.gift ? 0 : line.unitPrice)} por unidad</span>
             </label> : !line.returningOffer && <p className="text-sm text-slate-600">{line.units} {line.unit} × {currency.format(line.gift ? 0 : line.kind === "discount" && line.invoiceDiscountBps ? line.cents / 100 : line.unitPrice)}</p>}
             <LinePriceDetail line={line} />
-            {folioAdjustmentEligible(line.kind) && <details className="mt-2">
+            {folioLineDiscountAllowed(line.kind) && <details className="mt-2">
               <summary className="cursor-pointer text-sm font-semibold text-slate-700">
-                {line.kind === "product" || line.kind === "shipment" ? "Descuento u obsequio" : "Descuento del concepto"}
+                {line.kind === "product" || line.kind === "shipment" ? "Descuento u obsequio"
+                  : line.kind === "remittance" ? "Descuento en el cargo de la remesa" : "Descuento del concepto"}
               </summary>
+              {line.kind === "remittance" && <p className="mt-1 text-xs text-slate-600">
+                Rebaja solo el cargo{line.remittanceFeeCents !== undefined ? ` (${currency.format(line.remittanceFeeCents / 100)})` : ""}: el importe a entregar va completo. El % se calcula sobre el cargo.
+              </p>}
               {(line.kind === "product" || line.kind === "shipment") && <label className="mt-2 flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={Boolean(line.gift)} onChange={event => updateLine(line.id, {
                   gift: event.target.checked, discountFixedCents: undefined, discountBps: undefined, giftDiscount: undefined,
@@ -1293,6 +1430,37 @@ export default function LuxuryInvoicePreview({
         {!methods.some(option => option.active) && !optionsError && <p className="text-sm text-slate-600">Agrega una opción en Folios → Formas de pago.</p>}
         {payments.length > 0 && <p className="text-sm font-bold">Pagado {currency.format(paid / 100)} · Saldo {currency.format((total - paid) / 100)}</p>}
       </div>}
+      {editing && refundCents > 0 && <fieldset className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-4">
+        <legend className="px-1 font-black text-amber-900">Reembolso al cliente · {currency.format(refundCents / 100)}</legend>
+        <p className="text-sm text-amber-900">
+          Lo cobrado ({currency.format((editing.paid_cents ?? 0) / 100)}) supera el nuevo total ({currency.format(total / 100)}).
+          Al guardar se registra la devolución del excedente como salida de la cuenta elegida, y el folio queda pagado.
+        </p>
+        {folioSettings?.canManage ? <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          <label className="text-sm font-bold">Cuenta de donde sale el dinero
+            <select className={field} value={refund.methodId} onChange={event => setRefund(current => ({ ...current, methodId: event.target.value }))}>
+              <option value="">Seleccionar</option>{methods.filter(option => option.active).map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
+            </select>
+          </label>
+          <label className="text-sm font-bold">Forma visible al cliente
+            <select className={field} value={refund.publicMethod} onChange={event => setRefund(current => ({ ...current, publicMethod: event.target.value }))}>
+              <option value="">Seleccionar</option>{publicPaymentMethods.map(method => <option key={method}>{method}</option>)}
+            </select>
+          </label>
+          <label className="text-sm font-bold">Fecha del reembolso
+            <input className={field} type="date" max={easternToday()} value={refund.receivedOn}
+              onChange={event => setRefund(current => ({ ...current, receivedOn: event.target.value }))} />
+          </label>
+          <label className="text-sm font-bold sm:col-span-2">Motivo
+            <input className={field} maxLength={300} value={refund.reason} placeholder="Ej.: caja cobrada dos veces"
+              onChange={event => setRefund(current => ({ ...current, reason: event.target.value }))} />
+          </label>
+          <label className="text-sm font-bold">Referencia (opcional)
+            <input className={field} maxLength={120} value={refund.reference}
+              onChange={event => setRefund(current => ({ ...current, reference: event.target.value }))} />
+          </label>
+        </div> : <p className="text-sm font-bold text-amber-900">Un administrador debe guardar este cambio para registrar el reembolso.</p>}
+      </fieldset>}
       {error && <p role="alert" className="text-sm font-bold text-red-700">{error}</p>}
       <button type="button" className={button} disabled={saving || Boolean(saveBlocker)} onClick={() => void saveFolio()}>
         {saving ? "Guardando…" : editing ? "Guardar cambios" : testMode ? "Guardar factura de prueba" : "Guardar factura"}
@@ -1378,8 +1546,9 @@ function CompactInvoice({ invoice }: { invoice: Folio }) {
         {invoice.lines.map((line, index) => <tr key={index} className="border-b border-slate-200">
           <td className="break-words p-2">
             {line.description}
-            {line.serviceOn && <p className="text-xs">{line.kind === "shipment" ? "Entrega estimada" : "Servicio"} · {folioPaymentDate(line.serviceOn)}</p>}
-            <LinePriceDetail line={line} />
+            {line.serviceOn && <p className="text-xs">{line.kind === "shipment" ? "Entrega estimada" : serviceDateLabels(line.kind)[0]} · {folioPaymentDate(line.serviceOn)}
+              {line.serviceEnd && ` · ${serviceDateLabels(line.kind)[1]} · ${folioPaymentDate(line.serviceEnd)}`}</p>}
+            <LinePriceDetail line={line} fullCard={false} />
             {showRecipientReferences && recipientKeys[index] && <span className="ml-1 text-xs text-slate-600">
               (Dest. {recipientList.findIndex(([key]) => key === recipientKeys[index]) + 1})
             </span>}
@@ -1395,7 +1564,7 @@ function CompactInvoice({ invoice }: { invoice: Folio }) {
       <InvoiceAdjustments lines={invoice.lines} />
       <p className="text-base font-black">Total USD {currency.format(invoice.total_cents / 100)}</p>
       {invoice.payment_control ? <>
-        {(invoice.payments ?? []).map((payment, index) => <p key={index}>{payment.publicMethod ?? "Pago registrado"} · {currency.format(payment.cents / 100)}
+        {(invoice.payments ?? []).map((payment, index) => <p key={index}>{payment.kind === "refund" ? "Reembolso · " : ""}{payment.publicMethod ?? "Pago registrado"} · {currency.format(payment.cents / 100)}
           {payment.receivedOn && ` · ${payment.receivedOn}`}{payment.reference && ` · Ref. ${payment.reference}`}</p>)}
         <p className="font-bold">Pagado {currency.format((invoice.paid_cents ?? 0) / 100)}
           {!invoice.cancelled_at && ` · Saldo ${currency.format((invoice.total_cents - (invoice.paid_cents ?? 0)) / 100)}`}
@@ -1404,7 +1573,7 @@ function CompactInvoice({ invoice }: { invoice: Folio }) {
     </div>
     <div className="mt-4 space-y-3">
       {info.details.notes && <section><h3 className="font-bold">Observaciones</h3><p className="whitespace-pre-wrap break-words">{info.details.notes}</p></section>}
-      {folioShippingBlocks(invoice).map(([title, value]) => <section key={title}><h3 className="font-bold">{title}</h3><p>{value}</p></section>)}
+      {folioShippingBlocks(invoice).map(([title, value]) => <section key={title}><h3 className="font-bold">{title}</h3><p className="whitespace-pre-wrap break-words">{value}</p></section>)}
       {info.details.terms.trim() && <details><summary className="cursor-pointer font-bold">Condiciones del servicio</summary>
         <p className="whitespace-pre-wrap break-words pt-2">{info.details.terms}</p></details>}
       {info.details.showSignature && <p className="border-t border-slate-300 pt-2 font-semibold">Firma del cliente · {invoice.customer_name}</p>}
@@ -1438,12 +1607,14 @@ function HistoryValues({ values, preserveRepeated = false }: { values: (string |
 }
 
 type PriceDetail = Pick<Line, "units" | "unitPrice" | "cents" | "returningOffer" | "offerRate" | "offerLimitLb" | "offerCents"
-  | "gift" | "giftDiscount" | "discountCents" | "additionalCents" | "handlingCents" | "remittanceFeeCents" | "guide" | "hbl" | "boxWeightLb" | "serviceDetails" | "cargoType">;
+  | "gift" | "giftDiscount" | "discountCents" | "additionalCents" | "handlingCents" | "remittanceFeeCents" | "guide" | "hbl" | "boxWeightLb" | "serviceDetails" | "cargoType"
+  | "remittanceDelivery">;
 
-function LinePriceDetail({ line }: { line: PriceDetail }) {
+function LinePriceDetail({ line, fullCard = true }: { line: PriceDetail; fullCard?: boolean }) {
   return <div className="space-y-0.5 text-xs text-slate-600">
     {line.gift && <p>Obsequio</p>}
     {!!line.discountCents && <p>{line.giftDiscount ? "Obsequio del envío" : "Descuento del concepto"} · {currency.format(line.discountCents / 100)}</p>}
+    {line.remittanceDelivery && <p>Entrega · {remittanceDeliveryText(line.remittanceDelivery, fullCard)}</p>}
     {line.remittanceFeeCents !== undefined && <p>Cargo de remesa · {currency.format(line.remittanceFeeCents / 100)}</p>}
     {line.returningOffer && <>
       <p>{Math.min(line.units, line.offerLimitLb ?? 70)} lb × {currency.format(line.offerRate ?? 0)} · {currency.format((line.offerCents ?? 0) / 100)}</p>

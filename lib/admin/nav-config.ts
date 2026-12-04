@@ -144,6 +144,7 @@ export const adminNavSections: AdminSection[] = [
     module: "shipping",
     links: [
       { href: billingHref, label: "Facturas con folio", icon: ClipboardCheck },
+      { href: billingHref + "/agenda", label: "Agenda de servicios", icon: CalendarDays },
       { href: "/admin/physical-products", label: "Tienda física", icon: Package, storeSlugs: ["wf-cago"] },
       { href: billingHref + "/finanzas", label: "Finanzas", icon: CircleDollarSign },
       { href: billingHref + "/estadisticas", label: "Estadísticas", icon: ChartNoAxesCombined },

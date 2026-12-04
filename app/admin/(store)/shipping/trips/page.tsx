@@ -10,6 +10,20 @@ import { supabase } from "@/lib/supabase";
 import { getShippingTripsWithStats, moveShippingTripToTrash, setDefaultShippingTrip } from "@/lib/services/shipping-trips";
 import { getShippingTripStatusLabel, type ShippingTripWithStats } from "@/lib/shipping/types";
 
+type TripSummaryGroup = { category: "box" | "general" | "durable" | "electronics"; label: string | null; transport: string; pieces: number; weightLb: number; missingWeight: number };
+type TripSummary = { pieces: number; weightLb: number; groups: TripSummaryGroup[] };
+
+function summaryLabel(group: TripSummaryGroup) {
+  const transport = group.transport === "air" ? "Aéreo" : group.transport === "sea" ? "Marítimo" : transportLabel(group.transport);
+  if (group.category === "box") return group.label || "Cajas";
+  if (group.category === "electronics") return "Teléfonos, tablets y laptops";
+  return `${transport} · ${group.category === "durable" ? "duradero" : "comida, aseo, medicina y miscelánea"}`;
+}
+
+function pounds(value: number) {
+  return new Intl.NumberFormat("es-US", { maximumFractionDigits: 2 }).format(value || 0);
+}
+
 function currency(value: number) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value || 0);
 }
@@ -43,6 +57,8 @@ export default function ShippingTripsPage() {
   const [defaultWorkingId, setDefaultWorkingId] = useState<string | null>(null);
   // Un viaje actual por tipo de transporte (aéreo y marítimo a la vez) o uno solo.
   const [perTransportDefault, setPerTransportDefault] = useState(false);
+  // Resumen por concepto de los envíos facturados en cada viaje (módulo Facturación).
+  const [summaries, setSummaries] = useState<Record<string, TripSummary>>({});
 
   const canManage = access?.isSuperAdmin || ["OWNER", "ADMIN", "OPERATIONS"].includes(access?.storeMembership?.role || "");
 
@@ -51,11 +67,13 @@ export default function ShippingTripsPage() {
       if (!activeStore?.id) return setLoading(false);
       setLoading(true);
       setError("");
-      const [result, flag] = await Promise.all([
+      const [result, flag, folioSummary] = await Promise.all([
         getShippingTripsWithStats(activeStore.id),
         supabase.from("stores").select("trip_default_per_transport").eq("id", activeStore.id)
           .maybeSingle<{ trip_default_per_transport: boolean }>(),
+        supabase.rpc("get_billing_trip_summaries", { p_store: activeStore.id }),
       ]);
+      setSummaries((folioSummary.data ?? {}) as Record<string, TripSummary>);
       setPerTransportDefault(Boolean(flag.data?.trip_default_per_transport));
       if (result.error) setError(result.error.message || "No se pudieron cargar los viajes.");
       setTrips(result.data || []);
@@ -154,6 +172,17 @@ export default function ShippingTripsPage() {
                   <Metric icon={<CircleDollarSign size={17} />} label="Facturado" value={currency(trip.stats.billed_total)} />
                   <Metric icon={<CalendarDays size={17} />} label="Salida" value={formatDate(trip.departure_date)} />
                 </div>
+
+                {summaries[trip.id]?.groups.length ? <div className="mt-4 rounded-2xl border border-slate-100 bg-white p-3">
+                  <p className="text-[11px] font-black uppercase text-slate-400">Contenido según los folios · {summaries[trip.id].pieces} bultos · {pounds(summaries[trip.id].weightLb)} lb</p>
+                  <ul className="mt-2 grid gap-1 text-sm sm:grid-cols-2">
+                    {summaries[trip.id].groups.map((group, index) => <li key={index} className="flex justify-between gap-3 rounded-lg bg-slate-50 px-2.5 py-1.5">
+                      <span className="min-w-0 truncate font-semibold text-slate-700">{summaryLabel(group)}</span>
+                      <span className="shrink-0 font-black text-slate-900">{group.pieces} · {pounds(group.weightLb)} lb
+                        {group.missingWeight > 0 && <span className="ml-1 text-amber-700" title="Cajas sin peso real">({group.missingWeight} sin peso)</span>}</span>
+                    </li>)}
+                  </ul>
+                </div> : null}
 
                 <div className="mt-5 flex flex-wrap gap-2 text-xs font-black">
                   <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-emerald-700">{trip.stats.delivered_shipments} entregados</span>

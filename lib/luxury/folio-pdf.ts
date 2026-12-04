@@ -14,7 +14,10 @@ const left = 36;
 const right = 576;
 const bottom = 744;
 const bodyWidth = right - left;
-const documentText = (value: string) => value.normalize("NFC").replaceAll("→", "›");
+// Helvetica del PDF no tiene emojis: se quitan (y los espacios invisibles) para no imprimir símbolos rotos.
+const documentText = (value: string) => value.normalize("NFC").replaceAll("→", "›")
+  .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200B}-\u{200F}\u{2060}]/gu, "")
+  .replace(/[ \t]{2,}/g, " ").trim();
 
 export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint8Array, shareUrl?: string) {
   const pdf = new jsPDF({ unit: "pt", format: "letter", compress: true });
@@ -237,7 +240,7 @@ export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint
   if (invoice.payments?.length) {
     heading("PAGOS REGISTRADOS");
     for (const payment of invoice.payments) {
-      paragraph([folioPaymentDate(payment.receivedOn), payment.publicMethod || "Pago registrado",
+      paragraph([folioPaymentDate(payment.receivedOn), payment.kind === "refund" ? "Reembolso" : "", payment.publicMethod || "Pago registrado",
         folioMoney(payment.cents), payment.reference ? `Ref. ${payment.reference}` : ""].filter(Boolean).join(" · "));
     }
   }
@@ -248,7 +251,7 @@ export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint
   }
   for (const [title, description] of folioShippingBlocks(invoice)) {
     heading(title.toLocaleUpperCase("es"));
-    paragraph(description);
+    for (const part of description.split(/\n+/)) if (documentText(part)) paragraph(part);
   }
   if (info.details.terms.trim()) {
     heading("CONDICIONES DEL SERVICIO");

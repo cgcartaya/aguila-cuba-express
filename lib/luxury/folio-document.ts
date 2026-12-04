@@ -14,13 +14,57 @@ export type FolioDocumentDetails = {
   showTracking?: boolean;
   showTiming?: boolean;
   showSignature?: boolean;
+  /** Nota de la agencia para las facturas con remesas (se copia al emitir). */
+  remittanceNote?: string;
 };
+
+export type RemittanceDeliveryMode = "usd" | "cup" | "mlc" | "classic";
+export type FolioRemittanceDelivery = {
+  mode: RemittanceDeliveryMode;
+  cupRate?: number;
+  cupAmount?: number;
+  cardNumber?: string;
+  bank?: string;
+  cardHolder?: string;
+};
+export const remittanceDeliveryLabels: Record<RemittanceDeliveryMode, string> = {
+  usd: "USD en efectivo", cup: "Moneda nacional (CUP)", mlc: "Tarjeta MLC", classic: "Recarga de tarjeta clásica",
+};
+export const remittanceBanks = ["BANDEC", "BPA", "Banco Metropolitano"] as const;
+
+/** Servicios de turismo con fecha de inicio y fin. */
+export const travelServiceKinds = ["flight_cuba", "flight_international", "flight_domestic", "hotel", "hotel_cuba", "car_rental", "cruise", "group_travel"] as const;
+const travelDateLabels: Record<string, [string, string]> = {
+  flight_cuba: ["Ida", "Regreso"], flight_international: ["Ida", "Regreso"], flight_domestic: ["Ida", "Regreso"],
+  hotel: ["Entrada", "Salida"], hotel_cuba: ["Entrada", "Salida"], car_rental: ["Recogida", "Devolución"],
+  cruise: ["Embarque", "Desembarque"], group_travel: ["Inicio", "Fin"],
+};
+export function isTravelService(kind: string) {
+  return (travelServiceKinds as readonly string[]).includes(kind);
+}
+/** Etiquetas de la fecha de inicio y fin según el servicio (ida/regreso, entrada/salida…). */
+export function serviceDateLabels(kind: string): [string, string] {
+  return travelDateLabels[kind] ?? ["Fecha del servicio", "Fecha final"];
+}
+const cupFormat = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** Detalle de la entrega de una remesa. Con `full` se muestra el número completo de la tarjeta. */
+export function remittanceDeliveryText(delivery: FolioRemittanceDelivery, full = false) {
+  const label = remittanceDeliveryLabels[delivery.mode] ?? "Remesa";
+  if (delivery.mode === "cup") return `${label} · ${cupFormat.format(delivery.cupAmount ?? 0)} CUP a entregar (tasa ${delivery.cupRate} CUP por USD)`;
+  if (delivery.mode === "mlc" || delivery.mode === "classic") {
+    const card = delivery.cardNumber ? (full ? delivery.cardNumber.replace(/(\d{4})(?=\d)/g, "$1 ") : `•••• ${delivery.cardNumber.slice(-4)}`) : "";
+    return [label, card && `Tarjeta ${card}`, delivery.bank, delivery.cardHolder && `Titular ${delivery.cardHolder}`].filter(Boolean).join(" · ");
+  }
+  return label;
+}
 
 export type FolioDocumentLine = {
   gift?: boolean;
   discountCents?: number;
   kind: string;
   serviceOn?: string;
+  serviceEnd?: string;
+  remittanceDelivery?: FolioRemittanceDelivery;
   description: string;
   units: number;
   unit: string;
@@ -58,11 +102,11 @@ export type FolioDocument = {
   total_cents: number;
   paid_cents?: number;
   payment_control?: boolean;
-  payments?: { publicMethod?: string | null; receivedOn?: string | null; reference?: string | null; cents: number }[];
+  payments?: { publicMethod?: string | null; receivedOn?: string | null; reference?: string | null; cents: number; kind?: "refund" | null }[];
   lines: FolioDocumentLine[];
 };
 
-const travelServices = new Set(["flight_cuba", "flight_international", "flight_domestic", "hotel", "hotel_cuba", "car_rental", "cruise", "group_travel"]);
+const travelServices = new Set<string>(travelServiceKinds);
 export const luxuryFolioLogo = "/luxury/footer-logo-transparent.webp";
 export const folioDocumentPath = (token: string) => `/api/luxury/facturas/${token}`;
 export const wfFolioLogo = "/wfcargo/logo.webp";
@@ -118,15 +162,22 @@ export function folioShippingBlocks(invoice: FolioDocument) {
     blocks.push(["Tarifas de referencia", "Marítimo regular $1.99/lb · Aéreo regular $3.49/lb · Cajas doradas de 12, 15 y 22 pulgadas: $45, $70 y $160." + offer]);
   }
   if (details.showTracking) blocks.push(["Rastreo de envíos", "En LuxuryTravelPoint.com, entra a Envíos a Cuba → Consultar su envío. Elige la plataforma de rastreo e introduce el carné del destinatario. El HBL de la guía es opcional. Ayuda: +1 (239) 265-7294."]);
+  if (details.remittanceNote?.trim() && invoice.lines.some(line => line.kind === "remittance"))
+    blocks.push(["Cobertura y entrega de remesas", details.remittanceNote.trim()]);
   if (details.showTiming) blocks.push(["Plazos estimados", "Marítimo: 25 a 35 días hábiles desde la salida del barco. Isla de la Juventud: 25 a 45 días hábiles. Aéreo: 7 a 15 días hábiles desde la salida del avión. Los plazos son estimados y pueden variar por aduana, clima o cambios de transportista."]);
   return blocks;
 }
 
-export function folioLineDetails(line: FolioDocumentLine) {
+export function folioLineDetails(line: FolioDocumentLine, { fullCard = false } = {}) {
   const details: string[] = [];
   if (line.gift) details.push("Obsequio");
   if (line.discountCents) details.push(`${line.giftDiscount ? "Obsequio del envío" : "Descuento del concepto"} · ${folioMoney(line.discountCents)}`);
-  if (line.serviceOn) details.push(`${line.kind === "shipment" ? "Entrega estimada" : "Fecha del servicio"} · ${folioPaymentDate(line.serviceOn)}`);
+  if (line.serviceOn) {
+    const [start, end] = serviceDateLabels(line.kind);
+    details.push(`${line.kind === "shipment" ? "Entrega estimada" : start} · ${folioPaymentDate(line.serviceOn)}`);
+    if (line.serviceEnd) details.push(`${end} · ${folioPaymentDate(line.serviceEnd)}`);
+  }
+  if (line.remittanceDelivery) details.push(`Entrega · ${remittanceDeliveryText(line.remittanceDelivery, fullCard)}`);
   if (line.remittanceFeeCents !== undefined) details.push(`Cargo de remesa · ${folioMoney(line.remittanceFeeCents)}`);
   if (line.returningOffer) {
     details.push(`${Math.min(line.units, line.offerLimitLb ?? 70)} lb × ${folioMoney(Math.round((line.offerRate ?? 0) * 100))} · ${folioMoney(line.offerCents ?? 0)}`);
