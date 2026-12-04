@@ -529,6 +529,9 @@ export default function ShippingCustomerDetailPage({
             <div className="grid gap-4 p-5 sm:grid-cols-2 sm:p-6">
               <Field label="Nombre completo" value={recipientForm.name} onChange={(value) => setRecipientForm((current) => ({ ...current, name: value }))} />
               <ContactPartsFields className="sm:col-span-2" withAddress value={recipientParts.parts} onChange={recipientParts.setParts}
+                current={{ name: recipientForm.name, address: recipientForm.address,
+                  province: provinces.find((item) => item.id === recipientForm.province_id)?.name,
+                  municipality: municipalities.find((item) => item.id === recipientForm.municipality_id)?.name }}
                 onComposed={({ name, address }) => setRecipientForm((current) => ({ ...current, name: name || current.name, address: address || current.address }))} />
               <Field label="Teléfono" value={recipientForm.phone} onChange={(value) => setRecipientForm((current) => ({ ...current, phone: value.replace(/\D/g, "").slice(0, 15) }))} inputMode="numeric" />
               <Field label="Relación" value={recipientForm.relationship} onChange={(value) => setRecipientForm((current) => ({ ...current, relationship: value }))} placeholder="Ej. Madre, hermano, amigo" />

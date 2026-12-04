@@ -3,6 +3,7 @@
 import { ChevronDown } from "lucide-react";
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { composeAddressParts, parseCubanAddress, splitFullName } from "@/lib/shipping/contact-parts";
 
 // Nombre y dirección por partes (como los piden los proveedores, p. ej. SolvedCargo).
 // Son opcionales: al llenarlos se arma el "Nombre completo" y la "Dirección" de siempre,
@@ -23,17 +24,9 @@ export function composeName(parts: NameParts) {
   return [parts.first, parts.middle, parts.last, parts.second_last].map(clean).filter(Boolean).join(" ").toUpperCase();
 }
 
-/** "CALLE 164 # 5 e/ 5TA y 17A, Apto. 2, Piso 3, Rpto. NAUTICO" */
+/** "CALLE 164 # 5 e/ 5TA y 17A, Apto. 2, Piso 3, Rpto. NAUTICO" (sin repetir "ENTRE", "CALLE"…). */
 export function composeAddress(parts: AddressParts) {
-  const street = clean(parts.street);
-  if (!street) return "";
-  let text = street;
-  if (clean(parts.number)) text += ` # ${clean(parts.number)}`;
-  if (clean(parts.between)) text += ` e/ ${clean(parts.between)}${clean(parts.and) ? ` y ${clean(parts.and)}` : ""}`;
-  if (clean(parts.apartment)) text += `, Apto. ${clean(parts.apartment)}`;
-  if (clean(parts.floor)) text += `, Piso ${clean(parts.floor)}`;
-  if (clean(parts.neighborhood)) text += `, Rpto. ${clean(parts.neighborhood)}`;
-  return text.toUpperCase();
+  return composeAddressParts(parts);
 }
 
 export function hasParts(parts: ContactParts) {
@@ -82,11 +75,13 @@ const labelClass = "block text-xs font-bold text-slate-600";
  * Campos por partes. onComposed recibe el nombre y la dirección armados para que el
  * formulario actualice "Nombre completo" y "Dirección" (solo si hay partes llenas).
  */
-export default function ContactPartsFields({ value, onChange, onComposed, withAddress, className = "" }: {
+export default function ContactPartsFields({ value, onChange, onComposed, withAddress, current, className = "" }: {
   value: ContactParts;
   onChange: (parts: ContactParts) => void;
   onComposed?: (composed: { name: string; address: string }) => void;
   withAddress: boolean;
+  /** Nombre y dirección ya escritos: el botón "Llenar desde lo que ya está escrito" los separa. */
+  current?: { name?: string | null; address?: string | null; province?: string | null; municipality?: string | null };
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -96,6 +91,15 @@ export default function ContactPartsFields({ value, onChange, onComposed, withAd
     onChange(next);
     onComposed?.({ name: composeName(next.name), address: withAddress ? composeAddress(next.address) : "" });
   }
+  function fillFromCurrent() {
+    if (!current) return;
+    // Solo se llenan las partes; el nombre y la dirección escritos no se tocan hasta que se editen las partes.
+    onChange({
+      name: splitFullName(current.name),
+      address: withAddress ? parseCubanAddress(current.address, { province: current.province, municipality: current.municipality }) : {},
+    });
+  }
+  const canFill = Boolean(current && (current.name?.trim() || (withAddress && current.address?.trim())));
   const setName = (key: keyof NameParts, text: string) => update({ ...value, name: { ...value.name, [key]: text } });
   const setAddress = (key: keyof AddressParts, text: string) => update({ ...value, address: { ...value.address, [key]: text } });
 
@@ -119,7 +123,12 @@ export default function ContactPartsFields({ value, onChange, onComposed, withAd
         {addressFields.map(([key, text]) => <label key={key} className={labelClass + (key === "street" ? " sm:col-span-2" : "")}>{text}
           <input className={inputClass} value={value.address[key] ?? ""} onChange={event => setAddress(key, event.target.value)} /></label>)}
       </div>}
-      <p className="text-xs text-slate-500">Al llenarlos se completan solos el nombre completo{withAddress ? " y la dirección" : ""}.</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-slate-500">Al llenarlos se completan solos el nombre completo{withAddress ? " y la dirección" : ""}. No repitas la palabra de la etiqueta (en &quot;Entre calle&quot; va solo &quot;4&quot;).</p>
+        {canFill && <button type="button" onClick={fillFromCurrent}
+          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-100">
+          Llenar desde lo que ya está escrito</button>}
+      </div>
     </div>}
   </div>;
 }

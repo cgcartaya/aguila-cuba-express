@@ -70,7 +70,7 @@ export function FolioCustomerEditor({ storeId, customer, onSaved, onClose }: {
     <div className="grid gap-3 md:grid-cols-2">
       <label className={label}>Nombre completo<input className={input} value={form.name} onChange={e => set("name", e.target.value)} /></label>
       <label className={label}>Teléfono<input className={input} inputMode="numeric" value={form.phone} onChange={e => set("phone", digits(e.target.value))} /></label>
-      <ContactPartsFields className="md:col-span-2" withAddress={false} value={parts.parts} onChange={parts.setParts}
+      <ContactPartsFields className="md:col-span-2" withAddress={false} value={parts.parts} onChange={parts.setParts} current={{ name: form.name }}
         onComposed={({ name }) => { if (name) set("name", name); }} />
       <label className={label}>ID del cliente (opcional)<input className={input} maxLength={50} value={form.identity_document}
         onChange={e => set("identity_document", e.target.value.replace(/[^A-Za-z0-9]/g, "").toUpperCase())} /></label>
@@ -170,6 +170,9 @@ export function FolioRecipientEditor({ storeId, customerId, recipientId, geograp
         <label className={label}>Nombre completo<input className={input} value={form.name} onChange={e => set("name", e.target.value)} /></label>
         <label className={label}>Teléfono<input className={input} inputMode="numeric" value={form.phone} onChange={e => set("phone", digits(e.target.value))} /></label>
         <ContactPartsFields className="md:col-span-2" withAddress value={parts.parts} onChange={parts.setParts}
+          current={{ name: form.name, address: form.address,
+            province: geography.provinces.find(item => item.id === form.province_id)?.name,
+            municipality: geography.municipalities.find(item => item.id === form.municipality_id)?.name }}
           onComposed={({ name, address }) => setForm(current => ({ ...current, name: name || current.name, address: address || current.address }))} />
         <label className={label}>Carnet de identidad<input className={input} value={form.identity_card} onChange={e => set("identity_card", e.target.value.replace(/\s/g, ""))} /></label>
         <label className={label}>Relación con el cliente<input className={input} value={form.relationship} onChange={e => set("relationship", e.target.value)} /></label>

@@ -24,7 +24,7 @@ async function deliver(tabId, payload) {
   } catch {
     // La pestaña se abrió antes de instalar la extensión: se inyecta el script sin recargar
     // (recargar SolvedCargo obliga a iniciar sesión otra vez).
-    await chrome.scripting.executeScript({ target: { tabId }, files: ["solvedcargo.js"] });
+    await chrome.scripting.executeScript({ target: { tabId }, files: ["address.js", "solvedcargo.js"] });
     await chrome.tabs.sendMessage(tabId, { type: "fill", payload });
   }
 }
