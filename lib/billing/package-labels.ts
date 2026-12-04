@@ -22,6 +22,9 @@ export type FolioPackage = {
   heightIn: number | null;
   printCount: number;
   lastPrintedAt: string | null;
+  /** HAWB que asignó el proveedor (SolvedCargo) a este bulto. */
+  providerHawb?: string | null;
+  providerSentAt?: string | null;
 };
 
 type KeyedLine = FolioDocumentLine & { financeKey?: string };

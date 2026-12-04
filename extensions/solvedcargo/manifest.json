@@ -1,0 +1,44 @@
+{
+  "manifest_version": 3,
+  "name": "Perla → SolvedCargo",
+  "version": "1.0.0",
+  "description": "Llena la reserva de Cubapack en SolvedCargo con los bultos de Facturación de Perla Marketplace y devuelve el HAWB.",
+  "permissions": [
+    "tabs",
+    "storage",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://www.solved-anmart.com/*",
+    "https://solved-anmart.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://perlamarketplace.com/*",
+        "https://*.perlamarketplace.com/*",
+        "https://wfcargoenviospsl.com/*",
+        "https://*.wfcargoenviospsl.com/*",
+        "http://localhost:3000/*",
+        "https://*.vercel.app/*"
+      ],
+      "js": [
+        "perla.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://www.solved-anmart.com/cargo/*",
+        "https://solved-anmart.com/cargo/*"
+      ],
+      "js": [
+        "solvedcargo.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

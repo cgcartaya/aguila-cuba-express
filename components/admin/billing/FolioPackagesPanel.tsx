@@ -2,8 +2,9 @@
 
 import { Skeleton } from "@/components/ui/Skeleton";
 import { toast } from "@/lib/ui/toast";
-import { Barcode, Minus, Plus, Printer } from "lucide-react";
-import { useState } from "react";
+import { Barcode, Minus, Plus, Printer, Send } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { onSolvedCargoEvent, sendToSolvedCargo, useSolvedCargoExtension, type SolvedCargoPayload } from "@/lib/billing/solvedcargo-bridge";
 import { supabase } from "@/lib/supabase";
 import { cubicFeet, packageLines, type FolioPackage } from "@/lib/billing/package-labels";
 import { folioRecipientContact, type FolioDocument } from "@/lib/luxury/folio-document";
@@ -32,6 +33,23 @@ export default function FolioPackagesPanel({ storeId, invoice, packages, loading
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const lines = packageLines(invoice as unknown as FolioDocument);
+  const extension = useSolvedCargoExtension();
+  const canSendToProvider = Boolean(extension) && editable && !invoice.is_test;
+
+  // La extensión devuelve el HAWB cuando la operadora guarda la reserva en SolvedCargo.
+  const ownIds = useRef(new Set<string>());
+  ownIds.current = new Set(packages.map(item => item.id));
+  useEffect(() => onSolvedCargoEvent(event => {
+    if (!ownIds.current.has(event.packageId)) return;
+    if (event.type === "status") {
+      if (event.level === "error") { setError(event.message); toast.error(event.message); }
+      else toast.info(event.message);
+      return;
+    }
+    void call(event.packageId, "set_billing_folio_package_provider_hawb", { p_store: storeId, p_id: event.packageId, p_hawb: event.hawb })
+      .then(ok => { if (ok) toast.success(`HAWB ${event.hawb} guardado en el bulto.`); });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [storeId]);
 
   const groups = [...packages.reduce((map, item) => {
     map.set(item.lineKey, [...(map.get(item.lineKey) ?? []), item]);
@@ -59,6 +77,29 @@ export default function FolioPackagesPanel({ storeId, invoice, packages, loading
     if (printed && !window.confirm("Algunas cajas de este envío ya tienen etiqueta impresa. ¿Cambiar la cantidad de bultos?")) return;
     if (await call(lineKey, "set_billing_folio_package_count", { p_store: storeId, p_folio: invoice.id, p_line_key: lineKey, p_count: count }))
       toast.success(`Envío con ${count} ${count === 1 ? "bulto" : "bultos"}.`);
+  }
+
+  async function sendProvider(item: FolioPackage) {
+    if (item.providerHawb && !window.confirm(`Este bulto ya tiene el HAWB ${item.providerHawb} en SolvedCargo. ¿Enviarlo otra vez?`)) return;
+    setBusy("provider-" + item.id);
+    setError("");
+    try {
+      const { data, error: cause } = await supabase.rpc("billing_folio_package_provider_payload", { p_store: storeId, p_id: item.id });
+      if (cause || !data) throw new Error(cause?.message || "No se pudieron preparar los datos del bulto.");
+      sendToSolvedCargo(data as SolvedCargoPayload);
+      toast.info("Llenando la reserva en SolvedCargo… Revísala y presiona Guardar allí.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "No se pudo enviar a SolvedCargo.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function editHawb(item: FolioPackage) {
+    const value = window.prompt("HAWB que asignó SolvedCargo a este bulto (vacío para quitarlo):", item.providerHawb ?? "");
+    if (value === null) return;
+    if (await call(item.id, "set_billing_folio_package_provider_hawb", { p_store: storeId, p_id: item.id, p_hawb: value }))
+      toast.success(value.trim() ? `HAWB ${value.trim()} guardado.` : "HAWB quitado.");
   }
 
   async function save(item: FolioPackage) {
@@ -143,6 +184,12 @@ export default function FolioPackagesPanel({ storeId, invoice, packages, loading
                         ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700")}>
                         {item.printCount ? `Impresa ×${item.printCount}` : "Sin imprimir"}
                       </span>
+                      {(item.providerHawb || canSendToProvider) && <button type="button" disabled={!editable || busy === item.id}
+                        onClick={() => void editHawb(item)} title="Editar el HAWB del proveedor"
+                        className={"mt-1 block rounded-full px-2 py-0.5 text-left text-[11px] font-bold " + (item.providerHawb
+                          ? "bg-sky-50 text-sky-700 hover:bg-sky-100" : "bg-slate-100 text-slate-500 hover:bg-slate-200")}>
+                        {item.providerHawb ? `HAWB ${item.providerHawb}` : "Sin HAWB"}
+                      </button>}
                     </td>
                     <td className="px-3 py-2">
                       <textarea className={input} rows={2} maxLength={4000} disabled={!editable} value={draft.contents}
@@ -166,8 +213,14 @@ export default function FolioPackagesPanel({ storeId, invoice, packages, loading
                           <button type="button" className={smallGreen}
                             disabled={busy === item.id} onClick={() => void save(item)}>{busy === item.id ? "Guardando…" : "Guardar"}</button>
                           <button type="button" className={small} onClick={() => setDrafts(current => { const next = { ...current }; delete next[item.id]; return next; })}>Descartar</button>
-                        </> : <button type="button" className={small} disabled={printing} onClick={() => onPrint([item])}>
-                          <Printer size={14} aria-hidden="true" />Etiqueta</button>}
+                        </> : <>
+                          <button type="button" className={small} disabled={printing} onClick={() => onPrint([item])}>
+                            <Printer size={14} aria-hidden="true" />Etiqueta</button>
+                          {canSendToProvider && <button type="button" className={small + " text-sky-700"}
+                            disabled={busy === "provider-" + item.id} onClick={() => void sendProvider(item)}
+                            title="Llenar la reserva de este bulto en SolvedCargo">
+                            <Send size={14} aria-hidden="true" />{busy === "provider-" + item.id ? "Enviando…" : "SolvedCargo"}</button>}
+                        </>}
                       </div>
                     </td>
                   </tr>;
