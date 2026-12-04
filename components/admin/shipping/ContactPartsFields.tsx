@@ -16,6 +16,8 @@ export type AddressParts = {
 };
 export type ContactParts = { name: NameParts; address: AddressParts };
 export type ContactKind = "customer" | "recipient";
+/** Lo escrito en una línea: si al guardar las partes están vacías, se separan desde aquí. */
+export type ContactSource = { name?: string | null; address?: string | null; province?: string | null; municipality?: string | null };
 
 const EMPTY: ContactParts = { name: {}, address: {} };
 const clean = (value?: string) => (value ?? "").replace(/\s+/g, " ").trim();
@@ -54,14 +56,25 @@ export function useContactParts(storeId: string | null | undefined, kind: Contac
 
   const setParts = (parts: ContactParts) => setState(current => ({ ...current, parts }));
 
-  /** Guarda las partes del contacto recién guardado. No falla el guardado principal: devuelve el error. */
-  async function save(savedId: string) {
+  /**
+   * Guarda las partes del contacto recién guardado. Si se dejaron vacías, se separan solas
+   * desde el nombre y la dirección escritos (fallback). No falla el guardado principal: devuelve el error.
+   */
+  async function save(savedId: string, fallback?: ContactSource) {
     if (!storeId || !savedId) return null;
-    if (!hasParts(state.parts) && !hasParts(state.loaded)) return null;
+    let parts = state.parts;
+    if (!hasParts(parts) && fallback) {
+      parts = {
+        name: splitFullName(fallback.name),
+        address: kind === "recipient"
+          ? parseCubanAddress(fallback.address, { province: fallback.province, municipality: fallback.municipality }) : {},
+      };
+    }
+    if (!hasParts(parts) && !hasParts(state.loaded)) return null;
     const { error } = await supabase.rpc("set_shipping_contact_parts", {
-      p_store: storeId, p_kind: kind, p_id: savedId, p_name_parts: state.parts.name, p_address_parts: state.parts.address,
+      p_store: storeId, p_kind: kind, p_id: savedId, p_name_parts: parts.name, p_address_parts: parts.address,
     });
-    if (!error) setState(current => ({ ...current, loaded: current.parts }));
+    if (!error) setState(current => ({ ...current, parts, loaded: parts }));
     return error?.message ?? null;
   }
 
@@ -75,16 +88,18 @@ const labelClass = "block text-xs font-bold text-slate-600";
  * Campos por partes. onComposed recibe el nombre y la dirección armados para que el
  * formulario actualice "Nombre completo" y "Dirección" (solo si hay partes llenas).
  */
-export default function ContactPartsFields({ value, onChange, onComposed, withAddress, current, className = "" }: {
+export default function ContactPartsFields({ value, onChange, onComposed, withAddress, current, defaultOpen = false, className = "" }: {
   value: ContactParts;
   onChange: (parts: ContactParts) => void;
   onComposed?: (composed: { name: string; address: string }) => void;
   withAddress: boolean;
   /** Nombre y dirección ya escritos: el botón "Llenar desde lo que ya está escrito" los separa. */
-  current?: { name?: string | null; address?: string | null; province?: string | null; municipality?: string | null };
+  current?: ContactSource;
+  /** Contacto nuevo: la sección empieza abierta para escribir directamente por partes. */
+  defaultOpen?: boolean;
   className?: string;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const filled = hasParts(value);
 
   function update(next: ContactParts) {
@@ -124,7 +139,7 @@ export default function ContactPartsFields({ value, onChange, onComposed, withAd
           <input className={inputClass} value={value.address[key] ?? ""} onChange={event => setAddress(key, event.target.value)} /></label>)}
       </div>}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-slate-500">Al llenarlos se completan solos el nombre completo{withAddress ? " y la dirección" : ""}. No repitas la palabra de la etiqueta (en &quot;Entre calle&quot; va solo &quot;4&quot;).</p>
+        <p className="text-xs text-slate-500">Al llenarlos se completan solos el nombre completo{withAddress ? " y la dirección" : ""}. No repitas la palabra de la etiqueta (en &quot;Entre calle&quot; va solo &quot;4&quot;). Si los dejas vacíos, se separan solos al guardar.</p>
         {canFill && <button type="button" onClick={fillFromCurrent}
           className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-100">
           Llenar desde lo que ya está escrito</button>}

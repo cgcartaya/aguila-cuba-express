@@ -60,7 +60,7 @@ export function FolioCustomerEditor({ storeId, customer, onSaved, onClose }: {
       email: form.email, address: form.address, notes: form.notes,
     });
     if (cause || !data) { setSaving(false); return setError(cause?.message || "No se pudo guardar el cliente."); }
-    const partsError = await parts.save(customer.id);
+    const partsError = await parts.save(customer.id, { name: form.name });
     setSaving(false);
     if (partsError) return setError(`Se guardó el cliente, pero no el nombre por partes: ${partsError}`);
     onSaved({ ...customer, ...data });
@@ -157,7 +157,9 @@ export function FolioRecipientEditor({ storeId, customerId, recipientId, geograp
       is_favorite: original.is_favorite,
     });
     if (cause || !data) { setSaving(false); return setError(cause?.message || "No se pudo guardar el destinatario."); }
-    const partsError = await parts.save(original.id);
+    const partsError = await parts.save(original.id, { name: form.name, address: form.address,
+      province: geography.provinces.find(item => item.id === form.province_id)?.name,
+      municipality: geography.municipalities.find(item => item.id === form.municipality_id)?.name });
     setSaving(false);
     if (partsError) return setError(`Se guardó el destinatario, pero no el nombre y la dirección por partes: ${partsError}`);
     onSaved({ ...original, ...data });

@@ -228,7 +228,7 @@ export default function ShippingCustomersPage() {
       setEditError(error?.message || (data ? "Los datos coinciden con otro cliente." : "No se pudieron guardar los cambios."));
       return;
     }
-    const partsError = await customerParts.save(data.id);
+    const partsError = await customerParts.save(data.id, { name: values.name });
     if (!editingCustomer) customerParts.setParts({ name: {}, address: {} });
     setSaving(false);
     if (partsError) setErrorMessage(`Se guardó el cliente, pero no el nombre por partes: ${partsError}`);
@@ -521,7 +521,7 @@ export default function ShippingCustomersPage() {
             <div className="grid gap-4 p-5 sm:grid-cols-2 sm:p-6">
               <Field label="ID del cliente (opcional)" value={editForm.identity_document} onChange={(value) => setEditForm((current) => ({ ...current, identity_document: value.replace(/[^A-Za-z0-9]/g, "").slice(0, 50).toUpperCase() }))} />
               <Field label="Nombre completo *" value={editForm.name} onChange={(value) => setEditForm((current) => ({ ...current, name: value }))} />
-              <ContactPartsFields className="sm:col-span-2" withAddress={false} value={customerParts.parts} onChange={customerParts.setParts} current={{ name: editForm.name }}
+              <ContactPartsFields className="sm:col-span-2" defaultOpen={!editingCustomer} withAddress={false} value={customerParts.parts} onChange={customerParts.setParts} current={{ name: editForm.name }}
                 onComposed={({ name }) => { if (name) setEditForm((current) => ({ ...current, name })); }} />
               <Field label="Teléfono *" value={editForm.phone} onChange={(value) => setEditForm((current) => ({ ...current, phone: value.replace(/\D/g, "").slice(0, 15) }))} inputMode="numeric" />
               <Field label={creatingCustomer ? "Fecha de nacimiento *" : "Fecha de nacimiento"} value={editForm.birth_date} onChange={(value) => setEditForm((current) => ({ ...current, birth_date: value }))} type="date" />

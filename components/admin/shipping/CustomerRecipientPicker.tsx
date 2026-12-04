@@ -313,7 +313,7 @@ export default function CustomerRecipientPicker({
       setEditorError(error?.message || "No se pudo crear el cliente.");
       return;
     }
-    const customerPartsError = await newCustomerParts.save(data.id);
+    const customerPartsError = await newCustomerParts.save(data.id, { name: customerName });
     newCustomerParts.setParts({ name: {}, address: {} });
     setLoading(false);
     if (customerPartsError) setMessage(`Cliente creado, pero no se guardó el nombre por partes: ${customerPartsError}`);
@@ -386,7 +386,9 @@ export default function CustomerRecipientPicker({
       setEditorError(error?.message || "No se pudo guardar el destinatario.");
       return;
     }
-    const recipientPartsError = await newRecipientParts.save(data.id);
+    const recipientPartsError = await newRecipientParts.save(data.id, { name: recipientName, address: recipientAddress,
+      province: visibleProvinces.find((x) => x.id === provinceId)?.name,
+      municipality: visibleMunicipalities.find((x) => x.id === municipalityId)?.name });
     newRecipientParts.setParts({ name: {}, address: {} });
     setLoading(false);
 
@@ -572,7 +574,7 @@ export default function CustomerRecipientPicker({
               <Field label="ID del cliente (opcional)"><input value={customerIdentity} maxLength={50} pattern="[A-Za-z0-9]*" onChange={(e) => setCustomerIdentity(e.target.value.replace(/[^A-Za-z0-9]/g, "").toUpperCase())} placeholder="Ej. AB123456" className={inputClass} /></Field>
               <Field label="Nombre completo"><input value={customerName} onChange={(e) => setCustomerName(e.target.value)} className={inputClass} /></Field>
               <Field label="Teléfono"><input value={customerPhone} onChange={(e) => setCustomerPhone(digits(e.target.value))} className={inputClass} inputMode="numeric" /></Field>
-              <ContactPartsFields className="md:col-span-2" withAddress={false} value={newCustomerParts.parts} onChange={newCustomerParts.setParts} current={{ name: customerName }}
+              <ContactPartsFields className="md:col-span-2" defaultOpen withAddress={false} value={newCustomerParts.parts} onChange={newCustomerParts.setParts} current={{ name: customerName }}
                 onComposed={({ name }) => { if (name) setCustomerName(name); }} />
               <Field label="Fecha de nacimiento"><input type="date" value={customerBirthDate} onChange={(e) => setCustomerBirthDate(e.target.value)} className={inputClass} /></Field>
               <Field label="Correo opcional"><input value={customerEmail} onChange={(e) => setCustomerEmail(e.target.value)} className={inputClass} /></Field>
@@ -591,7 +593,7 @@ export default function CustomerRecipientPicker({
             <div className="grid gap-4 md:grid-cols-2">
               <Field label="Nombre completo"><input value={recipientName} onChange={(e) => setRecipientName(e.target.value)} className={inputClass} /></Field>
               <Field label="Teléfono"><input value={recipientPhone} onChange={(e) => setRecipientPhone(digits(e.target.value))} className={inputClass} inputMode="numeric" /></Field>
-              <ContactPartsFields className="md:col-span-2" withAddress value={newRecipientParts.parts} onChange={newRecipientParts.setParts}
+              <ContactPartsFields className="md:col-span-2" defaultOpen withAddress value={newRecipientParts.parts} onChange={newRecipientParts.setParts}
                 current={{ name: recipientName, address: recipientAddress,
                   province: visibleProvinces.find((x) => x.id === provinceId)?.name,
                   municipality: visibleMunicipalities.find((x) => x.id === municipalityId)?.name }}

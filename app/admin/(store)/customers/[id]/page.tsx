@@ -254,7 +254,9 @@ export default function ShippingCustomerDetailPage({
       setMessage(error?.message || "No se pudo guardar el destinatario.");
       return;
     }
-    const partsError = await recipientParts.save(data.id);
+    const partsError = await recipientParts.save(data.id, { name: values.name, address: values.address,
+      province: provinces.find((item) => item.id === values.province_id)?.name,
+      municipality: municipalities.find((item) => item.id === values.municipality_id)?.name });
     recipientParts.setParts({ name: {}, address: {} });
     setSavingRecipient(false);
 
@@ -528,7 +530,7 @@ export default function ShippingCustomerDetailPage({
 
             <div className="grid gap-4 p-5 sm:grid-cols-2 sm:p-6">
               <Field label="Nombre completo" value={recipientForm.name} onChange={(value) => setRecipientForm((current) => ({ ...current, name: value }))} />
-              <ContactPartsFields className="sm:col-span-2" withAddress value={recipientParts.parts} onChange={recipientParts.setParts}
+              <ContactPartsFields className="sm:col-span-2" defaultOpen={!editingRecipient} withAddress value={recipientParts.parts} onChange={recipientParts.setParts}
                 current={{ name: recipientForm.name, address: recipientForm.address,
                   province: provinces.find((item) => item.id === recipientForm.province_id)?.name,
                   municipality: municipalities.find((item) => item.id === recipientForm.municipality_id)?.name }}
