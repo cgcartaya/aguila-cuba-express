@@ -355,6 +355,7 @@ export default function ComboForm({
           {/* COLUMNA DERECHA */}
           <aside className="space-y-6">
             <ComboImageUploader
+              storeId={storeId}
               formData={formData}
               setFormData={setFormData}
             />
