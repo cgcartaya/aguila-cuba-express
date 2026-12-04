@@ -10,6 +10,8 @@ export type FolioSettings = {
   canManage: boolean;
   disabledServices?: string[];
   closedMonths: Record<string, string>;
+  /** Nota que se imprime en las facturas con remesas. */
+  remittanceNote?: string | null;
 };
 
 export const publicPaymentMethods = [
@@ -50,7 +52,7 @@ const input = "mt-1 block min-h-11 w-full rounded-lg border border-slate-300 bg-
 const button = "min-h-11 rounded-lg border border-slate-300 bg-white px-3 py-2 font-bold disabled:opacity-50";
 const card = "space-y-3 rounded-xl border border-slate-200 bg-white p-4 print:hidden";
 const eventLabels = {
-  issued: "Emisión", edited: "Edición de conceptos", payment: "Abono registrado",
+  issued: "Emisión", edited: "Edición de conceptos", payment: "Abono registrado", refund: "Reembolso al cliente",
   cancelled: "Cancelación", reopened: "Reapertura", document_edited: "Edición de la presentación", supplier_cost_changed: "Cambio de costo de proveedor",
 };
 type FolioEvent = {
@@ -87,6 +89,7 @@ export default function LuxuryFolioControls({
   const [receivedOn, setReceivedOn] = useState("");
   const [reference, setReference] = useState("");
   const [showPayment, setShowPayment] = useState(false);
+  const [showRefund, setShowRefund] = useState(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ error?: boolean; message: string } | null>(null);
   // Los éxitos se avisan flotando; los errores se quedan junto a la acción.
@@ -101,6 +104,9 @@ export default function LuxuryFolioControls({
   const open = invoice && !invoice.is_test && !invoice.cancelled_at && !closed;
   const activeMethods = methods.filter(method => method.active);
   const balance = invoice ? invoice.total_cents - (invoice.paid_cents ?? 0) : 0;
+  const paidCents = invoice?.paid_cents ?? 0;
+  // Un reembolso se registra aunque la factura esté cancelada (devolver lo cobrado), pero no en un mes cerrado.
+  const canRefund = Boolean(invoice && settings.canManage && !invoice.is_test && !closed && paidCents > 0);
 
   useEffect(() => {
     if (!invoiceId) return;
@@ -157,6 +163,26 @@ export default function LuxuryFolioControls({
     paymentId.current = null;
     setShowPayment(false);
     setFeedback({ message: "Abono registrado." });
+    onUpdate?.(data);
+  }
+
+  async function addRefund() {
+    if (!invoice) return;
+    const cents = Math.round(Number(amount) * 100);
+    if (!/^\d+(?:\.\d{1,2})?$/.test(amount) || cents < 1 || cents > paidCents) {
+      throw new Error("El reembolso debe ser mayor que cero y no puede superar lo cobrado.");
+    }
+    if (reason.trim().length < 3) throw new Error("Escribe el motivo del reembolso.");
+    paymentId.current ??= crypto.randomUUID();
+    const { data, error } = await supabase.rpc("refund_luxury_folio_payment", {
+      p_store: storeId, p_id: invoice.id, p_revision: invoice.revision,
+      p_refund: { id: paymentId.current, cents, methodId, publicMethod, receivedOn, reference, reason: reason.trim() },
+    }).single<Folio>();
+    if (error || !data) throw new Error(error?.message || "No se pudo registrar el reembolso.");
+    paymentId.current = null;
+    setShowRefund(false);
+    setReason("");
+    setFeedback({ message: "Reembolso registrado." });
     onUpdate?.(data);
   }
 
@@ -219,10 +245,27 @@ export default function LuxuryFolioControls({
             setPublicMethod("");
             setReference("");
           }
+          setShowRefund(false);
           setShowPayment(!showPayment);
         }}>{showPayment ? "Ocultar abono" : "Registrar abono"}</button>}
+      {canRefund && <button type="button" className={button} disabled={busy}
+        onClick={() => {
+          setStatusAction(null);
+          setShowPayment(false);
+          setFeedback(null);
+          if (!showRefund) {
+            paymentId.current = null;
+            setAmount("");
+            setReceivedOn(easternToday());
+            setMethodId("");
+            setPublicMethod("");
+            setReference("");
+            setReason("");
+          }
+          setShowRefund(!showRefund);
+        }}>{showRefund ? "Ocultar reembolso" : "Registrar reembolso"}</button>}
       {settings.canManage && !invoice.is_test && !invoice.cancelled_at && <button type="button" className={button} disabled={busy}
-        onClick={() => { setShowPayment(false); setReason(""); setStatusAction(closed ? "reopened" : "cancelled"); setFeedback(null); }}>
+        onClick={() => { setShowPayment(false); setShowRefund(false); setReason(""); setStatusAction(closed ? "reopened" : "cancelled"); setFeedback(null); }}>
         {closed ? "Reabrir folio" : "Cancelar factura"}
       </button>}
     </div>
@@ -259,6 +302,35 @@ export default function LuxuryFolioControls({
       </label>
       <button className={button + " self-end"} disabled={busy}>Guardar abono</button>
     </form>}
+    {showRefund && <form className="grid gap-3 border-t pt-3 sm:grid-cols-2 lg:grid-cols-3" onSubmit={event => void submit(event, addRefund)}>
+      <p className="text-sm text-slate-700 sm:col-span-2 lg:col-span-3">
+        Devuelve al cliente lo cobrado de más (por ejemplo, un cobro duplicado). Sale de la cuenta elegida y rebaja lo pagado del folio.
+        Cobrado hasta ahora: <strong>{money.format(paidCents / 100)}</strong>.
+      </p>
+      <label className="text-sm font-bold">Cuenta de donde sale el dinero
+        <select className={input} value={methodId} required onChange={event => setMethodId(event.target.value)}>
+          <option value="">Seleccionar</option>{activeMethods.map(method => <option key={method.id} value={method.id}>{method.name}</option>)}
+        </select>
+      </label>
+      <label className="text-sm font-bold">Forma visible al cliente
+        <select className={input} value={publicMethod} required onChange={event => setPublicMethod(event.target.value)}>
+          <option value="">Seleccionar</option>{publicPaymentMethods.map(method => <option key={method}>{method}</option>)}
+        </select>
+      </label>
+      <label className="text-sm font-bold">Fecha del reembolso
+        <input className={input} type="date" required min={earliestFolioPaymentDate(issuedOn)} max={easternToday()} value={receivedOn} onChange={event => setReceivedOn(event.target.value)} />
+      </label>
+      <label className="text-sm font-bold">Importe (USD)
+        <input className={input} type="number" required min="0.01" max={paidCents / 100} step="0.01" value={amount} onChange={event => setAmount(event.target.value)} />
+      </label>
+      <label className="text-sm font-bold">Motivo
+        <input className={input} required minLength={3} maxLength={300} value={reason} onChange={event => setReason(event.target.value)} />
+      </label>
+      <label className="text-sm font-bold">Referencia (opcional)
+        <input className={input} maxLength={120} value={reference} onChange={event => setReference(event.target.value)} />
+      </label>
+      <button className={button + " self-end"} disabled={busy}>Guardar reembolso</button>
+    </form>}
     {statusAction && <form className="space-y-3 border-t pt-3" onSubmit={event => void submit(event, updateStatus)}>
       {statusAction === "cancelled" && <p className="text-sm">El folio quedará en el historial. Los pagos registrados se conservan y cualquier devolución se gestiona por separado.</p>}
       <label className="block text-sm font-bold">Motivo
@@ -275,8 +347,8 @@ export default function LuxuryFolioControls({
       <summary className="cursor-pointer text-sm font-bold">Detalle interno de pagos</summary>
       <ul className="mt-2 space-y-1 text-sm">
         {invoice.payments?.map((payment, index) => <li key={index} className="break-words">
-          {[payment.receivedOn, payment.methodName, payment.publicMethod,
-            money.format(payment.cents / 100), payment.reference].filter(Boolean).join(" · ")}
+          {[payment.kind === "refund" ? "Reembolso" : "", payment.receivedOn, payment.methodName, payment.publicMethod,
+            money.format(payment.cents / 100), payment.reference, payment.reason].filter(Boolean).join(" · ")}
         </li>)}
       </ul>
     </details>}

@@ -221,7 +221,7 @@ export default function FolioOverview({ storeId, invoice, agencyName, publicOrig
           <header className="border-b border-slate-100 px-5 py-4"><h2 className="text-lg font-black text-slate-950">Artículos facturados</h2></header>
           <ul className="divide-y divide-slate-100">
             {concepts.map((line, index) => {
-              const details = folioLineDetails(line as never);
+              const details = folioLineDetails(line as never, { fullCard: true });
               return <li key={index} className="flex items-start justify-between gap-4 px-5 py-3">
                 <div className="min-w-0">
                   <p className="font-bold text-slate-900">{line.units}{line.unit === "lb" ? " lb" : "×"} {line.description}</p>
