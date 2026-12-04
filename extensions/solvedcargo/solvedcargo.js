@@ -236,9 +236,71 @@
     return again.ok ? again : { ok: false, note: `El ${label} no quedó elegido: búscalo en la lista.` };
   }
 
-  function pickGoodsType(preferred) {
-    const list = options(sel(F.goodsName));
-    return bestOption(list, preferred || DEFAULT_GOODS) || list[0] || null;
+  // ---------- Tipo de mercancía ----------
+  // SolvedCargo tiene su catálogo (bilingüe: "ESPAÑOL / ENGLISH"). Se elige el tipo que
+  // corresponde al Contenido del bulto en Perla; si no hay una coincidencia clara se le
+  // pregunta a la operadora en el panel, y lo que elija se recuerda para ese contenido.
+  const STOP = new Set(["DE", "DEL", "LA", "LAS", "LOS", "EL", "Y", "CON", "PARA", "POR", "UN", "UNA", "UNOS", "UNAS",
+    "SIN", "EN", "AL", "O", "THE", "AND", "OF", "WITH", "FOR", "NEW", "NUEVO", "NUEVA", "NUEVOS", "USADO", "USADA",
+    "CAJA", "CAJAS", "BULTO", "PAQUETE", "NEVER", "USED", "OPERATED", "OPERADA", "OPERADO"]);
+  const stem = (word) => word.length > 5 ? word.slice(0, 5) : word.replace(/S$/, "");
+  const words = (text) => [...new Set(norm(text).split(" ")
+    .filter((word) => word.length >= 3 && !STOP.has(word) && !/^\d+$/.test(word)).map(stem))];
+
+  function rankGoods(catalog, contents) {
+    const wanted = words(contents);
+    if (!wanted.length) return [];
+    return catalog.map((option) => {
+      const have = new Set(words(option));
+      const hits = wanted.filter((word) => have.has(word)).length;
+      return { option, hits, score: hits / wanted.length + (hits / Math.max(have.size, 1)) * 0.3 };
+    }).filter((item) => item.hits > 0).sort((a, b) => b.score - a.score);
+  }
+
+  const GENERAL_WORDS = new Set(["ROPA", "ZAPAT", "TENIS", "CALZA", "ASEO", "COMID", "ALIME", "CONFE", "MISCE", "VARIO",
+    "VARIA", "PERFU", "JABON", "CHAMP", "DETER", "BISUT", "PREND", "JUGUE", "ZAPAT", "CHANC", "PERSO", "HIGIE", "MEDIC",
+    "VITAM", "GOLOS", "CARAM", "CAFE", "LECHE", "ACEIT", "ARROZ", "FRIJO", "PASTA"].map(stem));
+
+  const GOODS_KEY = "perlaSolvedCargoGoods";
+  async function learnedGoods() {
+    try {
+      if (hasRuntime) return (await chrome.storage.local.get(GOODS_KEY))[GOODS_KEY] || {};
+      return JSON.parse(localStorage.getItem(GOODS_KEY) || "{}");
+    } catch { return {}; }
+  }
+  async function rememberGoods(contents, option) {
+    const key = norm(contents);
+    if (!key) return;
+    const map = await learnedGoods();
+    map[key] = option;
+    try {
+      if (hasRuntime) await chrome.storage.local.set({ [GOODS_KEY]: map });
+      else localStorage.setItem(GOODS_KEY, JSON.stringify(map));
+    } catch { /* sin almacenamiento */ }
+  }
+
+  async function chooseGoodsType(payload) {
+    const catalog = options(sel(F.goodsName));
+    if (!catalog.length) return null;
+    const contents = String(payload.contents ?? "").trim();
+    if (contents) {
+      const learned = (await learnedGoods())[norm(contents)];
+      if (learned && catalog.includes(learned)) return { option: learned, how: "recordado" };
+    }
+    // Ropa, calzado, aseo, comida, etc. van en el tipo general (CALZADO, CONFECCIONES, ALIMENTOS…).
+    const general = bestOption(catalog, DEFAULT_GOODS);
+    const wantedWords = words(contents);
+    if (general && wantedWords.length && wantedWords.every((word) => GENERAL_WORDS.has(word))) return { option: general, how: "general" };
+    const ranked = rankGoods(catalog, contents);
+    const [top, next] = ranked;
+    const needed = Math.min(2, words(contents).length);
+    if (top && top.hits >= needed && (!next || top.score > next.score + 0.15)) return { option: top.option, how: "por el contenido" };
+    const option = await panel.chooseGoods({
+      contents, catalog,
+      suggestions: ranked.slice(0, 8).map((item) => item.option),
+      general,
+    });
+    return option ? { option, how: "elegido" } : null;
   }
 
   // Celda de una línea de mercancía ya agregada: se edita con doble clic (así lo hace SolvedCargo).
@@ -283,10 +345,12 @@
 
   async function fillGoods(payload, notes) {
     const before = new Set(goodsRows());
-    const goodsType = pickGoodsType();
-    if (!goodsType) { notes.push("Elige el tipo de mercancía y escribe peso y medidas."); return; }
+    const choice = await chooseGoodsType(payload);
+    if (!choice) { notes.push("Elige el tipo de mercancía en SolvedCargo y escribe peso y medidas."); return; }
+    goodsChosen = choice.option;
     // Al elegir el tipo, SolvedCargo agrega la línea con sus valores por defecto (peso 0, 15×16×24).
-    setField(F.goodsName, goodsType);
+    setField(F.goodsName, choice.option);
+    if (payload.contents) rememberGoods(payload.contents, choice.option);
     // waitFor necesita un valor "verdadero": la fila 0 se envuelve en un objeto.
     const added = await waitFor(() => { const n = goodsRows().find((i) => !before.has(i)); return n === undefined ? null : { n }; }, 3000);
     if (!added) { notes.push("No se agregó la línea de mercancía: elige el tipo a mano."); return; }
@@ -334,6 +398,7 @@
 
   async function fill(payload) {
     const notes = [];
+    goodsChosen = "";
     if (!(await openNewReservation())) {
       throw new Error("No encontré el formulario de nueva reserva. Abre \"Reservas Cubapack\" y presiona Llenar otra vez.");
     }
@@ -355,6 +420,7 @@
   // (el formulario se cierra o el HAWB aparece en la lista), se avisa a Perla.
   let watched = null;
   let reminder = "";
+  let goodsChosen = "";
   function watchSave(payload) {
     watched = payload;
     panel.setHawb(sel(F.hawb)?.value?.trim());
@@ -403,6 +469,11 @@
       .actions button{flex:1;padding:6px;border-radius:8px;border:1px solid #059669;background:#059669;color:#fff;font-weight:700;cursor:pointer;font-size:12px}
       .actions button.alt{background:#fff;color:#0f172a;border-color:#cbd5e1}
       .toggle{margin-top:6px;background:none;border:0;color:#0369a1;cursor:pointer;font-size:12px;padding:0}
+      .search{width:100%;box-sizing:border-box;margin-top:6px;padding:6px 8px;border:1px solid #94a3b8;border-radius:8px;font-size:12px}
+      .list{max-height:30vh;overflow:auto;margin-top:6px;display:flex;flex-direction:column;gap:4px}
+      .list button{text-align:left;border:1px solid #cbd5e1;background:#f8fafc;border-radius:8px;padding:5px 7px;font-size:11px;cursor:pointer;color:#0f172a}
+      .list button:hover{background:#ecfeff;border-color:#0891b2}
+      .list em{color:#64748b;font-style:normal}
       .hidden{display:none}
     </style>
     <div class="box hidden"><header><span class="title">Perla → SolvedCargo</span><span><button data-act="min" title="Minimizar">–</button><button data-act="close" title="Cerrar">✕</button></span></header><div class="body"></div></div>`;
@@ -413,12 +484,34 @@
     let messages = [];
     let expanded = false;
     let minimized = false;
+    let chooser = null;
 
     const esc = (value) => String(value ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
     function row(label, value) {
       if (value === null || value === undefined || value === "") return "";
       return `<div class="row"><b>${esc(label)}</b><span>${esc(value)}</span><button data-copy="${esc(value)}">copiar</button></div>`;
     }
+    function chooserHtml() {
+      if (!chooser) return "";
+      return `<div class="msg warn">Elige el tipo de mercancía para: <b>${esc(chooser.contents || "(el bulto no tiene Contenido en Perla)")}</b></div>
+        <input class="search" placeholder="Buscar en el catálogo: bicicleta, ecoflow, colchón…" value="${esc(chooser.query)}">
+        <div class="list"></div>
+        <div class="actions">${chooser.general ? '<button class="alt" data-act="goods-general">Usar general (calzado, ropa…)</button>' : ""}
+          <button class="alt" data-act="goods-skip">Lo elijo yo</button></div>`;
+    }
+    function updateList() {
+      const list = root.querySelector(".list");
+      if (!chooser || !list) return;
+      const query = words(chooser.query);
+      chooser.items = query.length
+        ? chooser.catalog.filter((option) => { const have = new Set(words(option)); return query.every((word) => have.has(word)); })
+        : (chooser.suggestions.length ? chooser.suggestions : chooser.catalog);
+      list.innerHTML = chooser.items.slice(0, 40).map((option, index) => {
+        const [es, ...en] = option.split(" / ");
+        return `<button data-goods="${index}"><b>${esc(es.slice(0, 120))}</b>${en.length ? `<br><em>${esc(en.join(" / ").slice(0, 120))}</em>` : ""}</button>`;
+      }).join("") || '<em>No hay coincidencias. Prueba otra palabra.</em>';
+    }
+
     function render() {
       if (!current) return;
       const p = current, r = p.recipient || {}, s = p.sender || {};
@@ -427,8 +520,8 @@
       body.innerHTML = `
         <div class="row"><b>Para</b><span>${esc(r.name || "—")}</span></div>
         <div class="row"><b>HAWB</b><span>${esc(hawbValue || "aparece al llenar")}</span></div>
-        ${messages.map((m) => `<div class="msg ${m.level}">${esc(m.text)}</div>`).join("")}
-        <div class="actions"><button data-act="fill">Llenar reserva</button><button class="alt" data-act="hawb">Enviar HAWB a Perla</button></div>
+        ${chooser ? chooserHtml() : messages.map((m) => `<div class="msg ${m.level}">${esc(m.text)}</div>`).join("")}
+        <div class="actions ${chooser ? "hidden" : ""}"><button data-act="fill">Llenar reserva</button><button class="alt" data-act="hawb">Enviar HAWB a Perla</button></div>
         <button class="toggle" data-act="toggle">${expanded ? "Ocultar datos ▴" : "Ver todos los datos ▾"}</button>
         <div class="details ${expanded ? "" : "hidden"}">
           <h4>Consignatario</h4>${row("Nombre", r.name)}${row("C. Identidad", r.identityCard)}${row("Teléfono", r.phone)}${row("Dirección", r.address)}${row("Municipio", r.municipality)}${row("Provincia", r.province)}
@@ -436,14 +529,24 @@
           <h4>Bulto ${esc(p.code)}</h4>${row("Peso (lb)", p.weightLb)}${row("Largo (in)", p.lengthIn)}${row("Ancho (in)", p.widthIn)}${row("Alto (in)", p.heightIn)}${row("Contenido", p.contents)}
         </div>`;
       box.classList.remove("hidden");
+      updateList();
     }
+    root.addEventListener("input", (event) => {
+      if (!chooser || !event.target.classList?.contains("search")) return;
+      chooser.query = event.target.value;
+      updateList();
+    });
     root.addEventListener("click", (event) => {
+      const goods = event.target.closest?.("[data-goods]");
+      if (goods && chooser) { chooser.finish(chooser.items[Number(goods.dataset.goods)] || null); return; }
       const copy = event.target.closest?.("[data-copy]");
       if (copy) { navigator.clipboard.writeText(copy.dataset.copy); copy.textContent = "✓"; return; }
       const act = event.target.closest?.("[data-act]")?.dataset.act;
       if (act === "close") box.classList.add("hidden");
       if (act === "min") { minimized = !minimized; render(); }
       if (act === "toggle") { expanded = !expanded; render(); }
+      if (act === "goods-general" && chooser) chooser.finish(chooser.general);
+      if (act === "goods-skip" && chooser) chooser.finish(null);
       if (act === "fill" && current) run(current);
       if (act === "hawb" && current) {
         const value = sel(F.hawb)?.value?.trim() || hawbValue;
@@ -455,6 +558,17 @@
       setHawb(value) { if (value) hawbValue = value; render(); },
       status(text, level = "info") { messages = [{ text, level }]; render(); },
       notes(list) { messages = list.map((text) => ({ text, level: "error" })); render(); },
+      chooseGoods({ contents, catalog, suggestions, general }) {
+        return new Promise((resolve) => {
+          chooser = {
+            contents, catalog, suggestions, general, query: "", items: [],
+            finish(option) { chooser = null; render(); resolve(option); },
+          };
+          minimized = false;
+          render();
+          root.querySelector(".search")?.focus();
+        });
+      },
     };
     (document.body || document.documentElement).appendChild(host);
     return api;
@@ -475,7 +589,8 @@
         panel.notes(reminder ? [...notes, reminder] : notes);
         notify("error", notes.join(" "));
       } else {
-        panel.status(`Lista. ${reminder} Después presiona GUARDAR.`, "ok");
+        const goodsLine = goodsChosen ? ` Mercancía: ${goodsChosen.split(" / ")[0].slice(0, 60)}.` : "";
+        panel.status(`Lista.${goodsLine} ${reminder} Después presiona GUARDAR.`, "ok");
         notify("info", "Reserva llenada. Revísala y guarda en SolvedCargo.");
       }
     } catch (error) {
