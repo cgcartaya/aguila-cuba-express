@@ -29,7 +29,7 @@ import {
   type CheckoutSettings,
 } from "@/lib/checkout/types";
 
-import { customerManagementFee, isXpressFreshProduct } from "@/lib/shipping/xpress-checkout";
+import { customerManagementFee, customerManagementFeeLines, isXpressFreshProduct } from "@/lib/shipping/xpress-checkout";
 import ProductShipping, { useProductShipping, type ProductShippingQuote } from "@/components/checkout/ProductShipping";
 import { CustomerInfoForm } from "@/components/checkout/CustomerInfoForm";
 import { RecipientInfoForm } from "@/components/checkout/RecipientInfoForm";
@@ -162,6 +162,7 @@ export default function CheckoutPage() {
     delivery_provinces?: string[] | null;
     category?: string | null;
   }>>({});
+  const [freshComboIds, setFreshComboIds] = useState<string[]>([]);
   const wfDeliveryItems = isWfCargo ? cart.filter((item) =>
     item.type === "product" && checkoutRuleMap[getOriginalCartItemId(item.id)]?.delivery_provinces?.length
   ) : [];
@@ -198,8 +199,9 @@ export default function CheckoutPage() {
   }, [isWfCargo, loadingCheckout, checkoutSettings?.blocks.customer]);
   const shippingItems = useMemo(() => cart.map(item => ({ item_type: item.type, product_id: item.type === "product" ? getOriginalCartItemId(item.id) : null, combo_id: item.type === "combo" ? getOriginalCartItemId(item.id) : null, quantity: item.quantity })), [cart]);
   const freshExpressRequired = store?.slug === "xpress" && cart.some((item) =>
-    item.type === "product" &&
-    isXpressFreshProduct(checkoutRuleMap[getOriginalCartItemId(item.id)]?.category ?? item.category)
+    item.type === "combo"
+      ? freshComboIds.includes(getOriginalCartItemId(item.id))
+      : isXpressFreshProduct(checkoutRuleMap[getOriginalCartItemId(item.id)]?.category ?? item.category)
   );
   const productShipping = useProductShipping(isWfCargo ? undefined : store?.id, shippingItems, freshExpressRequired);
   const [appliedDiscount, setAppliedDiscount] = useState<AppliedDiscount | null>(null);
@@ -463,6 +465,32 @@ export default function CheckoutPage() {
     void loadCheckoutRules();
   }, [store?.id, cart]);
 
+  useEffect(() => {
+    let cancelled = false;
+    if (store?.slug !== "xpress") return;
+    const comboIds = cart.filter((item) => item.type === "combo").map((item) => getOriginalCartItemId(item.id));
+    if (comboIds.length === 0) return;
+
+    async function loadFreshCombos() {
+      const { data, error } = await supabase.from("combo_items")
+        .select("combo_id, products(category)")
+        .in("combo_id", comboIds);
+      if (error) {
+        console.error("No se pudieron consultar los productos de los combos:", error);
+        return;
+      }
+      if (!cancelled) {
+        setFreshComboIds((data || []).filter(({ products }) => {
+          const product = Array.isArray(products) ? products[0] : products;
+          return isXpressFreshProduct(product?.category);
+        }).map(({ combo_id }) => String(combo_id)));
+      }
+    }
+
+    void loadFreshCombos();
+    return () => { cancelled = true; };
+  }, [store?.slug, cart]);
+
   const checkoutCart = useMemo(() => cart.map((item) => {
     if (item.type !== "product") return item;
     const rule = checkoutRuleMap[getOriginalCartItemId(item.id)];
@@ -547,7 +575,7 @@ export default function CheckoutPage() {
     };
   }, [wfComboDelivery, wfComboDeliveryFee, productShipping.enabled, productShipping.quote, cart, checkoutSettings, cubaTotals, form.delivery_quoted_fee, isYoyo, method, usesDistanceDelivery]);
 
-  const managementFee = customerManagementFee(store?.slug);
+  const managementFee = customerManagementFee(store?.slug, freshExpressRequired);
   const discountAmount = Math.min(appliedDiscount?.discountAmount || 0, totals.finalTotal);
   const finalTotalWithDiscount = Math.max(totals.finalTotal - discountAmount, 0) + managementFee;
 
@@ -926,7 +954,7 @@ ${products}
 RESUMEN
 Subtotal: $${totals.subtotal.toFixed(2)}${
       totals.shippingCost > 0 ? `\nDelivery: $${totals.shippingCost.toFixed(2)}` : ""
-    }${managementFee > 0 ? `\nCargo de gestión: $${managementFee.toFixed(2)}` : ""}${
+    }${customerManagementFeeLines(managementFee).map(({ label, amount }) => `\n${label}: $${amount.toFixed(2)}`).join("")}${
       appliedDiscount
         ? `\nDescuento (${appliedDiscount.code}): -$${discountAmount.toFixed(2)}`
         : ""
@@ -1088,7 +1116,7 @@ ${orderUrl}`);
             form.phone, ...cart.map((item) => `${item.quantity}x ${item.name}`),
             `Total $${Number(order.total).toFixed(2)}`, orderUrl].join("\n"))
         : order.shipping_details
-        ? encodeURIComponent(`${store.name}\nPEDIDO NUEVO\nOrden: ${orderNumber}\n\nCLIENTE\n${form.name}\n${form.phone}\n${form.email}\n\nDESTINATARIO\n${form.recipient_name}\n${form.recipient_phone}\n${form.exact_address}\n\nENVÍO POR PESO\n${order.shipping_details.service_name} · ${order.shipping_details.transport_mode}\nDestino: ${order.shipping_details.destination}\nPeso: ${order.shipping_details.weight_lb.toFixed(3)} lb\n\nPRODUCTOS\n${cart.map(item => `${item.quantity}x ${item.name}`).join("\n")}\n\nSubtotal: $${Number(order.subtotal).toFixed(2)}\nEnvío: $${Number(order.delivery_fee).toFixed(2)}${Number(order.customer_management_fee) > 0 ? `\nCargo de gestión: $${Number(order.customer_management_fee).toFixed(2)}` : ""}\nDescuento: $${Number(order.discount_amount).toFixed(2)}\nTOTAL: $${Number(order.total).toFixed(2)}\nVer pedido: ${orderUrl}`)
+        ? encodeURIComponent(`${store.name}\nPEDIDO NUEVO\nOrden: ${orderNumber}\n\nCLIENTE\n${form.name}\n${form.phone}\n${form.email}\n\nDESTINATARIO\n${form.recipient_name}\n${form.recipient_phone}\n${form.exact_address}\n\nENVÍO POR PESO\n${order.shipping_details.service_name} · ${order.shipping_details.transport_mode}\nDestino: ${order.shipping_details.destination}\nPeso: ${order.shipping_details.weight_lb.toFixed(3)} lb\n\nPRODUCTOS\n${cart.map(item => `${item.quantity}x ${item.name}`).join("\n")}\n\nSubtotal: $${Number(order.subtotal).toFixed(2)}\nEnvío: $${Number(order.delivery_fee).toFixed(2)}${customerManagementFeeLines(Number(order.customer_management_fee)).map(({ label, amount }) => `\n${label}: $${amount.toFixed(2)}`).join("")}\nDescuento: $${Number(order.discount_amount).toFixed(2)}\nTOTAL: $${Number(order.total).toFixed(2)}\nVer pedido: ${orderUrl}`)
         : usesDistanceDelivery
         ? buildDistanceWhatsappMessage(orderNumber, orderUrl)
         : isYoyo
