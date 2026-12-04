@@ -29,6 +29,7 @@
     goodsName: "id_input_namegood_goodscp_newlist",
   };
   const NEW_CONSIGNEE = (field) => `id_input_${field}_consignee_new`;
+  const createdNames = new Set();
   const NEW_SHIPPER = (field) => `id_input_${field}_shipper_new`;
 
   async function waitFor(check, timeout = 5000) {
@@ -216,6 +217,10 @@
 
     const first = await pick();
     if (first.ok || !first.missing) return first.ok ? first : { ok: false, note: `Falta el ${label}: ${first.reason}.` };
+    // Ya se creó en esta sesión pero la lista de SolvedCargo no lo trae: no se crea otra vez.
+    if (createdNames.has(norm(person.name))) {
+      return { ok: false, note: `El ${label} ${person.name} ya se creó, pero no aparece en la lista de SolvedCargo. Recarga SolvedCargo (F5) o búscalo con △.` };
+    }
 
     const opened = isConsignee ? await openNewConsignee(person) : await openNewShipper(person);
     if (!opened) return { ok: false, note: `Falta crear el ${label} con ⊕ (datos en el panel).` };
@@ -228,6 +233,7 @@
     const closed = await waitFor(() => !visible(sel(formField)), PERSON_WAIT_MS);
     if (!closed) return { ok: false, note: `No se guardó el ${label} nuevo.` };
     await sleep(800);
+    createdNames.add(norm(person.name));
 
     // Al guardar, SolvedCargo suele ponerlo en la reserva; si no, se busca otra vez.
     const checkId = isConsignee ? F.consigneeId : F.shipperPassport;
@@ -384,21 +390,36 @@
     } catch { /* sin almacenamiento */ }
   }
 
-  async function fillHeader() {
+  // Manifiesto: el de la última reserva guardada en este navegador; si no hay, el que
+  // nombra al proveedor del envío ("Fergo Cargo" → ANMART 06 FERGO). Guía: la última
+  // guardada o, si no hay, la más reciente de la lista (SolvedCargo propone la más vieja).
+  async function fillHeader(payload) {
     const classification = bestOption(options(sel(F.classification)), "ENVIO");
     if (classification) setField(F.classification, classification);
     const last = await loadLast();
-    const manifest = last.manifest && options(sel(F.manifest)).find((option) => option === last.manifest);
-    const guide = last.guide && options(sel(F.guide)).find((option) => option === last.guide);
+    const manifests = options(sel(F.manifest));
+    const guides = options(sel(F.guide));
+    let manifest = last.manifest && manifests.find((option) => option === last.manifest);
+    if (!manifest) {
+      const provider = words(payload.provider || "");
+      manifest = manifests.find((option) => { const have = new Set(words(option)); return provider.some((word) => have.has(word)); })
+        || (manifests.length === 1 ? manifests[0] : null);
+    }
+    const guide = (last.guide && guides.find((option) => option === last.guide)) || guides[guides.length - 1] || null;
     if (manifest) setField(F.manifest, manifest);
     if (guide) setField(F.guide, guide);
-    if (manifest && guide) return `Manifiesto y guía de la última reserva (${manifest} · ${guide.split("/")[0]}): confírmalos.`;
+    const guideName = guide ? guide.split("/")[0].trim() : "";
+    if (manifest && guide) return `Confirma manifiesto (${manifest}) y guía (${guideName}).`;
+    if (guide) return `Elige el manifiesto. Puse la guía ${guideName}: confírmala.`;
     return "Elige el manifiesto y la guía o buque.";
   }
 
   async function fill(payload) {
     const notes = [];
     goodsChosen = "";
+    if (visible(sel(F.form)) && goodsRows().length) {
+      throw new Error("Hay una reserva abierta que ya tiene mercancía. Guárdala, o ciérrala con la X, y presiona \"Llenar reserva\" otra vez.");
+    }
     if (!(await openNewReservation())) {
       throw new Error("No encontré el formulario de nueva reserva. Abre \"Reservas Cubapack\" y presiona Llenar otra vez.");
     }
@@ -411,7 +432,7 @@
     if (shipper.warning) notes.push(shipper.warning);
 
     await fillGoods(payload, notes);
-    reminder = await fillHeader();
+    reminder = await fillHeader(payload);
     watchSave(payload);
     return notes;
   }
@@ -443,8 +464,9 @@
   function report(payload, hawb) {
     watched = null;
     panel.setHawb(hawb);
-    panel.status(`Reserva guardada. HAWB ${hawb} enviado a Perla.`, "ok");
-    if (hasRuntime) chrome.runtime.sendMessage({ type: "hawb", packageId: payload.packageId, hawb });
+    const folio = `#${String(payload.folio).padStart(6, "0")}`;
+    panel.status(`HAWB ${hawb} enviado a Perla. Queda en el bulto en cuanto el folio ${folio} esté abierto en Perla.`, "ok");
+    if (hasRuntime) chrome.runtime.sendMessage({ type: "hawb", packageId: payload.packageId, hawb, folio: payload.folio });
   }
 
   // ---------- Panel flotante: plegado muestra solo el estado; desplegado, los datos para copiar ----------
@@ -550,7 +572,9 @@
       if (act === "fill" && current) run(current);
       if (act === "hawb" && current) {
         const value = sel(F.hawb)?.value?.trim() || hawbValue;
-        if (value) report(current, value); else api.status("No hay HAWB para enviar.", "error");
+        if (!value) { api.status("No hay HAWB para enviar.", "error"); return; }
+        if (visible(sel(F.form)) && !window.confirm("La reserva todavía está abierta en SolvedCargo. Envía el HAWB a Perla solo si ya la guardaste. ¿Enviarlo?")) return;
+        report(current, value);
       }
     });
     const api = {
