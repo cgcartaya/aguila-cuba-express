@@ -1,6 +1,7 @@
 "use client";
 
 import { use, useCallback, useEffect, useMemo, useState } from "react";
+import ContactPartsFields, { useContactParts } from "@/components/admin/shipping/ContactPartsFields";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -103,6 +104,7 @@ export default function ShippingCustomerDetailPage({
   });
 
   const storeId = activeStore?.id;
+  const recipientParts = useContactParts(storeId, "recipient", editingRecipient?.id ?? null);
   const load = useCallback(async () => {
     if (!storeId) {
       setLoading(false);
@@ -246,12 +248,15 @@ export default function ShippingCustomerDetailPage({
     const { data, error } = usesSharedDirectory && editingRecipient
       ? await updateLuxuryDirectoryRecipient({ ...values, id: editingRecipient.id })
       : await saveShippingRecipient(values);
-    setSavingRecipient(false);
 
     if (error || !data) {
+      setSavingRecipient(false);
       setMessage(error?.message || "No se pudo guardar el destinatario.");
       return;
     }
+    const partsError = await recipientParts.save(data.id);
+    recipientParts.setParts({ name: {}, address: {} });
+    setSavingRecipient(false);
 
     setRecipients((current) =>
       editingRecipient
@@ -261,7 +266,9 @@ export default function ShippingCustomerDetailPage({
     const wasEditing = Boolean(editingRecipient);
     closeRecipientModal();
     if (usesSharedDirectory) await load();
-    setMessage(wasEditing ? "Destinatario actualizado correctamente." : "Destinatario guardado correctamente.");
+    setMessage(partsError
+      ? `Destinatario guardado, pero no el nombre y la dirección por partes: ${partsError}`
+      : wasEditing ? "Destinatario actualizado correctamente." : "Destinatario guardado correctamente.");
   }
 
   async function removeRecipient(recipient: ShippingRecipient) {
@@ -521,6 +528,8 @@ export default function ShippingCustomerDetailPage({
 
             <div className="grid gap-4 p-5 sm:grid-cols-2 sm:p-6">
               <Field label="Nombre completo" value={recipientForm.name} onChange={(value) => setRecipientForm((current) => ({ ...current, name: value }))} />
+              <ContactPartsFields className="sm:col-span-2" withAddress value={recipientParts.parts} onChange={recipientParts.setParts}
+                onComposed={({ name, address }) => setRecipientForm((current) => ({ ...current, name: name || current.name, address: address || current.address }))} />
               <Field label="Teléfono" value={recipientForm.phone} onChange={(value) => setRecipientForm((current) => ({ ...current, phone: value.replace(/\D/g, "").slice(0, 15) }))} inputMode="numeric" />
               <Field label="Relación" value={recipientForm.relationship} onChange={(value) => setRecipientForm((current) => ({ ...current, relationship: value }))} placeholder="Ej. Madre, hermano, amigo" />
               <Field label="Carnet de identidad" value={recipientForm.identity_card} onChange={(value) => setRecipientForm((current) => ({ ...current, identity_card: value }))} />

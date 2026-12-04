@@ -150,14 +150,30 @@
   async function openNewConsignee(person) {
     if (!clickAdd(F.consignee)) return false;
     if (!(await waitFor(() => visible(sel(NEW_CONSIGNEE("firstname"))), 4000))) return false;
-    const name = splitName(person.name);
-    setField(NEW_CONSIGNEE("firstname"), name.first);
-    setField(NEW_CONSIGNEE("secondname"), name.second);
-    setField(NEW_CONSIGNEE("surname"), name.surname);
-    setField(NEW_CONSIGNEE("sndsurname"), name.second_surname);
+    // Si Perla tiene el nombre y la dirección por partes se usan tal cual; si no, se separa el nombre
+    // (las dos últimas palabras son los apellidos) y la dirección completa va en "Calle".
+    const parts = person.nameParts && person.nameParts.first ? person.nameParts : null;
+    const guessed = splitName(person.name);
+    const name = parts
+      ? { first: parts.first, second: parts.middle || "", surname: parts.last || "", second_surname: parts.second_last || "" }
+      : guessed;
+    setField(NEW_CONSIGNEE("firstname"), clean(name.first).toUpperCase());
+    setField(NEW_CONSIGNEE("secondname"), clean(name.second).toUpperCase());
+    setField(NEW_CONSIGNEE("surname"), clean(name.surname).toUpperCase());
+    setField(NEW_CONSIGNEE("sndsurname"), clean(name.second_surname).toUpperCase());
     setField(NEW_CONSIGNEE("identity"), person.identityCard);
     setField(NEW_CONSIGNEE("telephone"), person.phone);
-    setField(NEW_CONSIGNEE("street"), clean(person.address).slice(0, 150));
+    const address = person.addressParts && person.addressParts.street ? person.addressParts : null;
+    if (address) {
+      setField(NEW_CONSIGNEE("street"), clean(address.street));
+      setField(NEW_CONSIGNEE("building"), clean(address.number));
+      setField(NEW_CONSIGNEE("between1"), clean(address.between));
+      setField(NEW_CONSIGNEE("between2"), clean(address.and));
+      setField(NEW_CONSIGNEE("apartment"), [address.apartment && `APTO ${clean(address.apartment)}`, clean(address.neighborhood)].filter(Boolean).join(", "));
+      setField(NEW_CONSIGNEE("floor"), clean(address.floor));
+    } else {
+      setField(NEW_CONSIGNEE("street"), clean(person.address).slice(0, 150));
+    }
     const province = bestOption(options(sel(NEW_CONSIGNEE("idprovince"))), person.province);
     if (province) {
       setField(NEW_CONSIGNEE("idprovince"), province);

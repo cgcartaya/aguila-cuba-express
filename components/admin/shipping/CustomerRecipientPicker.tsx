@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 
 import { FolioCustomerEditor } from "./FolioContactEditors";
+import ContactPartsFields, { useContactParts } from "./ContactPartsFields";
 import {
   findShippingCustomerDuplicate,
   getShippingCustomerWithRecipients,
@@ -98,6 +99,8 @@ export default function CustomerRecipientPicker({
 
   const [customerIdentity, setCustomerIdentity] = useState("");
   const [customerName, setCustomerName] = useState("");
+  const newCustomerParts = useContactParts(storeId, "customer", null);
+  const newRecipientParts = useContactParts(storeId, "recipient", null);
   const [customerPhone, setCustomerPhone] = useState(digits(initialPhone));
   const [customerBirthDate, setCustomerBirthDate] = useState("");
   const [customerAddress, setCustomerAddress] = useState("");
@@ -304,12 +307,16 @@ export default function CustomerRecipientPicker({
       email: customerEmail,
       address: customerAddress,
     });
-    setLoading(false);
 
     if (error || !data) {
+      setLoading(false);
       setEditorError(error?.message || "No se pudo crear el cliente.");
       return;
     }
+    const customerPartsError = await newCustomerParts.save(data.id);
+    newCustomerParts.setParts({ name: {}, address: {} });
+    setLoading(false);
+    if (customerPartsError) setMessage(`Cliente creado, pero no se guardó el nombre por partes: ${customerPartsError}`);
 
     setCustomer(data);
     setRecipients([]);
@@ -373,12 +380,15 @@ export default function CustomerRecipientPicker({
       relationship,
       is_favorite: recipients.length === 0,
     });
-    setLoading(false);
 
     if (error || !data) {
+      setLoading(false);
       setEditorError(error?.message || "No se pudo guardar el destinatario.");
       return;
     }
+    const recipientPartsError = await newRecipientParts.save(data.id);
+    newRecipientParts.setParts({ name: {}, address: {} });
+    setLoading(false);
 
     setRecipients((current) => [...current, data]);
     setRecipientName("");
@@ -387,7 +397,9 @@ export default function CustomerRecipientPicker({
     setIdentityCard("");
     setRelationship("");
     setCreatingRecipient(false);
-    setMessage("Destinatario guardado, asociado al cliente y aplicado al envío.");
+    setMessage(recipientPartsError
+      ? `Destinatario guardado y aplicado, pero no se guardó el nombre y la dirección por partes: ${recipientPartsError}`
+      : "Destinatario guardado, asociado al cliente y aplicado al envío.");
     applyRecipientForCustomer(customer, data, [...recipients, data]);
   }
 
@@ -560,6 +572,8 @@ export default function CustomerRecipientPicker({
               <Field label="ID del cliente (opcional)"><input value={customerIdentity} maxLength={50} pattern="[A-Za-z0-9]*" onChange={(e) => setCustomerIdentity(e.target.value.replace(/[^A-Za-z0-9]/g, "").toUpperCase())} placeholder="Ej. AB123456" className={inputClass} /></Field>
               <Field label="Nombre completo"><input value={customerName} onChange={(e) => setCustomerName(e.target.value)} className={inputClass} /></Field>
               <Field label="Teléfono"><input value={customerPhone} onChange={(e) => setCustomerPhone(digits(e.target.value))} className={inputClass} inputMode="numeric" /></Field>
+              <ContactPartsFields className="md:col-span-2" withAddress={false} value={newCustomerParts.parts} onChange={newCustomerParts.setParts}
+                onComposed={({ name }) => { if (name) setCustomerName(name); }} />
               <Field label="Fecha de nacimiento"><input type="date" value={customerBirthDate} onChange={(e) => setCustomerBirthDate(e.target.value)} className={inputClass} /></Field>
               <Field label="Correo opcional"><input value={customerEmail} onChange={(e) => setCustomerEmail(e.target.value)} className={inputClass} /></Field>
               <Field label="Dirección en Estados Unidos"><input value={customerAddress} onChange={(e) => setCustomerAddress(e.target.value)} className={inputClass} /></Field>
@@ -577,6 +591,8 @@ export default function CustomerRecipientPicker({
             <div className="grid gap-4 md:grid-cols-2">
               <Field label="Nombre completo"><input value={recipientName} onChange={(e) => setRecipientName(e.target.value)} className={inputClass} /></Field>
               <Field label="Teléfono"><input value={recipientPhone} onChange={(e) => setRecipientPhone(digits(e.target.value))} className={inputClass} inputMode="numeric" /></Field>
+              <ContactPartsFields className="md:col-span-2" withAddress value={newRecipientParts.parts} onChange={newRecipientParts.setParts}
+                onComposed={({ name, address }) => { if (name) setRecipientName(name); if (address) setRecipientAddress(address); }} />
               <Field label="Carnet de identidad"><input value={identityCard} onChange={(e) => setIdentityCard(e.target.value.replace(/\s/g, ""))} className={inputClass} /></Field>
               <Field label="Relación con el cliente"><input value={relationship} onChange={(e) => setRelationship(e.target.value)} className={inputClass} placeholder="Madre, hermano, amigo..." /></Field>
               <Field label="País"><select value={countryId} onChange={(e) => { setCountryId(e.target.value); setProvinceId(""); setMunicipalityId(""); setLocationId(""); }} className={inputClass}><option value="">Seleccionar</option>{countries.filter((x) => x.is_active).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>

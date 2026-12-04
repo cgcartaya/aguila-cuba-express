@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabase";
 import { updateLuxuryDirectoryCustomer, updateLuxuryDirectoryRecipient } from "@/lib/services/shipping-customers";
 import type { ShippingCustomer, ShippingRecipient } from "@/lib/shipping/customer-types";
 import type { ShippingCountry, ShippingLocation, ShippingMunicipality, ShippingProvince } from "@/lib/shipping/types";
+import ContactPartsFields, { useContactParts } from "./ContactPartsFields";
 
 // Editores en línea para Facturación: corrigen al cliente o al destinatario
 // sin salir del folio en curso. Usan los RPC del directorio compartido
@@ -47,6 +48,7 @@ export function FolioCustomerEditor({ storeId, customer, onSaved, onClose }: {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const set = (key: keyof typeof form, value: string) => setForm(current => ({ ...current, [key]: value }));
+  const parts = useContactParts(storeId, "customer", customer.id);
 
   async function save() {
     if (!form.name.trim() || !digits(form.phone)) return setError("El nombre y el teléfono son obligatorios.");
@@ -57,8 +59,10 @@ export function FolioCustomerEditor({ storeId, customer, onSaved, onClose }: {
       birth_date: form.birth_date || null, identity_document: form.identity_document,
       email: form.email, address: form.address, notes: form.notes,
     });
+    if (cause || !data) { setSaving(false); return setError(cause?.message || "No se pudo guardar el cliente."); }
+    const partsError = await parts.save(customer.id);
     setSaving(false);
-    if (cause || !data) return setError(cause?.message || "No se pudo guardar el cliente.");
+    if (partsError) return setError(`Se guardó el cliente, pero no el nombre por partes: ${partsError}`);
     onSaved({ ...customer, ...data });
   }
 
@@ -66,6 +70,8 @@ export function FolioCustomerEditor({ storeId, customer, onSaved, onClose }: {
     <div className="grid gap-3 md:grid-cols-2">
       <label className={label}>Nombre completo<input className={input} value={form.name} onChange={e => set("name", e.target.value)} /></label>
       <label className={label}>Teléfono<input className={input} inputMode="numeric" value={form.phone} onChange={e => set("phone", digits(e.target.value))} /></label>
+      <ContactPartsFields className="md:col-span-2" withAddress={false} value={parts.parts} onChange={parts.setParts}
+        onComposed={({ name }) => { if (name) set("name", name); }} />
       <label className={label}>ID del cliente (opcional)<input className={input} maxLength={50} value={form.identity_document}
         onChange={e => set("identity_document", e.target.value.replace(/[^A-Za-z0-9]/g, "").toUpperCase())} /></label>
       <label className={label}>Fecha de nacimiento<input className={input} type="date" value={form.birth_date} onChange={e => set("birth_date", e.target.value)} /></label>
@@ -104,6 +110,7 @@ export function FolioRecipientEditor({ storeId, customerId, recipientId, geograp
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const set = (key: keyof typeof form, value: string) => setForm(current => ({ ...current, [key]: value }));
+  const parts = useContactParts(storeId, "recipient", recipientId);
 
   useEffect(() => {
     let active = true;
@@ -149,8 +156,10 @@ export function FolioRecipientEditor({ storeId, customerId, recipientId, geograp
       legacy_location: sameGeography ? original.legacy_location || "" : location?.legacy_code || "",
       is_favorite: original.is_favorite,
     });
+    if (cause || !data) { setSaving(false); return setError(cause?.message || "No se pudo guardar el destinatario."); }
+    const partsError = await parts.save(original.id);
     setSaving(false);
-    if (cause || !data) return setError(cause?.message || "No se pudo guardar el destinatario.");
+    if (partsError) return setError(`Se guardó el destinatario, pero no el nombre y la dirección por partes: ${partsError}`);
     onSaved({ ...original, ...data });
   }
 
@@ -160,6 +169,8 @@ export function FolioRecipientEditor({ storeId, customerId, recipientId, geograp
       <div className="grid gap-3 md:grid-cols-2">
         <label className={label}>Nombre completo<input className={input} value={form.name} onChange={e => set("name", e.target.value)} /></label>
         <label className={label}>Teléfono<input className={input} inputMode="numeric" value={form.phone} onChange={e => set("phone", digits(e.target.value))} /></label>
+        <ContactPartsFields className="md:col-span-2" withAddress value={parts.parts} onChange={parts.setParts}
+          onComposed={({ name, address }) => setForm(current => ({ ...current, name: name || current.name, address: address || current.address }))} />
         <label className={label}>Carnet de identidad<input className={input} value={form.identity_card} onChange={e => set("identity_card", e.target.value.replace(/\s/g, ""))} /></label>
         <label className={label}>Relación con el cliente<input className={input} value={form.relationship} onChange={e => set("relationship", e.target.value)} /></label>
         <label className={label}>País<select className={input} value={form.country_id} onChange={e => setForm(c => ({ ...c, country_id: e.target.value, province_id: "", municipality_id: "", shipping_location_id: "" }))}>
