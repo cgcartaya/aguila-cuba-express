@@ -1,14 +1,14 @@
 "use client";
 
-import { Network, RefreshCw, Search, Settings2, X } from "lucide-react";
+import { Network, RefreshCw, Search, Settings2, Tags, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import BillingGate from "@/components/admin/shipping/BillingGate";
 import FolioPackagesPanel from "@/components/admin/billing/FolioPackagesPanel";
+import { AgencyOverridesDialog, PriceListDialog } from "@/components/admin/billing/AgencyPrices";
 import type { Folio } from "@/components/admin/shipping/LuxuryInvoicePreview";
 import type { AccessStore } from "@/lib/admin/access";
 import type { FolioPackage } from "@/lib/billing/package-labels";
 import { supabase } from "@/lib/supabase";
-import { toast } from "@/lib/ui/toast";
 
 // Agencias hijas: la tienda madre ve (solo lectura) las facturas de sus hijas, su parte de
 // cada factura y pasa los bultos a su proveedor (SolvedCargo) con la extensión.
@@ -32,20 +32,12 @@ type ChildFolio = {
   };
   packages: FolioPackage[];
 };
-type FeeRate = {
-  rateId: string; service: string; billingMode: string; scope: string; destination: string; transportMode: string | null;
-  pricePerLb: number | null; fixedFee: number | null; isActive: boolean; parentCostUsd: number | null;
-};
-type Fees = { linked: boolean; canEdit?: boolean; parentName?: string; defaultUnitCostUsd?: number; rates?: FeeRate[] };
 
 const money = (cents: number | null | undefined) =>
   new Intl.NumberFormat("es-US", { style: "currency", currency: "USD" }).format((cents ?? 0) / 100);
-const usd = (value: number | null | undefined) =>
-  value === null || value === undefined ? "—" : new Intl.NumberFormat("es-US", { style: "currency", currency: "USD", maximumFractionDigits: 4 }).format(value);
 const folioNumber = (value: number) => "#" + String(value).padStart(6, "0");
 const input = "w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm";
 const button = "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50";
-const buttonDark = "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-[#061b3a] px-4 text-sm font-bold text-white hover:bg-[#0b2a55] disabled:opacity-50";
 const PAGE = 50;
 
 export default function ChildAgenciesPage() {
@@ -68,6 +60,7 @@ function ChildAgencies({ parent }: { parent: AccessStore }) {
   const [error, setError] = useState("");
   const [openFolio, setOpenFolio] = useState<string | null>(null);
   const [feesFor, setFeesFor] = useState<AgencySummary | null>(null);
+  const [priceList, setPriceList] = useState(false);
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
@@ -114,6 +107,7 @@ function ChildAgencies({ parent }: { parent: AccessStore }) {
         <label className="text-xs font-bold text-slate-600">Desde<input type="date" className={input} value={from} onChange={e => { setFrom(e.target.value); setPage(0); }} /></label>
         <label className="text-xs font-bold text-slate-600">Hasta<input type="date" className={input} value={until} onChange={e => { setUntil(e.target.value); setPage(0); }} /></label>
         <button type="button" className={button} onClick={refresh}><RefreshCw size={16} aria-hidden="true" />Actualizar</button>
+        <button type="button" className={button} onClick={() => setPriceList(true)}><Tags size={16} aria-hidden="true" />Precios para agencias</button>
       </div>
     </header>
 
@@ -147,7 +141,7 @@ function ChildAgencies({ parent }: { parent: AccessStore }) {
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" className={button} onClick={() => { setAgencyFilter(agencyFilter === item.storeId ? "" : item.storeId); setPage(0); }}>
               {agencyFilter === item.storeId ? "Ver todas" : "Ver sus facturas"}</button>
-            <button type="button" className={button} onClick={() => setFeesFor(item)}><Settings2 size={16} aria-hidden="true" />Tarifa de {parent.name}</button>
+            <button type="button" className={button} onClick={() => setFeesFor(item)}><Settings2 size={16} aria-hidden="true" />Precios de esta agencia</button>
           </div>
         </article>)}
     </section>
@@ -208,7 +202,8 @@ function ChildAgencies({ parent }: { parent: AccessStore }) {
 
     {openFolio && <ChildFolioDialog parentId={parent.id} parentName={parent.name} folioId={openFolio}
       onClose={() => { setOpenFolio(null); refresh(); }} />}
-    {feesFor && <ParentFeesDialog agency={feesFor} parentName={parent.name} onClose={changed => { setFeesFor(null); if (changed) refresh(); }} />}
+    {feesFor && <AgencyOverridesDialog parent={parent} agency={feesFor} onClose={changed => { setFeesFor(null); if (changed) refresh(); }} />}
+    {priceList && <PriceListDialog parent={parent} onClose={changed => { setPriceList(false); if (changed) refresh(); }} />}
   </main>;
 }
 
@@ -294,84 +289,6 @@ function ChildFolioDialog({ parentId, parentName, folioId, onClose }: { parentId
       <FolioPackagesPanel storeId={data.folio.storeId} invoice={invoice} packages={packages} loading={false}
         editable={false} providerOnly onPackages={setPackages} printing={false} />
       <p className="text-xs text-slate-500">Solo lectura: los datos de la factura y de los bultos los corrige {data.agency.name}. Desde aquí se pasan los bultos a SolvedCargo y se guarda su HAWB.</p>
-    </>}
-  </Dialog>;
-}
-
-function ParentFeesDialog({ agency, parentName, onClose }: { agency: AgencySummary; parentName: string; onClose: (changed: boolean) => void }) {
-  const [fees, setFees] = useState<Fees | null>(null);
-  const [defaultCost, setDefaultCost] = useState("");
-  const [costs, setCosts] = useState<Record<string, string>>({});
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    let active = true;
-    void supabase.rpc("get_child_parent_fees", { p_child: agency.storeId }).then(({ data, error: cause }) => {
-      if (!active) return;
-      if (cause) { setError(cause.message); return; }
-      const value = data as Fees;
-      setFees(value);
-      setDefaultCost(value.defaultUnitCostUsd?.toString() ?? "0");
-      setCosts(Object.fromEntries((value.rates ?? []).map(rate => [rate.rateId, rate.parentCostUsd?.toString() ?? ""])));
-    });
-    return () => { active = false; };
-  }, [agency.storeId]);
-
-  const canEdit = Boolean(fees?.canEdit);
-  async function save() {
-    if (!fees) return;
-    const parse = (value: string) => value.trim() === "" ? null : Number(value.replace(",", "."));
-    const def = parse(defaultCost);
-    if (def === null || !Number.isFinite(def) || def < 0) return setError("La tarifa por defecto debe ser un número mayor o igual que cero.");
-    const changed = (fees.rates ?? []).filter(rate => (costs[rate.rateId] ?? "") !== (rate.parentCostUsd?.toString() ?? ""));
-    const items = [];
-    for (const rate of changed) {
-      const value = parse(costs[rate.rateId] ?? "");
-      if (value === null || !Number.isFinite(value) || value < 0) return setError(`Revisa la tarifa de ${rate.service} · ${rate.destination}.`);
-      items.push({ rateId: rate.rateId, costUsd: value });
-    }
-    setSaving(true);
-    setError("");
-    const { error: cause } = await supabase.rpc("set_child_parent_fees", { p_child: agency.storeId, p_default_unit_cost_usd: def, p_rates: items });
-    setSaving(false);
-    if (cause) return setError(cause.message);
-    toast.success(`Tarifa de ${parentName} para ${agency.name} guardada.`);
-    onClose(true);
-  }
-
-  return <Dialog title={`Tarifa de ${parentName} para ${agency.name}`} onClose={() => onClose(false)}>
-    {error && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{error}</p>}
-    {!fees ? !error && <p className="text-sm text-slate-500">Cargando tarifas…</p> : !fees.linked ? <p>Esta agencia no está vinculada.</p> : <>
-      <p className="text-sm text-slate-600">Lo que le toca a {parentName} por cada libra (o unidad) que factura {agency.name}. {agency.name} ve esta tarifa pero no la puede cambiar,
-        y cada factura suya separa sola su parte y la de {parentName}.</p>
-      <label className="block max-w-xs text-sm font-bold text-slate-700">Tarifa por defecto (USD por lb o unidad)
-        <input className={input} inputMode="decimal" disabled={!canEdit} value={defaultCost} onChange={e => setDefaultCost(e.target.value)} />
-        <span className="mt-1 block text-xs font-normal text-slate-500">Se aplica sola a las tarifas nuevas que cree la agencia.</span>
-      </label>
-      <section className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
-        <table className="w-full min-w-[44rem] text-left text-sm">
-          <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
-            <tr><th className="px-4 py-2">Servicio</th><th className="px-4 py-2">Destino</th><th className="px-4 py-2 text-right">Precio de la agencia</th>
-              <th className="px-4 py-2">Parte de {parentName} (USD)</th></tr>
-          </thead>
-          <tbody>
-            {(fees.rates ?? []).length === 0 ? <tr><td colSpan={4} className="px-4 py-6 text-center text-slate-500">La agencia todavía no tiene tarifas.</td></tr>
-              : (fees.rates ?? []).map(rate => <tr key={rate.rateId} className="border-t border-slate-100">
-                <td className="px-4 py-2 font-semibold">{rate.service}{!rate.isActive && <span className="ml-1 text-xs text-slate-400">(inactiva)</span>}</td>
-                <td className="px-4 py-2 text-slate-600">{rate.destination}{rate.transportMode ? ` · ${rate.transportMode}` : ""}</td>
-                <td className="px-4 py-2 text-right">{rate.billingMode === "fixed" ? `${usd(rate.fixedFee)} / unidad` : `${usd(rate.pricePerLb)} / lb`}</td>
-                <td className="px-4 py-2"><input className={input} inputMode="decimal" disabled={!canEdit} value={costs[rate.rateId] ?? ""}
-                  onChange={e => setCosts(current => ({ ...current, [rate.rateId]: e.target.value }))} aria-label={`Parte de ${parentName} para ${rate.service} ${rate.destination}`} /></td>
-              </tr>)}
-          </tbody>
-        </table>
-      </section>
-      {!canEdit && <p className="text-xs text-slate-500">Solo el dueño o un administrador de {parentName} puede cambiar esta tarifa.</p>}
-      <div className="flex justify-end gap-2">
-        <button type="button" className={button} onClick={() => onClose(false)}>Cerrar</button>
-        {canEdit && <button type="button" className={buttonDark} disabled={saving} onClick={() => void save()}>{saving ? "Guardando…" : "Guardar tarifa"}</button>}
-      </div>
     </>}
   </Dialog>;
 }

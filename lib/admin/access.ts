@@ -39,6 +39,8 @@ export type AccessStore = {
   module_billing_enabled?: boolean;
   /** Tiene agencias hijas vinculadas (menú "Agencias hijas" en Facturación). */
   has_child_agencies?: boolean;
+  /** Tienda madre, si esta tienda es una agencia hija ("Precios de mi agencia principal"). */
+  parent_store_id?: string | null;
   module_pickups_enabled?: boolean;
   module_menu_enabled?: boolean;
   module_lockers_enabled?: boolean;

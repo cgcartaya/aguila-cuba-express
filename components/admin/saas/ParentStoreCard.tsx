@@ -5,8 +5,8 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 
 // Panel SaaS: vincular una tienda como agencia hija de otra (tienda madre). La madre pasa a ser
-// el proveedor de envíos de la hija en Facturación, con la tarifa por defecto que se indique aquí
-// (después la ajusta la madre en "Agencias hijas"). Guarda por su cuenta, aparte del formulario.
+// el proveedor de envíos de la hija en Facturación; lo que le toca sale de su lista de precios
+// para agencias (Facturación → Agencias hijas). Guarda por su cuenta, aparte del formulario.
 
 type StoreOption = { id: string; name: string; parent_store_id: string | null; is_active: boolean };
 
@@ -16,7 +16,6 @@ export default function ParentStoreCard({ storeId }: { storeId: string }) {
   const [stores, setStores] = useState<StoreOption[] | null>(null);
   const [current, setCurrent] = useState<string>("");
   const [parentId, setParentId] = useState("");
-  const [cost, setCost] = useState("0");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
 
@@ -49,16 +48,11 @@ export default function ParentStoreCard({ storeId }: { storeId: string }) {
   const currentName = stores?.find(item => item.id === current)?.name;
 
   async function save(nextParent: string | null) {
-    const value = Number(cost.replace(",", "."));
-    if (nextParent && (!Number.isFinite(value) || value < 0)) {
-      setMessage({ text: "La tarifa de la madre debe ser un número mayor o igual que cero.", error: true });
-      return;
-    }
     if (!nextParent && !window.confirm(`¿Desvincular esta agencia de ${currentName}? ${currentName} dejará de ver sus facturas; el historial se conserva.`)) return;
     setSaving(true);
     setMessage(null);
     const { error } = await supabase.rpc("saas_set_parent_store", {
-      p_child: storeId, p_parent: nextParent, p_default_unit_cost_usd: nextParent ? value : 0,
+      p_child: storeId, p_parent: nextParent, p_default_unit_cost_usd: 0,
     });
     setSaving(false);
     if (error) { setMessage({ text: error.message, error: true }); return; }
@@ -84,16 +78,13 @@ export default function ParentStoreCard({ storeId }: { storeId: string }) {
         Esta tienda es <b>madre</b> de {children.length} agencia{children.length === 1 ? "" : "s"}: {children.map(item => item.name).join(", ")}.
         Una tienda madre no puede ser hija de otra.
       </p>
-    ) : <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_12rem_auto] sm:items-end">
+    ) : <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
       <label className="text-xs font-black uppercase tracking-wide text-slate-500">Tienda madre
         <select className={input} value={parentId} disabled={Boolean(current) || saving} onChange={e => setParentId(e.target.value)}>
           <option value="">Ninguna (tienda independiente)</option>
           {candidates.map(item => <option key={item.id} value={item.id}>{item.name}{!item.is_active ? " (inactiva)" : ""}</option>)}
         </select>
       </label>
-      {!current && <label className="text-xs font-black uppercase tracking-wide text-slate-500">Parte de la madre (USD/lb)
-        <input className={input} inputMode="decimal" value={cost} disabled={saving} onChange={e => setCost(e.target.value)} />
-      </label>}
       {current
         ? <button type="button" disabled={saving} onClick={() => void save(null)}
             className="rounded-2xl border border-red-200 bg-white px-4 py-3 text-sm font-black text-red-700 hover:bg-red-50 disabled:opacity-50">
@@ -102,7 +93,7 @@ export default function ParentStoreCard({ storeId }: { storeId: string }) {
             className="rounded-2xl bg-[#0f1f3d] px-4 py-3 text-sm font-black text-white hover:bg-[#1b3566] disabled:opacity-50">
             {saving ? "Guardando…" : "Vincular como hija"}</button>}
     </div>}
-    {current && <p className="mt-3 text-sm text-slate-600">Hija de <b>{currentName}</b>. Su parte por libra la ajusta {currentName} en Facturación → Agencias hijas.</p>}
+    {current && <p className="mt-3 text-sm text-slate-600">Hija de <b>{currentName}</b>. Sus precios los fija {currentName} en Facturación → Agencias hijas → Precios para agencias.</p>}
     {message && <p role={message.error ? "alert" : "status"} className={"mt-3 rounded-2xl px-4 py-3 text-sm font-semibold " + (message.error ? "bg-red-50 text-red-700" : "bg-emerald-50 text-emerald-700")}>{message.text}</p>}
   </div>;
 }
