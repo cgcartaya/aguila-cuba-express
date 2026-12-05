@@ -110,8 +110,19 @@ export default function KitchenBoard({ storeId }: Props) {
 
   useEffect(() => {
     void load();
-    const timer = window.setInterval(() => void load(true), 8000);
-    return () => window.clearInterval(timer);
+    // Solo sondear mientras la pantalla de cocina está visible;
+    // al volver a mostrarse se recarga de inmediato.
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "hidden") void load(true);
+    }, 8000);
+    const onVisible = () => {
+      if (document.visibilityState !== "hidden") void load(true);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storeId, sound]);
 
