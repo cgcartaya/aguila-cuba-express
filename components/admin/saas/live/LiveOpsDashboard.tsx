@@ -250,14 +250,28 @@ export default function LiveOpsDashboard() {
       void loadRevenue();
       void loadFeed();
     }, 0);
-    const pulseEvery = setInterval(() => void loadPulse(), 60_000);
-    const revenueEvery = setInterval(() => void loadRevenue(), 300_000);
+    // No consultar la base de datos mientras la pestaña está oculta;
+    // al volver a la pestaña se refresca todo de inmediato.
+    const visible = () => document.visibilityState !== "hidden";
+    const pulseEvery = setInterval(() => {
+      if (visible()) void loadPulse();
+    }, 60_000);
+    const revenueEvery = setInterval(() => {
+      if (visible()) void loadRevenue();
+    }, 300_000);
     const clock = setInterval(() => setNow(Date.now()), 30_000);
+    const onVisible = () => {
+      if (!visible()) return;
+      void loadPulse();
+      void loadFeed();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       clearTimeout(boot);
       clearInterval(pulseEvery);
       clearInterval(revenueEvery);
       clearInterval(clock);
+      document.removeEventListener("visibilitychange", onVisible);
       if (pulseTimer.current) clearTimeout(pulseTimer.current);
     };
   }, [loadPulse, loadRevenue, loadFeed]);
@@ -267,7 +281,10 @@ export default function LiveOpsDashboard() {
     let poll: ReturnType<typeof setInterval> | null = null;
     const startPolling = () => {
       setLive("polling");
-      if (!poll) poll = setInterval(() => void loadFeed().then(schedulePulse), 20_000);
+      if (!poll)
+        poll = setInterval(() => {
+          if (document.visibilityState !== "hidden") void loadFeed().then(schedulePulse);
+        }, 20_000);
     };
     const channel = supabase
       .channel(`saas-live-activity-${Math.random().toString(36).slice(2)}`)
