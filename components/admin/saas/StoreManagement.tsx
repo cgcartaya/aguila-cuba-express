@@ -15,7 +15,6 @@ import {
   Utensils,
   CalendarDays,
   Package,
-  BarChart3,
   FileText,
 } from "lucide-react";
 import type { Store } from "@/lib/saas/store-types";
@@ -34,9 +33,6 @@ const modules = [
   ["module_reservas_enabled", "Reservas", CalendarDays],
   ["module_lockers_enabled", "Casillero virtual", Package],
   ["module_procedures_enabled", "Trámites", FileText],
-  ["module_marketing_posts_enabled", "Publicaciones", FileText],
-  ["module_marketing_catalogs_enabled", "Catálogos", ShoppingBag],
-  ["module_marketing_analytics_enabled", "Analítica", BarChart3],
 ] as const;
 export function storePayment(store: Store) {
   return store.payment_status === "overdue" ||

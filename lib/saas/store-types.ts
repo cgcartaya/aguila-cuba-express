@@ -34,9 +34,6 @@ export interface Store {
   module_procedures_enabled: boolean
   procedures_public_enabled: boolean
   module_reservas_enabled: boolean
-  module_marketing_posts_enabled?: boolean
-  module_marketing_catalogs_enabled?: boolean
-  module_marketing_analytics_enabled?: boolean
   plan: StorePlan
   monthly_price: number | null
 

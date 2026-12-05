@@ -107,9 +107,6 @@ export async function getCurrentAdminAccess(): Promise<{
         procedures_public_enabled,
         module_reservas_enabled,
         module_economy_enabled,
-        module_marketing_posts_enabled,
-        module_marketing_catalogs_enabled,
-        module_marketing_analytics_enabled,
         platform_fee_enabled
       )
     `
