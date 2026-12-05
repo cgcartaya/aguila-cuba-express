@@ -21,7 +21,8 @@ export function canAccessAdminPath(
     path === "/admin/sales" ||
     path.startsWith("/admin/sales/") ||
     path === "/admin/marketing/gestores" ||
-    path.startsWith("/admin/marketing/gestores/")
+    path.startsWith("/admin/marketing/gestores/") ||
+    path === "/admin/mi-cuenta-perla"
   )
     return ["OWNER", "ADMIN"].includes(membership.role);
   if (path === "/admin/casillero" || path.startsWith("/admin/casillero/"))

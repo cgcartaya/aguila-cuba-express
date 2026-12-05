@@ -199,7 +199,7 @@ export const adminNavSections: AdminSection[] = [
     links: [
       { href: providersHref, label: "Proveedores", icon: Users },
       { href: "/admin/settings", label: "Ajustes de tienda", icon: Settings },
-      { href: "/admin/comision", label: "Comisión de plataforma", icon: Wallet },
+      { href: "/admin/mi-cuenta-perla", label: "Mi cuenta con Perla", icon: Wallet },
     ],
   },
 ];
