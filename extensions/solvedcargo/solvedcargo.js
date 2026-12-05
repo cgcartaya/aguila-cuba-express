@@ -2,10 +2,31 @@
 // con un bulto de Perla y, cuando la operadora presiona Guardar, devuelve el HAWB.
 // Nunca presiona Guardar (ni en la reserva ni en las fichas de persona): la operadora revisa y guarda.
 (() => {
-  if (window.__perlaSolvedCargo) return;
-  window.__perlaSolvedCargo = true;
+  // Al actualizar la extensión, el script viejo se queda en la pestaña sin conexión
+  // ("Extension context invalidated"). La versión nueva lo retira y toma el control sin recargar
+  // SolvedCargo (recargar obliga a iniciar sesión otra vez).
+  const runtimeOk = () => { try { return Boolean(chrome.runtime?.id); } catch { return false; } };
+  const previous = window.__perlaSolvedCargo;
+  if (previous && typeof previous.alive === "function" && previous.alive()) return;
+  if (previous && typeof previous.retire === "function") previous.retire();
+  let retired = false;
+  let panelHost = null;
+  const instance = { alive: () => !retired && runtimeOk(), retire: () => { retired = true; panelHost?.remove(); } };
+  window.__perlaSolvedCargo = instance;
+  // Panel de versiones anteriores (sin forma de retirarse): se quita para que no quede duplicado.
+  if (previous === true) {
+    document.querySelectorAll("body > div").forEach((el) => {
+      if (el.shadowRoot?.querySelector(".box") && el.style.zIndex === "2147483647") el.remove();
+    });
+  }
 
-  const hasRuntime = typeof chrome !== "undefined" && chrome.runtime?.id;
+  const hasRuntime = typeof chrome !== "undefined" && runtimeOk();
+  // Envía al service worker sin romper si la extensión se actualizó mientras tanto.
+  function send(message) {
+    if (!hasRuntime || retired) return Promise.resolve(null);
+    if (!runtimeOk()) { instance.retire(); return Promise.resolve(null); }
+    try { return chrome.runtime.sendMessage(message).catch(() => null); } catch { instance.retire(); return Promise.resolve(null); }
+  }
   const DEFAULT_GOODS = "CALZADO";
   const PERSON_WAIT_MS = 15 * 60 * 1000;
   const sel = (id) => document.getElementById(id);
@@ -291,7 +312,7 @@
   const GOODS_KEY = "perlaSolvedCargoGoods";
   async function learnedGoods() {
     try {
-      if (hasRuntime) return (await chrome.storage.local.get(GOODS_KEY))[GOODS_KEY] || {};
+      if (hasRuntime && runtimeOk()) return (await chrome.storage.local.get(GOODS_KEY))[GOODS_KEY] || {};
       return JSON.parse(localStorage.getItem(GOODS_KEY) || "{}");
     } catch { return {}; }
   }
@@ -301,7 +322,7 @@
     const map = await learnedGoods();
     map[key] = option;
     try {
-      if (hasRuntime) await chrome.storage.local.set({ [GOODS_KEY]: map });
+      if (hasRuntime && runtimeOk()) await chrome.storage.local.set({ [GOODS_KEY]: map });
       else localStorage.setItem(GOODS_KEY, JSON.stringify(map));
     } catch { /* sin almacenamiento */ }
   }
@@ -398,7 +419,7 @@
   const LAST_KEY = "perlaSolvedCargoLast";
   async function loadLast() {
     try {
-      if (hasRuntime) return (await chrome.storage.local.get(LAST_KEY))[LAST_KEY] || {};
+      if (hasRuntime && runtimeOk()) return (await chrome.storage.local.get(LAST_KEY))[LAST_KEY] || {};
       return JSON.parse(localStorage.getItem(LAST_KEY) || "{}");
     } catch { return {}; }
   }
@@ -406,7 +427,7 @@
     const value = { manifest: sel(F.manifest)?.value || "", guide: sel(F.guide)?.value || "" };
     if (!value.manifest && !value.guide) return;
     try {
-      if (hasRuntime) chrome.storage.local.set({ [LAST_KEY]: value });
+      if (hasRuntime && runtimeOk()) chrome.storage.local.set({ [LAST_KEY]: value }).catch(() => {});
       else localStorage.setItem(LAST_KEY, JSON.stringify(value));
     } catch { /* sin almacenamiento */ }
   }
@@ -468,6 +489,7 @@
     panel.setHawb(sel(F.hawb)?.value?.trim());
   }
   document.addEventListener("click", (event) => {
+    if (retired) return;
     const button = event.target.closest?.("button");
     if (!watched || !button || button.id !== "id_btn_save_reservecp_new") return;
     if (!visible(sel(F.form))) return;
@@ -487,13 +509,14 @@
     panel.setHawb(hawb);
     const folio = `#${String(payload.folio).padStart(6, "0")}`;
     panel.status(`HAWB ${hawb} enviado a Perla. Queda en el bulto en cuanto el folio ${folio} esté abierto en Perla.`, "ok");
-    if (hasRuntime) chrome.runtime.sendMessage({ type: "hawb", packageId: payload.packageId, hawb, folio: payload.folio });
+    send({ type: "hawb", packageId: payload.packageId, hawb, folio: payload.folio });
   }
 
   // ---------- Panel flotante: plegado muestra solo el estado; desplegado, los datos para copiar ----------
   const panel = (() => {
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:12px;bottom:12px;z-index:2147483647;";
+    host.dataset.perlaSolvedcargoPanel = "1";
     const root = host.attachShadow({ mode: "open" });
     root.innerHTML = `<style>
       .box{width:320px;font:13px system-ui,sans-serif;background:#fff;color:#0f172a;border:1px solid #cbd5e1;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
@@ -616,6 +639,7 @@
       },
     };
     (document.body || document.documentElement).appendChild(host);
+    panelHost = host;
     return api;
   })();
 
@@ -626,7 +650,7 @@
     panel.show(payload);
     panel.status("Llenando la reserva…");
     const notify = (level, message) => {
-      if (hasRuntime) chrome.runtime.sendMessage({ type: "status", level, packageId: payload.packageId, message });
+      send({ type: "status", level, packageId: payload.packageId, message });
     };
     try {
       const notes = await fill(payload);
@@ -648,12 +672,13 @@
 
   if (hasRuntime) {
     chrome.runtime.onMessage.addListener((message) => {
+      if (retired) return;
       if (message?.type === "fill" && message.payload) run(message.payload);
     });
     // Pestaña recién abierta: mostrar el bulto pendiente para llenarlo después de iniciar sesión.
-    chrome.runtime.sendMessage({ type: "getJob" }).then((response) => {
+    send({ type: "getJob" }).then((response) => {
       if (response?.payload) panel.show(response.payload);
-    }).catch(() => {});
+    });
   }
 
   // Para pruebas desde la consola.
