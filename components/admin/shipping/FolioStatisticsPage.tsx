@@ -22,6 +22,7 @@ const serviceLabels: Record<string, string> = {
   discount: "Descuentos", rounding: "Ajustes de centavos",
   passport: "Pasaportes", remittance: "Remesas externas", other: "Otros servicios",
   pickup: "Recogida a domicilio", surcharge: "Suplementos", tax: "Impuestos",
+  delivery: "Delivery a destinatarios", service_fee: "Cargos por factura",
   ...Object.fromEntries(Object.entries(luxuryFolioServices).map(([key, service]) => [key, service.label])),
 };
 const panel = "rounded-2xl border border-slate-200 bg-white p-4 sm:p-5";

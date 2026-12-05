@@ -40,7 +40,9 @@ type Props = Omit<ComponentProps<typeof CustomerRecipientPicker>, "onApply"> & {
 
 type Line = {
   id: string;
-  kind: LineType | "customs" | "rounding";
+  kind: LineType | "customs" | "rounding" | "delivery" | "service_fee";
+  /** Cargo por factura automático ('service_fee'): código del cargo en la configuración de la agencia. */
+  chargeCode?: string;
   grossCents?: number;
   discountCents?: number;
   discountFixedCents?: number;
@@ -88,6 +90,9 @@ type Line = {
 };
 
 type ElectronicsType = "phone" | "tablet" | "laptop";
+/** Cargos automáticos: delivery por destinatario y cargo por factura (Facturación → Cargos automáticos). */
+const autoKinds = new Set(["delivery", "service_fee"]);
+type AutoCharge = { code: string; label: string; cents: number };
 const electronicsLabels: Record<ElectronicsType, string> = { phone: "Teléfono celular", tablet: "Tablet", laptop: "Laptop" };
 const electronicsPrefix = "electronics:";
 const twoDecimals = (value: string) => /^\d+(?:\.\d{1,2})?$/.test(value);
@@ -178,7 +183,11 @@ export default function LuxuryInvoicePreview({
   const [customer, setCustomer] = useState<{ id: string; name: string } | null>(null);
   const [adjustmentMode, setAdjustmentMode] = useState("fixed");
   const [adjustmentAmount, setAdjustmentAmount] = useState("");
-  const [lines, setLines] = useState<Line[]>([]);
+  const [lines, setRawLines] = useState<Line[]>([]);
+  // Cargos automáticos de la agencia: por factura (fijos) y el delivery que le toca a cada destinatario.
+  const [deliveries, setDeliveries] = useState<Record<string, AutoCharge | null>>({});
+  // Copia para calcular los cargos dentro de las actualizaciones de los conceptos (se actualiza junto con el estado).
+  const autoRef = useRef<{ invoiceCharges: AutoCharge[]; deliveries: Record<string, AutoCharge | null> }>({ invoiceCharges: [], deliveries: {} });
   const [recipients, setRecipients] = useState<FolioRecipient[]>([]);
   const [recipientId, setRecipientId] = useState("");
   const [lineType, setLineType] = useState<LineType | "">("");
@@ -241,9 +250,38 @@ export default function LuxuryInvoicePreview({
   const activeProviders = providers.filter(option => option.active);
   const methods = options.filter(option => option.kind === "method");
 
+  // Añade o quita los cargos automáticos según los conceptos: un delivery por destinatario con envíos
+  // y, en facturas nuevas, cada cargo por factura una vez. Los de una factura ya guardada se conservan.
+  function withAutoCharges(next: Line[]): Line[] {
+    const { invoiceCharges: perInvoice, deliveries: byRecipient } = autoRef.current;
+    const base = next.filter(line => !(autoKinds.has(line.kind) && line.existingIndex === undefined));
+    const concepts = base.filter(line => !autoKinds.has(line.kind));
+    if (!concepts.length) return base;
+    const added: Line[] = [];
+    const shipmentRecipients = [...new Set(concepts.filter(line => line.kind === "shipment" && line.recipientId).map(line => line.recipientId!))];
+    for (const recipient of shipmentRecipients) {
+      if (base.some(line => line.kind === "delivery" && line.recipientId === recipient)) continue;
+      const charge = byRecipient[recipient];
+      if (!charge) continue;
+      const destination = base.find(line => line.recipientId === recipient)?.destination;
+      added.push({ id: `auto-delivery-${recipient}`, kind: "delivery", recipientId: recipient, destination,
+        description: charge.label, units: 1, unit: "destinatario", unitPrice: charge.cents / 100 });
+    }
+    if (!base.some(line => line.existingIndex !== undefined)) {
+      for (const charge of perInvoice) {
+        added.push({ id: `auto-fee-${charge.code}`, kind: "service_fee", chargeCode: charge.code,
+          description: charge.label, units: 1, unit: "factura", unitPrice: charge.cents / 100 });
+      }
+    }
+    return [...base, ...added];
+  }
+  function setLines(next: Line[] | ((current: Line[]) => Line[])) {
+    setRawLines(current => withAutoCharges(typeof next === "function" ? next(current) : next));
+  }
+
   function providerFor(line: Line) {
     if (line.providerId !== undefined || line.existingIndex !== undefined) return line.providerId || "";
-    if ((line.gift && line.kind !== "shipment") || ["customs", "tax", "discount", "surcharge", "rounding"].includes(line.kind)) return "";
+    if ((line.gift && line.kind !== "shipment") || ["customs", "tax", "discount", "surcharge", "rounding", "delivery", "service_fee"].includes(line.kind)) return "";
     if (wf && line.kind === "shipment" && line.quotedRateId) {
       const assigned = (rateProviders[line.quotedRateId] ?? []).filter(id => activeProviders.some(option => option.id === id));
       if (assigned.length) return assigned.length === 1 ? assigned[0] : "";
@@ -297,6 +335,38 @@ export default function LuxuryInvoicePreview({
     });
     return () => { active = false; };
   }, [picker.storeId]);
+
+  // Cargos por factura activos de la agencia.
+  useEffect(() => {
+    let active = true;
+    void supabase.rpc("get_folio_auto_charges", { p_store: picker.storeId }).then(({ data }) => {
+      if (!active || !data) return;
+      const charges = ((data as { charges?: (AutoCharge & { scope: string; active: boolean })[] }).charges ?? [])
+        .filter(charge => charge.scope === "invoice" && charge.active && charge.cents > 0)
+        .map(({ code, label, cents }) => ({ code, label, cents }));
+      autoRef.current = { ...autoRef.current, invoiceCharges: charges };
+      setRawLines(current => withAutoCharges(current));
+    });
+    return () => { active = false; };
+  }, [picker.storeId]);
+
+  // Delivery de cada destinatario con envíos (se consulta al servidor, que aplica la misma regla al guardar).
+  const pendingDeliveries = [...new Set(lines.filter(line => line.kind === "shipment" && line.recipientId && !(line.recipientId in deliveries))
+    .map(line => line.recipientId!))].sort().join(",");
+  useEffect(() => {
+    if (!pendingDeliveries) return;
+    let active = true;
+    const ids = pendingDeliveries.split(",");
+    void supabase.rpc("get_folio_recipient_deliveries", { p_store: picker.storeId, p_recipients: ids }).then(({ data, error: cause }) => {
+      if (!active || cause) return;
+      const found = (data ?? {}) as Record<string, AutoCharge | null>;
+      const merged = { ...autoRef.current.deliveries, ...Object.fromEntries(ids.map(id => [id, found[id] ?? null])) };
+      autoRef.current = { ...autoRef.current, deliveries: merged };
+      setDeliveries(merged);
+      setRawLines(current => withAutoCharges(current));
+    });
+    return () => { active = false; };
+  }, [pendingDeliveries, picker.storeId]);
 
   const loadSettings = useCallback(async () => {
     const { data, error: cause } = await supabase.rpc("luxury_folio_settings", { p_store: picker.storeId });
@@ -776,6 +846,14 @@ export default function LuxuryInvoicePreview({
   // Al corregir un destinatario se actualiza su opción y las líneas ya agregadas para él.
   function recipientUpdated(updated: ShippingRecipient) {
     setRecipients(current => current.map(item => item.id === updated.id ? { ...item, ...updated } : item));
+    // Su municipio pudo cambiar: se vuelve a consultar su delivery.
+    setDeliveries(current => {
+      const next = { ...current };
+      delete next[updated.id];
+      autoRef.current = { ...autoRef.current, deliveries: next };
+      return next;
+    });
+    setRawLines(current => current.filter(line => !(line.kind === "delivery" && line.recipientId === updated.id && line.existingIndex === undefined)));
     const destination = [updated.name, updated.address].filter(Boolean).join(" · ");
     setLines(current => current.map(line => line.recipientId === updated.id && line.existingIndex === undefined
       ? { ...line, destination } : line));
@@ -1261,7 +1339,13 @@ export default function LuxuryInvoicePreview({
       <p className="text-sm text-slate-600">{customer?.name || contact?.sender_name || "Selecciona un cliente"}</p>
       {lines.length === 0 && <p className="text-sm text-slate-600">Agrega un envío o un servicio para ver el detalle.</p>}
       <ul className="divide-y divide-slate-200">
-        {calculatedLines.map(line => <li key={line.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+        {calculatedLines.map(line => autoKinds.has(line.kind) ? <li key={line.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+          <div className="min-w-0 break-words">
+            <p className="font-bold">{line.description}</p>
+            <p className="text-sm text-slate-600">{line.kind === "delivery" ? `Delivery · ${line.destination ?? "destinatario"}` : "Cargo por factura"} · se añade solo</p>
+          </div>
+          <strong>{currency.format(line.cents / 100)}</strong>
+        </li> : <li key={line.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
           <div className="min-w-0 break-words">
             <p className="font-bold">{line.description}</p>
             {line.kind !== "rounding" && line.kind !== "discount" && <><label className="mt-1 block text-sm text-slate-600">Proveedor (opcional)

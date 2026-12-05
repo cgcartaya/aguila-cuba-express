@@ -2,6 +2,7 @@ import type { ComponentType } from "react";
 import {
   Network,
   Tags,
+  Zap,
   Boxes,
   Calculator,
   ClipboardCheck,
@@ -151,6 +152,7 @@ export const adminNavSections: AdminSection[] = [
       { href: billingHref + "/estadisticas", label: "Estadísticas", icon: ChartNoAxesCombined },
       { href: billingHref + "/proveedores", label: "Proveedores", icon: Users },
       { href: billingHref + "/formas-de-pago", label: "Formas de pago", icon: CircleDollarSign },
+      { href: billingHref + "/cargos", label: "Cargos automáticos", icon: Zap },
     ],
   },
   {
@@ -282,7 +284,7 @@ export function getVisibleAdminSections(
           if (link.href === billingHref + "/agencias") return Boolean(store?.has_child_agencies) && canUseBilling(store, membership, isSuperAdmin);
           if (link.href === billingHref + "/precios-agencia") return Boolean(store?.parent_store_id) && canUseBilling(store, membership, isSuperAdmin);
           if (link.href === billingHref + "/proveedores") return providers.folios;
-          if ([billingHref + "/finanzas", billingHref + "/formas-de-pago"].includes(link.href))
+          if ([billingHref + "/finanzas", billingHref + "/formas-de-pago", billingHref + "/cargos"].includes(link.href))
             return canManageBilling(store, membership, isSuperAdmin);
           return canUseBilling(store, membership, isSuperAdmin);
         }

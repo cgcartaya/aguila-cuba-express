@@ -15,8 +15,8 @@ import { toast } from "@/lib/ui/toast";
 
 type Unit = "lb" | "unit" | "recipient" | "article";
 type PriceListService = { code: string; name: string; billingMode: string; unit: Unit; ownSaleCents: number | null; baseCents: number | null; active: boolean };
-type PriceListCharge = { code: string; label: string; unit: Unit; baseCents: number; active: boolean };
-type PriceList = { canEdit: boolean; services: PriceListService[]; charges: PriceListCharge[] };
+type PriceListCharge = { code: string; label: string; unit: Unit; baseCents: number; active: boolean; municipalityName: string | null };
+type PriceList = { canEdit: boolean; services: PriceListService[]; charges: PriceListCharge[]; municipalities?: string[] };
 type ChildItem = { type: "service" | "charge" | "customs"; code: string; label: string; unit: Unit; baseCents: number; overrideCents: number | null; effectiveCents: number; childSaleCents: number | null };
 type MyItem = { type: "service" | "charge" | "customs"; code: string; label: string; unit: Unit; parentCents: number; saleCents: number | null };
 type MyPrices = { linked: boolean; parentName?: string; canEdit?: boolean; items?: MyItem[] };
@@ -24,6 +24,8 @@ type MyPrices = { linked: boolean; parentName?: string; canEdit?: boolean; items
 const money = (cents: number | null | undefined) =>
   cents === null || cents === undefined ? "—" : new Intl.NumberFormat("es-US", { style: "currency", currency: "USD" }).format(cents / 100);
 const unitLabel: Record<Unit, string> = { lb: "por lb", unit: "por unidad", recipient: "por destinatario", article: "por artículo" };
+// En los cargos, "unit" significa una vez por factura.
+const chargeUnitLabel = (unit: Unit) => unit === "unit" ? "por factura" : unitLabel[unit];
 const toText = (cents: number | null | undefined) => cents === null || cents === undefined ? "" : (cents / 100).toFixed(2);
 /** "" → null; texto no válido → NaN. */
 const toCents = (text: string) => {
@@ -60,7 +62,7 @@ const Alert = ({ text }: { text: string }) => text
 
 // ---------- Madre: lista general ----------
 
-type ChargeDraft = { key: string; code: string; label: string; unit: Unit; price: string; active: boolean };
+type ChargeDraft = { key: string; code: string; label: string; unit: Unit; price: string; active: boolean; municipalityName: string };
 
 export function PriceListDialog({ parent, onClose }: { parent: AccessStore; onClose: (changed: boolean) => void }) {
   const [list, setList] = useState<PriceList | null>(null);
@@ -72,7 +74,7 @@ export function PriceListDialog({ parent, onClose }: { parent: AccessStore; onCl
   function apply(value: PriceList) {
     setList(value);
     setServices(Object.fromEntries(value.services.map(item => [item.code, item.active ? toText(item.baseCents) : ""])));
-    setCharges(value.charges.map(item => ({ key: item.code, code: item.code, label: item.label, unit: item.unit, price: toText(item.baseCents), active: item.active })));
+    setCharges(value.charges.map(item => ({ key: item.code, code: item.code, label: item.label, unit: item.unit, price: toText(item.baseCents), active: item.active, municipalityName: item.municipalityName ?? "" })));
   }
   useEffect(() => {
     let active = true;
@@ -98,7 +100,8 @@ export function PriceListDialog({ parent, onClose }: { parent: AccessStore; onCl
       const cents = toCents(item.price);
       if (!item.label.trim()) return setError("Cada cargo necesita un nombre.");
       if (cents === null || Number.isNaN(cents)) return setError(`Revisa el precio de ${item.label}.`);
-      chargeItems.push({ code: item.code || null, label: item.label.trim(), unit: item.unit, cents, active: item.active });
+      chargeItems.push({ code: item.code || null, label: item.label.trim(), unit: item.unit, cents, active: item.active,
+        municipalityName: item.unit === "recipient" ? item.municipalityName || null : null });
     }
     setSaving(true);
     setError("");
@@ -140,22 +143,27 @@ export function PriceListDialog({ parent, onClose }: { parent: AccessStore; onCl
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-black text-slate-900">Cargos</h3>
-            <p className="text-xs text-slate-500">Por ejemplo puerta a puerta o entrega en Isla de la Juventud. Se cobrarán en las facturas de las agencias en la próxima fase.</p>
+            <p className="text-xs text-slate-500">Se añaden solos en las facturas de las agencias. Por destinatario: el de su municipio si hay uno (p. ej. Isla de la Juventud) o, si no, el general (puerta a puerta).</p>
           </div>
           {canEdit && <button type="button" className={button}
-            onClick={() => setCharges(current => [...current, { key: crypto.randomUUID(), code: "", label: "", unit: "recipient", price: "", active: true }])}>
+            onClick={() => setCharges(current => [...current, { key: crypto.randomUUID(), code: "", label: "", unit: "recipient", price: "", active: true, municipalityName: "" }])}>
             <Plus size={16} aria-hidden="true" />Agregar cargo</button>}
         </div>
         <div className="mt-3 space-y-2">
           {charges.length === 0 && <p className="text-sm text-slate-500">Sin cargos.</p>}
           {charges.map(item => {
             const update = (patch: Partial<ChargeDraft>) => setCharges(current => current.map(row => row.key === item.key ? { ...row, ...patch } : row));
-            return <div key={item.key} className="grid gap-2 sm:grid-cols-[1fr_10rem_8rem_auto_auto] sm:items-center">
+            return <div key={item.key} className="grid gap-2 sm:grid-cols-[1fr_10rem_11rem_7rem_auto_auto] sm:items-center">
               <input className={input} disabled={!canEdit} value={item.label} placeholder="Nombre del cargo" aria-label="Nombre del cargo" onChange={e => update({ label: e.target.value })} />
               <select className={input} disabled={!canEdit} value={item.unit} aria-label="Se cobra" onChange={e => update({ unit: e.target.value as Unit })}>
                 <option value="recipient">Por destinatario</option>
-                <option value="unit">Por unidad</option>
+                <option value="unit">Por factura</option>
               </select>
+              {item.unit === "recipient" ? <select className={input} disabled={!canEdit} value={item.municipalityName} aria-label="Municipio"
+                onChange={e => update({ municipalityName: e.target.value })}>
+                <option value="">Todos los municipios</option>
+                {(list.municipalities ?? []).map(name => <option key={name} value={name}>Solo {name}</option>)}
+              </select> : <span className="text-xs text-slate-500">Una vez por factura</span>}
               <input className={input} inputMode="decimal" disabled={!canEdit} value={item.price} placeholder="USD" aria-label={`Precio de ${item.label || "cargo"}`} onChange={e => update({ price: e.target.value })} />
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={!canEdit} checked={item.active} onChange={e => update({ active: e.target.checked })} />Activo</label>
               {canEdit && <button type="button" className={button} aria-label={`Quitar ${item.label || "cargo"}`}
@@ -232,7 +240,7 @@ export function AgencyOverridesDialog({ parent, agency, onClose }: { parent: Acc
           </thead>
           <tbody>
             {items.map(item => <tr key={key(item)} className="border-t border-slate-100">
-              <td className="px-4 py-2 font-semibold">{item.label}<span className="ml-1 text-xs font-normal text-slate-500">{unitLabel[item.unit]}</span></td>
+              <td className="px-4 py-2 font-semibold">{item.label}<span className="ml-1 text-xs font-normal text-slate-500">{item.type === "charge" ? chargeUnitLabel(item.unit) : unitLabel[item.unit]}</span></td>
               <td className="px-4 py-2 text-right text-slate-600">{money(item.baseCents)}</td>
               <td className="px-4 py-2"><input className={input} inputMode="decimal" disabled={!canEdit} placeholder="General"
                 value={drafts[key(item)] ?? ""} aria-label={`Precio especial de ${item.label}`}
@@ -336,10 +344,10 @@ function MyAgencyPrices({ store }: { store: AccessStore }) {
       {charges.length > 0 && <section className="rounded-2xl border border-slate-200 bg-white p-4" aria-label="Cargos">
         <h2 className="text-sm font-black text-slate-900">Cargos de {data.parentName}</h2>
         <ul className="mt-2 divide-y divide-slate-100 text-sm">
-          {charges.map(item => <li key={item.code} className="flex justify-between py-2"><span>{item.label} <span className="text-xs text-slate-500">{unitLabel[item.unit]}</span></span>
+          {charges.map(item => <li key={item.code} className="flex justify-between py-2"><span>{item.label} <span className="text-xs text-slate-500">{chargeUnitLabel(item.unit)}</span></span>
             <span className="font-semibold">{money(item.parentCents)}</span></li>)}
         </ul>
-        <p className="mt-2 text-xs text-slate-500">Podrás poner tu precio de estos cargos cuando se cobren en las facturas (próxima fase).</p>
+        <p className="mt-2 text-xs text-slate-500">Se añaden solos en tus facturas. Pon tu precio (nunca menor) en Facturación → Cargos automáticos.</p>
       </section>}
       <p className="text-xs text-slate-500">Tu precio cambia todas tus tarifas a Cuba de ese servicio. Si quieres precios distintos por provincia, edítalos en tus tarifas de envío; nunca pueden quedar por debajo del precio de {data.parentName}.
         {!data.canEdit && " Solo el dueño o un administrador puede cambiar los precios."}</p>

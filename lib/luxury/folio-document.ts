@@ -130,7 +130,7 @@ export function folioDocumentInfo(invoice: FolioDocument) {
     : saldo <= 0 ? "Pagada" : paid > 0 ? "Parcialmente pagada" : "Pendiente de pago";
   const categories = [...new Set([...kinds].flatMap(kind => {
     if (travelServices.has(kind)) return ["Turismo"];
-    if (kind === "shipment" || kind === "customs" || kind === "pickup") return ["Envíos"];
+    if (kind === "shipment" || kind === "customs" || kind === "pickup" || kind === "delivery") return ["Envíos"];
     if (kind === "passport") return ["Trámites consulares"];
     if (kind === "immigration") return ["Trámites migratorios"];
     if (kind === "remittance") return ["Remesas"];
