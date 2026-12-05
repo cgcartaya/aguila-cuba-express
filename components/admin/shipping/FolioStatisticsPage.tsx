@@ -25,6 +25,11 @@ const serviceLabels: Record<string, string> = {
   ...Object.fromEntries(Object.entries(luxuryFolioServices).map(([key, service]) => [key, service.label])),
 };
 const panel = "rounded-2xl border border-slate-200 bg-white p-4 sm:p-5";
+type PackageMode = { mode: string; folios: number; packages: number; weightLb: number; billedLb: number };
+type PackageService = { mode: string; service: string; folios: number; packages: number; weightLb: number };
+type PackageStatistics = { folios: number; packages: number; weightLb: number; modes: PackageMode[]; services: PackageService[] };
+const modeLabels: Record<string, string> = { sea: "Marítimo", air: "Aéreo", other: "Otros envíos" };
+const pounds = (value: number) => new Intl.NumberFormat("es-US", { maximumFractionDigits: 2 }).format(Number(value) || 0) + " lb";
 
 export default function FolioStatisticsPage() {
   return <BillingGate unavailable="Estadísticas no está disponible para esta agencia o tu usuario.">
@@ -88,6 +93,7 @@ function StatisticsReport({ storeId, agency, luxury }: { storeId: string; agency
       <button type="button" disabled={loading} className="rounded-xl border px-4 py-2.5 font-bold disabled:opacity-50"
         onClick={() => { setFrom(""); setUntil(""); apply("", ""); }}>Todo el historial</button>
     </form>
+    {!luxury && <PackagesReport storeId={storeId} range={range} />}
     {loading ? <p role="status">Cargando estadísticas…</p> : error ? <p role="alert" className="text-red-700">{error}</p> : result && <>
       <dl className="grid grid-cols-1 divide-y divide-white/15 rounded-2xl border border-amber-600 bg-[#061b3a] text-white sm:grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-y-0">
         {[
@@ -117,6 +123,64 @@ function StatisticsReport({ storeId, agency, luxury }: { storeId: string; agency
       <ReportTable title="Cobros por mes de emisión" label="Mes" countLabel="Folios" amountLabel="Cobrado" entries={result.monthly} />
     </>}
   </main>;
+}
+
+// Bultos y libras por vía. Cada bulto cuenta aparte; embalaje, rapeo y aranceles no son bultos.
+function PackagesReport({ storeId, range }: { storeId: string; range: { from: string; until: string } }) {
+  const [data, setData] = useState<PackageStatistics | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    void supabase.rpc("get_folio_package_statistics", {
+      p_store: storeId, p_from: range.from || null, p_until: range.until || null,
+    }).then(({ data: value, error: cause }) => {
+      if (!active) return;
+      setData(cause ? null : value as PackageStatistics);
+      setError(cause?.message ?? "");
+    });
+    return () => { active = false; };
+  }, [storeId, range]);
+
+  if (error) return <p role="alert" className="text-red-700">{error}</p>;
+  if (!data) return <p role="status">Cargando bultos…</p>;
+  return <section className={panel + " space-y-4"} aria-label="Bultos y libras">
+    <div className="flex flex-wrap items-end justify-between gap-2">
+      <div>
+        <h2 className="text-lg font-black text-[#061b3a]">Bultos y libras</h2>
+        <p className="text-sm text-slate-600">Cada caja, batería o bicicleta cuenta como un bulto aparte. El embalaje (rapeo) y los aranceles no son bultos.</p>
+      </div>
+      <p className="text-sm font-bold text-slate-700">{data.packages} bultos · {pounds(data.weightLb)} · {data.folios} facturas</p>
+    </div>
+    {data.modes.length === 0 ? <p className="text-sm text-slate-500">No hay envíos en este período.</p> : <>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {data.modes.map(item => <div key={item.mode} className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+          <p className="text-sm font-black text-[#061b3a]">{modeLabels[item.mode] ?? item.mode}</p>
+          <p className="mt-1 text-2xl font-black tabular-nums">{item.packages} bultos</p>
+          <p className="text-lg font-bold tabular-nums text-slate-700">{pounds(item.weightLb)}</p>
+          <p className="mt-1 text-xs text-slate-500">{item.folios} facturas{Number(item.billedLb) > 0 && Number(item.billedLb) !== Number(item.weightLb)
+            ? ` · cobradas ${pounds(item.billedLb)} (el peso de los bultos no coincide)` : ""}</p>
+        </div>)}
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <thead className="text-xs uppercase tracking-wide text-slate-500">
+            <tr><th className="py-2 pr-3">Vía</th><th className="py-2 pr-3">Servicio</th><th className="py-2 pr-3 text-right">Facturas</th>
+              <th className="py-2 pr-3 text-right">Bultos</th><th className="py-2 text-right">Libras</th></tr>
+          </thead>
+          <tbody>
+            {data.services.map(item => <tr key={item.mode + item.service} className="border-t border-slate-100">
+              <td className="py-2 pr-3">{modeLabels[item.mode] ?? item.mode}</td>
+              <td className="py-2 pr-3 font-semibold">{item.service}</td>
+              <td className="py-2 pr-3 text-right tabular-nums">{item.folios}</td>
+              <td className="py-2 pr-3 text-right tabular-nums">{item.packages}</td>
+              <td className="py-2 text-right tabular-nums">{pounds(item.weightLb)}</td>
+            </tr>)}
+          </tbody>
+        </table>
+      </div>
+    </>}
+  </section>;
 }
 
 function ReportTable({ title, label, countLabel, amountLabel, entries, emptyMessage = "No hay datos en este período." }: {
