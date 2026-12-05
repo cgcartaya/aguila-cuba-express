@@ -122,6 +122,9 @@ function ChildAgencies({ parent }: { parent: AccessStore }) {
       <Stat label="Bultos sin pasar a SolvedCargo" value={String(totals.pending)} />
     </section>
 
+    <ChildPackages parentId={parent.id} childId={agencyFilter} from={from} until={until} reload={reload}
+      agencyName={agencies?.find(item => item.storeId === agencyFilter)?.name} />
+
     <section aria-label="Agencias" className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
       {agencies === null ? <p className="text-sm text-slate-500">Cargando agencias…</p>
         : agencies.length === 0 ? <p className="text-sm text-slate-500">Todavía no tienes agencias hijas vinculadas.</p>
@@ -213,6 +216,69 @@ function ChildAgencies({ parent }: { parent: AccessStore }) {
     </Dialog>}
     {priceList && <PriceListDialog parent={parent} onClose={changed => { setPriceList(false); if (changed) refresh(); }} />}
   </main>;
+}
+
+// Bultos y libras (aéreo / marítimo) de las facturas de las agencias, con los filtros del panel.
+type PackageStats = {
+  folios: number; packages: number; weightLb: number;
+  modes: { mode: string; folios: number; packages: number; weightLb: number; billedLb: number }[];
+  agencies: { storeId: string; name: string; mode: string; folios: number; packages: number; weightLb: number }[];
+};
+const modeLabels: Record<string, string> = { sea: "Marítimo", air: "Aéreo", other: "Otros envíos" };
+const pounds = (value: number) => new Intl.NumberFormat("es-US", { maximumFractionDigits: 2 }).format(Number(value) || 0) + " lb";
+
+function ChildPackages({ parentId, childId, from, until, reload, agencyName }: {
+  parentId: string; childId: string; from: string; until: string; reload: number; agencyName?: string;
+}) {
+  const [data, setData] = useState<PackageStats | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    void supabase.rpc("get_child_package_statistics", { p_parent: parentId, p_child: childId || null, p_from: from || null, p_until: until || null })
+      .then(({ data: value, error: cause }) => {
+        if (!active) return;
+        setError(cause?.message ?? "");
+        setData(cause ? null : value as PackageStats);
+      });
+    return () => { active = false; };
+  }, [parentId, childId, from, until, reload]);
+
+  if (error) return <p role="alert" className="text-sm text-red-700">{error}</p>;
+  if (!data) return null;
+  const showAgencies = !childId && new Set(data.agencies.map(item => item.storeId)).size > 1;
+  return <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4" aria-label="Bultos y libras de las agencias">
+    <div className="flex flex-wrap items-end justify-between gap-2">
+      <div>
+        <h2 className="text-lg font-black text-slate-950">Bultos y libras {agencyName ? `de ${agencyName}` : "de las agencias"}</h2>
+        <p className="text-xs text-slate-500">Cada caja, batería o bicicleta cuenta como un bulto aparte; el embalaje y los aranceles no son bultos. Usa las fechas de arriba.</p>
+      </div>
+      <p className="text-sm font-bold text-slate-700">{data.packages} bultos · {pounds(data.weightLb)} · {data.folios} facturas</p>
+    </div>
+    {data.modes.length === 0 ? <p className="text-sm text-slate-500">No hay envíos en este período.</p> : <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      {data.modes.map(item => <div key={item.mode} className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+        <p className="text-sm font-black text-slate-900">{modeLabels[item.mode] ?? item.mode}</p>
+        <p className="mt-1 text-2xl font-black tabular-nums">{item.packages} bultos</p>
+        <p className="text-lg font-bold tabular-nums text-slate-700">{pounds(item.weightLb)}</p>
+        <p className="mt-1 text-xs text-slate-500">{item.folios} facturas{Number(item.billedLb) > 0 && Number(item.billedLb) !== Number(item.weightLb)
+          ? ` · cobradas ${pounds(item.billedLb)} (el peso de los bultos no coincide)` : ""}</p>
+      </div>)}
+    </div>}
+    {showAgencies && <div className="overflow-x-auto">
+      <table className="w-full text-left text-sm">
+        <thead className="text-xs uppercase tracking-wide text-slate-500">
+          <tr><th className="py-2 pr-3">Agencia</th><th className="py-2 pr-3">Vía</th><th className="py-2 pr-3 text-right">Facturas</th>
+            <th className="py-2 pr-3 text-right">Bultos</th><th className="py-2 text-right">Libras</th></tr>
+        </thead>
+        <tbody>
+          {data.agencies.map(item => <tr key={item.storeId + item.mode} className="border-t border-slate-100">
+            <td className="py-2 pr-3 font-semibold">{item.name}</td><td className="py-2 pr-3">{modeLabels[item.mode] ?? item.mode}</td>
+            <td className="py-2 pr-3 text-right tabular-nums">{item.folios}</td><td className="py-2 pr-3 text-right tabular-nums">{item.packages}</td>
+            <td className="py-2 text-right tabular-nums">{pounds(item.weightLb)}</td>
+          </tr>)}
+        </tbody>
+      </table>
+    </div>}
+  </section>;
 }
 
 function Stat({ label, value, highlight = false }: { label: string; value: string; highlight?: boolean }) {
