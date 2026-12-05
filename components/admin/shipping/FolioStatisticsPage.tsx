@@ -94,6 +94,7 @@ function StatisticsReport({ storeId, agency, luxury }: { storeId: string; agency
       <button type="button" disabled={loading} className="rounded-xl border px-4 py-2.5 font-bold disabled:opacity-50"
         onClick={() => { setFrom(""); setUntil(""); apply("", ""); }}>Todo el historial</button>
     </form>
+    {!luxury && <ParentShareReport storeId={storeId} range={range} />}
     {!luxury && <PackagesReport storeId={storeId} range={range} />}
     {loading ? <p role="status">Cargando estadísticas…</p> : error ? <p role="alert" className="text-red-700">{error}</p> : result && <>
       <dl className="grid grid-cols-1 divide-y divide-white/15 rounded-2xl border border-amber-600 bg-[#061b3a] text-white sm:grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-y-0">
@@ -124,6 +125,54 @@ function StatisticsReport({ storeId, agency, luxury }: { storeId: string; agency
       <ReportTable title="Cobros por mes de emisión" label="Mes" countLabel="Folios" amountLabel="Cobrado" entries={result.monthly} />
     </>}
   </main>;
+}
+
+// Agencia hija: lo facturado de los conceptos de su agencia principal, la parte de la principal y su
+// ganancia. Es información interna (no sale en la factura del cliente). No se muestra si no es hija.
+type ParentShare = { linked: boolean; parentName?: string; folios?: number; saleCents?: number; parentCents?: number;
+  concepts?: { label: string; unit: string; units: number; saleCents: number; parentCents: number }[] };
+function ParentShareReport({ storeId, range }: { storeId: string; range: { from: string; until: string } }) {
+  const [data, setData] = useState<ParentShare | null>(null);
+  useEffect(() => {
+    let active = true;
+    void supabase.rpc("get_my_parent_share", { p_store: storeId, p_from: range.from || null, p_until: range.until || null })
+      .then(({ data: value, error }) => { if (active) setData(error ? null : value as ParentShare); });
+    return () => { active = false; };
+  }, [storeId, range]);
+  if (!data?.linked) return null;
+  const sale = Number(data.saleCents ?? 0);
+  const parent = Number(data.parentCents ?? 0);
+  return <section className={panel + " space-y-4"} aria-label={`Cuenta con ${data.parentName}`}>
+    <div>
+      <h2 className="text-lg font-black text-[#061b3a]">Cuenta con {data.parentName}</h2>
+      <p className="text-sm text-slate-600">Envíos y cargos de {data.parentName} en tus facturas del período. Uso interno: no aparece en la factura del cliente.</p>
+    </div>
+    <dl className="grid gap-3 sm:grid-cols-3">
+      <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4"><dt className="text-sm font-bold text-slate-600">Cobrado a tus clientes</dt>
+        <dd className="mt-1 text-2xl font-black tabular-nums">{usd(sale)}</dd><dd className="text-xs text-slate-500">{data.folios} facturas</dd></div>
+      <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4"><dt className="text-sm font-bold text-amber-800">Parte de {data.parentName}</dt>
+        <dd className="mt-1 text-2xl font-black tabular-nums text-amber-900">{usd(parent)}</dd></div>
+      <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4"><dt className="text-sm font-bold text-emerald-800">Tu ganancia</dt>
+        <dd className="mt-1 text-2xl font-black tabular-nums text-emerald-800">{usd(sale - parent)}</dd></div>
+    </dl>
+    {(data.concepts ?? []).length > 0 && <div className="overflow-x-auto">
+      <table className="w-full text-left text-sm">
+        <thead className="text-xs uppercase tracking-wide text-slate-500">
+          <tr><th className="py-2 pr-3">Concepto</th><th className="py-2 pr-3 text-right">Cantidad</th><th className="py-2 pr-3 text-right">Cobrado</th>
+            <th className="py-2 pr-3 text-right">Parte de {data.parentName}</th><th className="py-2 text-right">Ganancia</th></tr>
+        </thead>
+        <tbody>
+          {(data.concepts ?? []).map(item => <tr key={item.label + item.unit} className="border-t border-slate-100">
+            <td className="py-2 pr-3 font-semibold">{item.label}</td>
+            <td className="py-2 pr-3 text-right tabular-nums">{Number(item.units).toLocaleString("es-US")} {item.unit}</td>
+            <td className="py-2 pr-3 text-right tabular-nums">{usd(Number(item.saleCents))}</td>
+            <td className="py-2 pr-3 text-right tabular-nums">{usd(Number(item.parentCents))}</td>
+            <td className="py-2 text-right font-bold tabular-nums">{usd(Number(item.saleCents) - Number(item.parentCents))}</td>
+          </tr>)}
+        </tbody>
+      </table>
+    </div>}
+  </section>;
 }
 
 // Bultos y libras por vía. Cada bulto cuenta aparte; embalaje, rapeo y aranceles no son bultos.
