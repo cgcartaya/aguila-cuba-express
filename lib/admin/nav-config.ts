@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import {
   Network,
+  Receipt,
   Tags,
   Zap,
   Boxes,
@@ -147,6 +148,7 @@ export const adminNavSections: AdminSection[] = [
       { href: billingHref + "/agenda", label: "Agenda de servicios", icon: CalendarDays },
       { href: billingHref + "/agencias", label: "Agencias hijas", icon: Network },
       { href: billingHref + "/precios-agencia", label: "Precios de mi agencia principal", icon: Tags },
+      { href: billingHref + "/cuenta-principal", label: "Cuenta con mi agencia principal", icon: Receipt },
       { href: "/admin/physical-products", label: "Tienda física", icon: Package, storeSlugs: ["wf-cago"] },
       { href: billingHref + "/finanzas", label: "Finanzas", icon: CircleDollarSign },
       { href: billingHref + "/estadisticas", label: "Estadísticas", icon: ChartNoAxesCombined },
@@ -282,6 +284,7 @@ export function getVisibleAdminSections(
         }
         if (link.href === billingHref || link.href.startsWith(billingHref + "/")) {
           if (link.href === billingHref + "/agencias") return Boolean(store?.has_child_agencies) && canUseBilling(store, membership, isSuperAdmin);
+          if (link.href === billingHref + "/cuenta-principal") return Boolean(store?.parent_store_id) && canManageBilling(store, membership, isSuperAdmin);
           if (link.href === billingHref + "/precios-agencia") return Boolean(store?.parent_store_id) && canUseBilling(store, membership, isSuperAdmin);
           if (link.href === billingHref + "/proveedores") return providers.folios;
           if ([billingHref + "/finanzas", billingHref + "/formas-de-pago", billingHref + "/cargos"].includes(link.href))

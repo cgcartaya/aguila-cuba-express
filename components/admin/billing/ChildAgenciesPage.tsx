@@ -1,10 +1,11 @@
 "use client";
 
-import { Network, RefreshCw, Search, Settings2, Tags, X } from "lucide-react";
+import { Network, Receipt, RefreshCw, Search, Settings2, Tags, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import BillingGate from "@/components/admin/shipping/BillingGate";
 import FolioPackagesPanel from "@/components/admin/billing/FolioPackagesPanel";
 import { AgencyOverridesDialog, PriceListDialog } from "@/components/admin/billing/AgencyPrices";
+import { AgencyStatementView } from "@/components/admin/billing/AgencyStatement";
 import type { Folio } from "@/components/admin/shipping/LuxuryInvoicePreview";
 import type { AccessStore } from "@/lib/admin/access";
 import type { FolioPackage } from "@/lib/billing/package-labels";
@@ -15,7 +16,7 @@ import { supabase } from "@/lib/supabase";
 
 type AgencySummary = {
   storeId: string; name: string; slug: string; logoUrl: string | null; isActive: boolean; domain: string;
-  defaultUnitCostUsd: number | null; folios: number; totalCents: number; paidCents: number; parentCents: number;
+  defaultUnitCostUsd: number | null; balanceCents: number; folios: number; totalCents: number; paidCents: number; parentCents: number;
   packages: number; packagesSent: number;
 };
 type FolioRow = {
@@ -61,6 +62,7 @@ function ChildAgencies({ parent }: { parent: AccessStore }) {
   const [openFolio, setOpenFolio] = useState<string | null>(null);
   const [feesFor, setFeesFor] = useState<AgencySummary | null>(null);
   const [priceList, setPriceList] = useState(false);
+  const [statementFor, setStatementFor] = useState<AgencySummary | null>(null);
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
@@ -137,11 +139,14 @@ function ChildAgencies({ parent }: { parent: AccessStore }) {
             <div><dt className="text-xs text-slate-500">Facturado</dt><dd className="font-bold">{money(item.totalCents)}</dd></div>
             <div><dt className="text-xs text-slate-500">Parte de {parent.name}</dt><dd className="font-black text-emerald-700">{money(item.parentCents)}</dd></div>
             <div><dt className="text-xs text-slate-500">Bultos en SolvedCargo</dt><dd className="font-bold">{item.packagesSent} / {item.packages}</dd></div>
+            <div className="col-span-2"><dt className="text-xs text-slate-500">Saldo pendiente (todo el historial)</dt>
+              <dd className={"font-black " + (Number(item.balanceCents) > 0 ? "text-amber-800" : "text-emerald-700")}>{money(item.balanceCents)}</dd></div>
           </dl>
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" className={button} onClick={() => { setAgencyFilter(agencyFilter === item.storeId ? "" : item.storeId); setPage(0); }}>
               {agencyFilter === item.storeId ? "Ver todas" : "Ver sus facturas"}</button>
             <button type="button" className={button} onClick={() => setFeesFor(item)}><Settings2 size={16} aria-hidden="true" />Precios de esta agencia</button>
+            <button type="button" className={button} onClick={() => setStatementFor(item)}><Receipt size={16} aria-hidden="true" />Estado de cuenta</button>
           </div>
         </article>)}
     </section>
@@ -203,6 +208,9 @@ function ChildAgencies({ parent }: { parent: AccessStore }) {
     {openFolio && <ChildFolioDialog parentId={parent.id} parentName={parent.name} folioId={openFolio}
       onClose={() => { setOpenFolio(null); refresh(); }} />}
     {feesFor && <AgencyOverridesDialog parent={parent} agency={feesFor} onClose={changed => { setFeesFor(null); if (changed) refresh(); }} />}
+    {statementFor && <Dialog title={`Estado de cuenta · ${statementFor.name}`} onClose={() => { setStatementFor(null); refresh(); }}>
+      <AgencyStatementView parentId={parent.id} childId={statementFor.storeId} />
+    </Dialog>}
     {priceList && <PriceListDialog parent={parent} onClose={changed => { setPriceList(false); if (changed) refresh(); }} />}
   </main>;
 }
