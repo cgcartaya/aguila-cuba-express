@@ -37,6 +37,8 @@ export type AccessStore = {
   module_landing_enabled?: boolean;
   module_shipping_enabled?: boolean;
   module_billing_enabled?: boolean;
+  /** Tiene agencias hijas vinculadas (menú "Agencias hijas" en Facturación). */
+  has_child_agencies?: boolean;
   module_pickups_enabled?: boolean;
   module_menu_enabled?: boolean;
   module_lockers_enabled?: boolean;

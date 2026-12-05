@@ -98,6 +98,7 @@ export async function getCurrentAdminAccess(): Promise<{
         module_landing_enabled,
         module_shipping_enabled,
         module_billing_enabled,
+        has_child_agencies,
         module_pickups_enabled,
         module_menu_enabled,
         module_lockers_enabled,

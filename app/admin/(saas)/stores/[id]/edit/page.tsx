@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
+import ParentStoreCard from "@/components/admin/saas/ParentStoreCard"
 import { useParams, useRouter } from "next/navigation"
 import Link from "next/link"
 import { supabase } from "@/lib/supabase"
@@ -791,6 +792,7 @@ export default function EditStorePage() {
                         Estos interruptores controlan qué módulos quedan habilitados para la tienda. Después de activar Economía y guardar, aparecerá en el menú administrativo de esa tienda.
                       </p>
                     </div>
+                    <ParentStoreCard storeId={storeId} />
                   </div>
                 </section>
               ) : null}

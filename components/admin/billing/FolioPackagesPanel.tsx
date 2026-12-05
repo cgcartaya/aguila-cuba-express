@@ -25,9 +25,11 @@ const toDraft = (item: FolioPackage): Draft => ({
 const number = (value: string) => value.trim() === "" ? null : Number(value);
 const validNumber = (value: string) => value.trim() === "" || (Number.isFinite(Number(value)) && Number(value) > 0);
 
-export default function FolioPackagesPanel({ storeId, invoice, packages, loading, editable, onPackages, onPrint, printing }: {
+export default function FolioPackagesPanel({ storeId, invoice, packages, loading, editable, onPackages, onPrint, printing, providerOnly = false }: {
   storeId: string; invoice: Folio; packages: FolioPackage[]; loading: boolean; editable: boolean;
-  onPackages: (packages: FolioPackage[]) => void; onPrint: (items: FolioPackage[]) => void; printing: boolean;
+  onPackages: (packages: FolioPackage[]) => void; onPrint?: (items: FolioPackage[]) => void; printing: boolean;
+  /** Agencia madre viendo una factura de su hija: no edita bultos ni imprime, solo SolvedCargo y HAWB. */
+  providerOnly?: boolean;
 }) {
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [busy, setBusy] = useState("");
@@ -35,7 +37,8 @@ export default function FolioPackagesPanel({ storeId, invoice, packages, loading
   const lines = packageLines(invoice as unknown as FolioDocument);
   const extension = useSolvedCargoExtension();
   const [providerStatus, setProviderStatus] = useState<Record<string, { level: "info" | "error" | "ok"; text: string }>>({});
-  const canSendToProvider = Boolean(extension) && editable && !invoice.is_test;
+  const canSendToProvider = Boolean(extension) && (editable || providerOnly) && !invoice.is_test;
+  const canEditHawb = editable || providerOnly;
 
   // La extensión devuelve el HAWB cuando la operadora guarda la reserva en SolvedCargo.
   const ownIds = useRef(new Set<string>());
@@ -115,7 +118,9 @@ export default function FolioPackagesPanel({ storeId, invoice, packages, loading
   async function sendProvider(item: FolioPackage) {
     if (item.providerHawb && !window.confirm(`Este bulto ya tiene el HAWB ${item.providerHawb} en SolvedCargo. ¿Enviarlo otra vez?`)) return;
     setError("");
-    if (!(await completeForProvider(item))) return;
+    // La madre no puede completar peso o medidas de un bulto de su hija: se envía tal cual
+    // (la extensión avisa en SolvedCargo lo que falte).
+    if (!providerOnly && !(await completeForProvider(item))) return;
     setBusy("provider-" + item.id);
     setProviderStatus(current => ({ ...current, [item.id]: { level: "info", text: "Llenando en SolvedCargo…" } }));
     try {
@@ -161,7 +166,7 @@ export default function FolioPackagesPanel({ storeId, invoice, packages, loading
           <span className="rounded-full bg-slate-100 px-2 py-0.5 text-sm text-slate-600">{packages.length}</span></h2>
         <p className="text-sm text-slate-500">Una etiqueta 4 × 6 por caja. Reimprimir usa el mismo código.</p>
       </div>
-      {packages.length > 0 && <button type="button" className={smallDark}
+      {packages.length > 0 && onPrint && <button type="button" className={smallDark}
         disabled={printing} onClick={() => onPrint(packages)}>
         <Printer size={16} aria-hidden="true" />{printing ? "Preparando…" : `Imprimir todas (${packages.length})`}
       </button>}
@@ -219,7 +224,7 @@ export default function FolioPackagesPanel({ storeId, invoice, packages, loading
                         ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700")}>
                         {item.printCount ? `Impresa ×${item.printCount}` : "Sin imprimir"}
                       </span>
-                      {(item.providerHawb || canSendToProvider) && <button type="button" disabled={!editable || busy === item.id}
+                      {(item.providerHawb || canSendToProvider) && <button type="button" disabled={!canEditHawb || busy === item.id}
                         onClick={() => void editHawb(item)} title="Editar el HAWB del proveedor"
                         className={"mt-1 block rounded-full px-2 py-0.5 text-left text-[11px] font-bold " + (item.providerHawb
                           ? "bg-sky-50 text-sky-700 hover:bg-sky-100" : "bg-slate-100 text-slate-500 hover:bg-slate-200")}>
@@ -249,8 +254,8 @@ export default function FolioPackagesPanel({ storeId, invoice, packages, loading
                             disabled={busy === item.id} onClick={() => void save(item)}>{busy === item.id ? "Guardando…" : "Guardar"}</button>
                           <button type="button" className={small} onClick={() => setDrafts(current => { const next = { ...current }; delete next[item.id]; return next; })}>Descartar</button>
                         </> : <>
-                          <button type="button" className={small} disabled={printing} onClick={() => onPrint([item])}>
-                            <Printer size={14} aria-hidden="true" />Etiqueta</button>
+                          {onPrint && <button type="button" className={small} disabled={printing} onClick={() => onPrint([item])}>
+                            <Printer size={14} aria-hidden="true" />Etiqueta</button>}
                           {canSendToProvider && <button type="button" className={small + " text-sky-700"}
                             disabled={busy === "provider-" + item.id} onClick={() => void sendProvider(item)}
                             title="Llenar la reserva de este bulto en SolvedCargo">

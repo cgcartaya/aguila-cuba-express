@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import {
+  Network,
   Boxes,
   Calculator,
   ClipboardCheck,
@@ -145,6 +146,7 @@ export const adminNavSections: AdminSection[] = [
     links: [
       { href: billingHref, label: "Facturas con folio", icon: ClipboardCheck },
       { href: billingHref + "/agenda", label: "Agenda de servicios", icon: CalendarDays },
+      { href: billingHref + "/agencias", label: "Agencias hijas", icon: Network },
       { href: "/admin/physical-products", label: "Tienda física", icon: Package, storeSlugs: ["wf-cago"] },
       { href: billingHref + "/finanzas", label: "Finanzas", icon: CircleDollarSign },
       { href: billingHref + "/estadisticas", label: "Estadísticas", icon: ChartNoAxesCombined },
@@ -277,6 +279,7 @@ export function getVisibleAdminSections(
         | "module_store_enabled"
         | "module_shipping_enabled"
         | "module_billing_enabled"
+        | "has_child_agencies"
         | "module_pickups_enabled"
         | "module_menu_enabled"
         | "module_procedures_enabled"
@@ -300,6 +303,7 @@ export function getVisibleAdminSections(
           return canManageBilling(store, membership, isSuperAdmin);
         }
         if (link.href === billingHref || link.href.startsWith(billingHref + "/")) {
+          if (link.href === billingHref + "/agencias") return Boolean(store?.has_child_agencies) && canUseBilling(store, membership, isSuperAdmin);
           if (link.href === billingHref + "/proveedores") return providers.folios;
           if ([billingHref + "/finanzas", billingHref + "/formas-de-pago"].includes(link.href))
             return canManageBilling(store, membership, isSuperAdmin);
