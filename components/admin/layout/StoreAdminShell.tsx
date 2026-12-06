@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { Menu, Rocket, Store } from "lucide-react";
@@ -12,16 +13,18 @@ import MobileAdminBottomNav from "@/components/admin/MobileAdminBottomNav";
 import StoreSwitcher from "@/components/admin/StoreSwitcher";
 import { useAdminAccess } from "@/hooks/useAdminAccess";
 import { useStore } from "@/hooks/useStore";
+import { isModuleEnabled } from "@/lib/admin/nav-config";
 import { canAccessAdminPath } from "@/lib/admin/navigation-access";
 import { getStoreTheme } from "@/lib/admin/theme";
 
 export default function StoreAdminShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
   const [open, setOpen] = useState(false);
 
   const { access, loading: accessLoading, isSuperAdmin, store: accessStore } =
     useAdminAccess();
 
-  const { store: selectedStore, clearCurrentStore } = useStore();
+  const { store: selectedStore, loading: storeLoading, clearCurrentStore } = useStore();
 
   const activeStore = useMemo(() => {
     if (isSuperAdmin) {
@@ -44,6 +47,15 @@ export default function StoreAdminShell({ children }: { children: ReactNode }) {
     (isSuperAdmin ? "Administración General" : "Tienda activa");
 
   const theme = getStoreTheme(activeStore);
+  const matchRoute = (route: string) => pathname === route || pathname.startsWith(route + "/");
+  const analyticsRoute = matchRoute("/admin/analytics") || matchRoute("/admin/reportes/productos-mas-vendidos");
+  const marketingRoute = matchRoute("/admin/marketing");
+  const managedRoute = analyticsRoute || marketingRoute;
+  const moduleEnabled = (analyticsRoute && isModuleEnabled(activeStore, "analytics"))
+    || (marketingRoute && isModuleEnabled(activeStore, "marketing"));
+  const requiresStore = matchRoute("/admin/reportes/productos-mas-vendidos") || matchRoute("/admin/marketing/gestores");
+  const canOpenModule = moduleEnabled && (!requiresStore || isModuleEnabled(activeStore, "store"))
+    && canAccessAdminPath(pathname, access?.storeMembership ?? null, isSuperAdmin);
 
   return (
     <div className="admin-shell min-h-screen bg-gray-50">
@@ -127,7 +139,18 @@ export default function StoreAdminShell({ children }: { children: ReactNode }) {
 
         <div className="pb-[calc(6rem+env(safe-area-inset-bottom,0px))] xl:pb-0">
           {!accessLoading && activeStore?.slug === "alvarez-travel" && canAccessAdminPath("/admin/shipping/remittances", access?.storeMembership || null, isSuperAdmin) && <RemittanceNotifications key={activeStore.id} storeId={activeStore.id} />}
-          {children}
+          {!managedRoute || canOpenModule ? children : (
+            <main className="p-6">
+              {accessLoading || storeLoading ? (
+                <p role="status">Cargando permisos del módulo…</p>
+              ) : (
+                <section className="rounded-3xl border border-slate-200 bg-white p-6">
+                  <h1 className="text-xl font-black text-[#061b3a]">Este módulo no está disponible para tu cuenta</h1>
+                  <Link href="/admin" className="mt-4 inline-flex min-h-11 items-center font-bold text-blue-700">Volver al inicio</Link>
+                </section>
+              )}
+            </main>
+          )}
         </div>
       </div>
 

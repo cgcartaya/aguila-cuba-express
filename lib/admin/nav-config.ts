@@ -46,7 +46,9 @@ export type AdminModuleKey =
   | "shipping"
   | "menu"
   | "reservas"
-  | "economy";
+  | "economy"
+  | "analytics"
+  | "marketing";
 
 export type AdminLink = {
   href: string;
@@ -62,6 +64,7 @@ export type AdminSection = {
 };
 
 export const adminNavSections: AdminSection[] = [
+  { title: "Inicio", links: [{ href: "/admin", label: "Panel general", icon: LayoutDashboard }] },
   { title: "Casillero Virtual", module: "lockers", links: [
     { href: "/admin/casillero", label: "Recepción y despacho", icon: ClipboardCheck },
   ] },
@@ -81,7 +84,6 @@ export const adminNavSections: AdminSection[] = [
     title: "Tienda",
     module: "store",
     links: [
-      { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
       { href: "/admin/orders", label: "Órdenes", icon: ShoppingCart },
       { href: "/admin/sales", label: "Ventas del mes", icon: ChartNoAxesCombined, storeSlugs: ["lym"] },
       { href: "/admin/products", label: "Productos", icon: Package },
@@ -107,17 +109,18 @@ export const adminNavSections: AdminSection[] = [
   },
   {
     title: "Analítica",
+    module: "analytics",
     links: [
       {
         href: "/admin/analytics",
-        label: "Rendimiento de la tienda",
+        label: "Rendimiento comercial",
         icon: ChartNoAxesCombined,
       },
     ],
   },
   {
     title: "Reportes",
-    module: "store",
+    module: "analytics",
     links: [
       {
         href: "/admin/reportes/productos-mas-vendidos",
@@ -191,6 +194,7 @@ export const adminNavSections: AdminSection[] = [
   },
   {
     title: "Marketing",
+    module: "marketing",
     links: [
       { href: "/gestores", label: "Entrar a ShareAPP", icon: ExternalLink },
       { href: "/admin/marketing/gestores", label: "Gestores · ShareAPP", icon: Megaphone },
@@ -220,6 +224,8 @@ export function isModuleEnabled(
         | "module_lockers_enabled"
         | "module_reservas_enabled"
         | "module_economy_enabled"
+        | "module_analytics_enabled"
+        | "module_marketing_enabled"
       >
     | null
     | undefined,
@@ -242,6 +248,10 @@ export function isModuleEnabled(
       return store?.module_menu_enabled === true;
     case "reservas":
       return store?.module_reservas_enabled === true;
+    case "analytics":
+      return store?.module_analytics_enabled === true;
+    case "marketing":
+      return store?.module_marketing_enabled === true;
     case "economy":
       return store?.module_economy_enabled === true;
     default:
@@ -266,6 +276,8 @@ export function getVisibleAdminSections(
         | "module_lockers_enabled"
         | "module_reservas_enabled"
         | "module_economy_enabled"
+        | "module_analytics_enabled"
+        | "module_marketing_enabled"
       >
     | null
     | undefined,
@@ -274,10 +286,12 @@ export function getVisibleAdminSections(
 ): AdminSection[] {
   const providers = providerAccess(store, membership, isSuperAdmin);
   const visible = adminNavSections
-    .filter((section) => (section.module === "procedures" || section.module === "lockers") ? isModuleEnabled(store, section.module) : isSuperAdmin || isModuleEnabled(store, section.module))
+    .filter((section) => isModuleEnabled(store, section.module))
     .map((section) => ({
       ...section,
       links: section.links.filter((link) => {
+        if (["/admin/reportes/productos-mas-vendidos", "/admin/marketing/gestores", "/gestores"].includes(link.href)
+          && !isModuleEnabled(store, "store")) return false;
         if (link.storeSlugs && !link.storeSlugs.includes(store?.slug || "")) return false;
         if (link.href === "/admin/physical-products" && store?.slug === "wf-cago") {
           return canManageBilling(store, membership, isSuperAdmin);

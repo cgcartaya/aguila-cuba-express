@@ -15,7 +15,7 @@ const wfBilling=load('lib/admin/wf-billing.ts',{'@/lib/saas/wfcargo-hosts':wfHos
 const navigationAccess=load('lib/admin/navigation-access.ts',{'@/lib/admin/access':access,'@/lib/shipping/permissions':permissions,'@/lib/admin/wf-billing':wfBilling});
 const nav=load('lib/admin/nav-config.ts',{'@/lib/admin/navigation-access':navigationAccess,'@/lib/admin/wf-billing':wfBilling});
 const accordion=load('components/admin/nav/AdminNavAccordion.tsx',{'@/lib/admin/nav-config':nav});
-const store={slug:'alvarez-travel',module_store_enabled:true,module_shipping_enabled:true};
+const store={slug:'alvarez-travel',module_store_enabled:true,module_shipping_enabled:true,module_analytics_enabled:true,module_marketing_enabled:true};
 test('store sections combine analytics and reports without dropping links',()=>{
  const sections=nav.getVisibleAdminSections(store,false);assert.ok(sections.some(s=>s.title==='Tienda'));assert.equal(sections.some(s=>['Marketplace','Analítica','Reportes'].includes(s.title)),false);
  const links=sections.find(s=>s.title==='Analíticas').links.map(l=>l.href);assert.ok(links.includes('/admin/analytics'));assert.ok(links.includes('/admin/reportes/productos-mas-vendidos'));
@@ -28,6 +28,29 @@ test('all commercial marketing combinations retain their individual module gates
  for(const [bit,path] of [[1,'posts'],[2,'catalogs'],[4,'analytics']])assert.equal(links.some(l=>l.href==='/admin/marketing/commercial/'+path),!!(mask&bit));
  }
 });
+test('agency home and independent SaaS modules follow the active agency flags', () => {
+  const agency = { id: 'latino', slug: 'latino-pack', parent_store_id: 'wf',
+    module_store_enabled: false, module_shipping_enabled: true, module_billing_enabled: true };
+  const owner = { store_id: agency.id, role: 'OWNER', active: true };
+  for (const isSuperAdmin of [false, true]) {
+    for (const analytics of [false, true]) {
+      for (const marketing of [false, true]) {
+        const sections = nav.getVisibleAdminSections({
+          ...agency, module_analytics_enabled: analytics, module_marketing_enabled: marketing,
+        }, isSuperAdmin, owner);
+        const links = sections.flatMap(section => section.links.map(link => link.href));
+        assert.ok(links.includes('/admin'));
+        assert.ok(links.includes('/admin/facturacion'));
+        assert.ok(links.includes('/admin/shipping'));
+        assert.equal(links.includes('/admin/orders'), false);
+        assert.equal(links.includes('/admin/analytics'), analytics);
+        assert.equal(links.includes('/admin/marketing/promotions'), marketing);
+        assert.equal(links.includes('/admin/reportes/productos-mas-vendidos'), false);
+      }
+    }
+  }
+});
+
 test('active link chooses most specific path and ignores similar prefixes',()=>{
  const links=nav.getVisibleAdminSections(store,true).flatMap(s=>s.links);
  assert.equal(nav.activeAdminHref(links,'/admin/products/resenas'),'/admin/products/resenas');assert.equal(nav.activeAdminHref(links,'/admin/shipping/trips/abc'),'/admin/shipping/trips');assert.equal(nav.activeAdminHref(links,'/admin/products-fake'),null);

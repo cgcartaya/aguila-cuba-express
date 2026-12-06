@@ -24,6 +24,9 @@ async function authorize(request: NextRequest, storeId: string) {
   if (!data.user) return false;
   const { data: profile } = await supabaseAdmin.from("profiles").select("role,active").eq("id", data.user.id).maybeSingle();
   if (!profile?.active) return false;
+  const { data: store } = await supabaseAdmin.from("stores").select("module_analytics_enabled")
+    .eq("id", storeId).eq("is_active", true).maybeSingle();
+  if (!store?.module_analytics_enabled) return false;
   if (profile.role === "super_admin") return true;
   const { data: membership } = await supabaseAdmin
     .from("store_users")

@@ -25,6 +25,10 @@ export interface Store {
   module_store_enabled: boolean
   module_shipping_enabled: boolean
   module_billing_enabled?: boolean
+  parent_store_id?: string | null
+  module_economy_enabled?: boolean
+  module_analytics_enabled?: boolean
+  module_marketing_enabled?: boolean
   has_child_agencies?: boolean
   module_pickups_enabled: boolean
   module_menu_enabled: boolean
