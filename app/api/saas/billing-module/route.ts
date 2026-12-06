@@ -65,5 +65,16 @@ export async function PUT(request: NextRequest) {
   });
   if (settings.error) return reply({ error: "No se pudo guardar la configuración de Facturación." }, 500);
 
-  return reply({ ok: true });
+  // Al empezar a cobrar la comisión, la agencia recibe un "Cargo por servicio" por factura con ese
+  // importe para trasladarlo a sus clientes. Es suyo: puede subirlo, desactivarlo o quitarlo.
+  let serviceFeeCreated = false;
+  if (fee > 0 && Number(current?.fee_per_folio ?? 0) === 0) {
+    const created = await supabaseAdmin.from("folio_auto_charges").upsert({
+      store_id: storeId, code: "cargo-por-servicio", label: "Cargo por servicio", scope: "invoice",
+      cents: Math.round(fee * 100), active: true, sort: 100, updated_by: actor,
+    }, { onConflict: "store_id,code", ignoreDuplicates: true }).select("id");
+    serviceFeeCreated = !created.error && (created.data?.length ?? 0) > 0;
+  }
+
+  return reply({ ok: true, serviceFeeCreated });
 }

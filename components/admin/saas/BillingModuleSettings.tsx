@@ -56,7 +56,8 @@ export default function BillingModuleSettings({ storeId }: { storeId: string }) 
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "No se pudo guardar.");
       setConfig({ ...config, fee_per_folio: feePerFolio });
-      setMessage("Facturación guardada. La comisión se aplica solo a las facturas emitidas desde ahora.");
+      setMessage("Facturación guardada. La comisión se aplica solo a las facturas emitidas desde ahora."
+        + (result.serviceFeeCreated ? " Se creó el «Cargo por servicio» en los Cargos automáticos de la agencia." : ""));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "No se pudo guardar.");
     } finally {
@@ -74,7 +75,8 @@ export default function BillingModuleSettings({ storeId }: { storeId: string }) 
       <label className="block max-w-xs text-sm font-black text-slate-800">Comisión por factura (USD)
         <input type="number" min="0" max="10000" step="0.01" placeholder="Sin comisión" className={field}
           value={fee} onChange={event => setFee(event.target.value)} />
-        <span className="mt-1 block text-xs font-normal text-slate-500">Una vez por factura emitida (no cuentan las de prueba ni las anuladas). Vacío = sin comisión.</span>
+        <span className="mt-1 block text-xs font-normal text-slate-500">Una vez por factura emitida (no cuentan las de prueba ni las anuladas). Vacío = sin comisión.
+          Al activarla, la agencia recibe un «Cargo por servicio» con ese importe en sus Cargos automáticos para cobrárselo a sus clientes (puede subirlo o quitarlo).</span>
       </label>
       <div className="flex flex-wrap gap-5">
         <label className="flex min-h-11 items-center gap-2 text-sm font-bold text-slate-700">
