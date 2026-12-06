@@ -103,6 +103,8 @@ type StoreForm = {
   module_reservas_enabled: boolean
   module_economy_enabled: boolean
   module_billing_enabled: boolean
+  module_analytics_enabled: boolean
+  module_marketing_enabled: boolean
   last_payment_date: string
   next_payment_date: string
   payment_status: string
@@ -146,6 +148,8 @@ const EMPTY_FORM: StoreForm = {
   module_reservas_enabled: false,
   module_economy_enabled: false,
   module_billing_enabled: false,
+  module_analytics_enabled: false,
+  module_marketing_enabled: false,
   last_payment_date: "",
   next_payment_date: "",
   payment_status: "pending",
@@ -386,6 +390,8 @@ export default function EditStorePage() {
         module_reservas_enabled: Boolean(store.module_reservas_enabled),
         module_economy_enabled: Boolean(economy?.module_economy_enabled),
         module_billing_enabled: Boolean(store.module_billing_enabled),
+        module_analytics_enabled: Boolean(store.module_analytics_enabled),
+        module_marketing_enabled: Boolean(store.module_marketing_enabled),
         last_payment_date: store.last_payment_date || "",
         next_payment_date: store.next_payment_date || "",
         payment_status: store.payment_status || "pending",
@@ -524,6 +530,8 @@ export default function EditStorePage() {
         procedures_public_enabled: form.procedures_public_enabled,
         module_reservas_enabled: form.module_reservas_enabled,
         module_billing_enabled: form.module_billing_enabled,
+        module_analytics_enabled: form.module_analytics_enabled,
+        module_marketing_enabled: form.module_marketing_enabled,
         last_payment_date: form.last_payment_date || null,
         next_payment_date: form.next_payment_date || null,
         payment_status: form.payment_status,
@@ -680,10 +688,28 @@ export default function EditStorePage() {
                       icon={ShoppingBag}
                       iconClass="bg-indigo-50 text-indigo-600"
                       title="Tienda / Marketplace"
-                      description="Dashboard, órdenes, productos, combos, inventario, clientes y visitas."
+                      description="Órdenes, productos, combos, inventario y clientes."
                       helper="Módulo principal para comercios con catálogo y ventas online."
                       checked={form.module_store_enabled}
                       onChange={(value) => setValue("module_store_enabled", value)}
+                    />
+                    <ModuleCard
+                      icon={BarChart3}
+                      iconClass="bg-indigo-50 text-indigo-700"
+                      title="Analíticas"
+                      description="Visitas, conversiones y rendimiento comercial."
+                      helper="Se configura individualmente para cada agencia o tienda."
+                      checked={form.module_analytics_enabled}
+                      onChange={(value) => setValue("module_analytics_enabled", value)}
+                    />
+                    <ModuleCard
+                      icon={Share2}
+                      iconClass="bg-indigo-50 text-indigo-700"
+                      title="Marketing"
+                      description="Promociones, recordatorios y gestores según los servicios disponibles."
+                      helper="Se configura individualmente para cada agencia o tienda."
+                      checked={form.module_marketing_enabled}
+                      onChange={(value) => setValue("module_marketing_enabled", value)}
                     />
                     <ModuleCard
                       icon={Truck}

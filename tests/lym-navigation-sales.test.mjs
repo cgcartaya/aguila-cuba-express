@@ -47,6 +47,7 @@ const store = {
   name: "LYM",
   slug: "lym",
   module_store_enabled: true,
+  module_marketing_enabled: true,
   module_shipping_enabled: true,
   module_menu_enabled: true,
   module_reservas_enabled: true,

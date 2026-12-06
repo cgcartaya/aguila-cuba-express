@@ -21,9 +21,10 @@ export async function GET(request: NextRequest) {
       if (error) throw error;
       if (!member) return respond({ error: 'No tienes acceso a esta tienda.' }, 403);
     }
-    const { data: store, error: storeError } = await supabaseAdmin.from('stores').select('id').eq('id', storeId).eq('is_active', true).maybeSingle();
+    const { data: store, error: storeError } = await supabaseAdmin.from('stores').select('module_analytics_enabled').eq('id', storeId).eq('is_active', true).maybeSingle();
     if (storeError) throw storeError;
     if (!store) return respond({ error: 'Tienda no encontrada.' }, 404);
+    if (!store.module_analytics_enabled) return respond({ error: 'Analíticas no está habilitado.' }, 403);
     const { data: settings, error: settingsError } = await supabaseAdmin.from('pickup_service_settings').select('timezone').eq('store_id', storeId).maybeSingle();
     if (settingsError) throw settingsError;
     const window = landingWindow(period as LandingPeriod, new Date(), settings?.timezone);

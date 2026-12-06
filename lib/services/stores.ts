@@ -23,6 +23,8 @@ const STORE_PUBLIC_FIELDS = `
   module_store_enabled,
   module_shipping_enabled,
   module_billing_enabled,
+  module_analytics_enabled,
+  module_marketing_enabled,
   has_child_agencies,
   module_pickups_enabled,
   module_menu_enabled,
@@ -46,10 +48,12 @@ const STORE_PUBLIC_FIELDS = `
   created_at
 `
 
+const STORE_ADMIN_FIELDS = STORE_PUBLIC_FIELDS + ",module_economy_enabled,parent_store_id"
+
 export async function getStores(): Promise<Store[]> {
   const { data, error } = await supabase
     .from("stores")
-    .select(STORE_PUBLIC_FIELDS)
+    .select(STORE_ADMIN_FIELDS)
     .order("name", { ascending: true })
 
   if (error) {
@@ -63,7 +67,7 @@ export async function getStores(): Promise<Store[]> {
 export async function getStoreById(id: string): Promise<Store | null> {
   const { data, error } = await supabase
     .from("stores")
-    .select(STORE_PUBLIC_FIELDS)
+    .select(STORE_ADMIN_FIELDS)
     .eq("id", id)
     .maybeSingle()
 
@@ -196,6 +200,8 @@ export async function updateStore(
     procedures_public_enabled?: boolean
     module_reservas_enabled?: boolean
     module_billing_enabled?: boolean
+    module_analytics_enabled?: boolean
+    module_marketing_enabled?: boolean
     plan?: string
     monthly_price?: number | null
     platform_fee_enabled?: boolean

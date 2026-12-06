@@ -32,6 +32,10 @@ async function authorize(request: NextRequest, storeId: string) {
     .maybeSingle();
 
   if (!profile?.active) return { denied: fail("Usuario inactivo.", 403) };
+  const { data: store, error } = await supabaseAdmin.from("stores").select("module_marketing_enabled")
+    .eq("id", storeId).eq("is_active", true).maybeSingle();
+  if (error) return { denied: fail("No se pudo consultar el módulo Marketing.", 500) };
+  if (!store?.module_marketing_enabled) return { denied: fail("Marketing no está habilitado.", 403) };
   if (profile.role === "super_admin") return { denied: null };
 
   const { data: membership } = await supabaseAdmin
