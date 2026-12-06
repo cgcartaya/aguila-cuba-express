@@ -1,6 +1,7 @@
 "use client";
 
 import { Lock, Plus, Trash2, Zap } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import BillingGate from "@/components/admin/shipping/BillingGate";
 import type { AccessStore } from "@/lib/admin/access";
@@ -88,19 +89,23 @@ function AutoCharges({ store }: { store: AccessStore }) {
   }
 
   const section = (scope: Draft["scope"]) => {
-    const rows = drafts.filter(item => item.scope === scope);
+    // Los cargos que fija la agencia principal se ponen en "Precios de mi agencia principal".
+    const rows = drafts.filter(item => item.scope === scope && !item.inherited);
+    const inherited = drafts.filter(item => item.scope === scope && item.inherited).length;
     return <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5" aria-label={scope === "recipient" ? "Delivery" : "Cargos por factura"}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 className="text-lg font-black text-[#061b3a]">{scope === "recipient" ? "Delivery por destinatario" : "Cargos por factura"}</h2>
           <p className="text-sm text-slate-600">{scope === "recipient"
             ? "Una vez por cada destinatario en Cuba con envíos en la factura. Si el destinatario es de un municipio con cargo propio (p. ej. Isla de la Juventud), se cobra ese en lugar del general."
-            : "Una vez en cada factura nueva, sea cual sea el servicio."}</p>
+            : "Un cargo propio de tu agencia que se suma una vez a cada factura, sea cual sea el servicio (p. ej. \"Cargo por servicio\"). Es todo tuyo."}</p>
         </div>
         {canEdit && <button type="button" className={button} onClick={() => add(scope)}><Plus size={16} aria-hidden="true" />Agregar</button>}
       </div>
       <div className="mt-3 space-y-2">
-        {rows.length === 0 && <p className="text-sm text-slate-500">{scope === "recipient" ? "Sin delivery automático." : "Sin cargos por factura."}</p>}
+        {inherited > 0 && <p className="rounded-xl bg-sky-50 px-3 py-2 text-xs text-sky-900">{inherited === 1 ? "Hay 1 cargo" : `Hay ${inherited} cargos`} de {config?.parentName}
+          que se cobran solos. Su precio lo pones en Facturación → <Link className="font-bold underline" href="/admin/facturacion/precios-agencia">Precios de mi agencia principal</Link>.</p>}
+        {rows.length === 0 && !inherited && <p className="text-sm text-slate-500">{scope === "recipient" ? "Sin delivery automático." : "Sin cargos por factura."}</p>}
         {rows.map(item => {
           const cents = toCents(item.price);
           const below = item.minCents !== null && !Number.isNaN(cents) && cents < item.minCents;
@@ -113,7 +118,7 @@ function AutoCharges({ store }: { store: AccessStore }) {
             </div>
             {scope === "recipient" && <select className={input} disabled={!canEdit || item.inherited} value={item.municipalityId} aria-label="Municipio"
               onChange={e => update(item.key, { municipalityId: e.target.value })}>
-              <option value="">Todos los municipios</option>
+              <option value="">Resto de municipios</option>
               {(config?.municipalities ?? []).map(m => <option key={m.id} value={m.id}>Solo {m.name} ({m.province})</option>)}
             </select>}
             <div>

@@ -18,7 +18,7 @@ type PriceListService = { code: string; name: string; billingMode: string; unit:
 type PriceListCharge = { code: string; label: string; unit: Unit; baseCents: number; active: boolean; municipalityName: string | null };
 type PriceList = { canEdit: boolean; services: PriceListService[]; charges: PriceListCharge[]; municipalities?: string[] };
 type ChildItem = { type: "service" | "charge" | "customs"; code: string; label: string; unit: Unit; baseCents: number; overrideCents: number | null; effectiveCents: number; childSaleCents: number | null };
-type MyItem = { type: "service" | "charge" | "customs"; code: string; label: string; unit: Unit; parentCents: number; saleCents: number | null };
+type MyItem = { type: "service" | "charge" | "customs"; code: string; label: string; unit: Unit; parentCents: number; saleCents: number | null; municipalityName?: string | null };
 type MyPrices = { linked: boolean; parentName?: string; canEdit?: boolean; items?: MyItem[] };
 
 const money = (cents: number | null | undefined) =>
@@ -161,7 +161,7 @@ export function PriceListDialog({ parent, onClose }: { parent: AccessStore; onCl
               </select>
               {item.unit === "recipient" ? <select className={input} disabled={!canEdit} value={item.municipalityName} aria-label="Municipio"
                 onChange={e => update({ municipalityName: e.target.value })}>
-                <option value="">Todos los municipios</option>
+                <option value="">Resto de municipios</option>
                 {(list.municipalities ?? []).map(name => <option key={name} value={name}>Solo {name}</option>)}
               </select> : <span className="text-xs text-slate-500">Una vez por factura</span>}
               <input className={input} inputMode="decimal" disabled={!canEdit} value={item.price} placeholder="USD" aria-label={`Precio de ${item.label || "cargo"}`} onChange={e => update({ price: e.target.value })} />
@@ -269,12 +269,12 @@ export default function MyAgencyPricesPage() {
 function MyAgencyPrices({ store }: { store: AccessStore }) {
   const [data, setData] = useState<MyPrices | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [savingCode, setSavingCode] = useState("");
+  const [savingKey, setSavingKey] = useState("");
   const [error, setError] = useState("");
 
   function apply(value: MyPrices) {
     setData(value);
-    setDrafts(Object.fromEntries((value.items ?? []).filter(item => item.type === "service").map(item => [item.code, toText(item.saleCents)])));
+    setDrafts(Object.fromEntries((value.items ?? []).filter(item => item.type !== "customs").map(item => [key(item), toText(item.saleCents)])));
   }
   useEffect(() => {
     let active = true;
@@ -286,22 +286,58 @@ function MyAgencyPrices({ store }: { store: AccessStore }) {
     return () => { active = false; };
   }, [store.id]);
 
+  const itemLabel = (item: MyItem) => item.type === "charge" && item.unit === "recipient"
+    ? `${item.label} · ${item.municipalityName || "Resto de municipios"}` : item.label;
+
   async function save(item: MyItem) {
-    const cents = toCents(drafts[item.code] ?? "");
-    if (cents === null || Number.isNaN(cents)) return setError(`Escribe un precio válido para ${item.label}.`);
-    if (cents < item.parentCents) return setError(`No puedes vender ${item.label} por debajo de ${money(item.parentCents)}, el precio de ${data?.parentName}.`);
-    setSavingCode(item.code);
+    const cents = toCents(drafts[key(item)] ?? "");
+    if (cents === null || Number.isNaN(cents)) return setError(`Escribe un precio válido para ${itemLabel(item)}.`);
+    if (cents < item.parentCents) return setError(`No puedes cobrar ${itemLabel(item)} por debajo de ${money(item.parentCents)}, el precio de ${data?.parentName}.`);
+    setSavingKey(key(item));
     setError("");
-    const { data: value, error: cause } = await supabase.rpc("set_my_agency_service_price", { p_child: store.id, p_code: item.code, p_cents: cents });
-    setSavingCode("");
+    const { data: value, error: cause } = await supabase.rpc(item.type === "charge" ? "set_my_agency_charge_price" : "set_my_agency_service_price",
+      { p_child: store.id, p_code: item.code, p_cents: cents });
+    setSavingKey("");
     if (cause) return setError(cause.message);
     apply(value as MyPrices);
-    toast.success(`Precio de ${item.label} guardado.`);
+    toast.success(`Precio de ${itemLabel(item)} guardado.`);
   }
 
   const items = data?.items ?? [];
+  const priceTable = (title: string, rows: MyItem[]) => <section className="overflow-x-auto rounded-2xl border border-slate-200 bg-white" aria-label={title}>
+    <table className="w-full min-w-[40rem] text-left text-sm">
+      <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+        <tr><th className={th}>{title}</th><th className={th + " text-right"}>Precio de {data?.parentName}</th><th className={th}>Tu precio (USD)</th>
+          <th className={th + " text-right"}>Tu ganancia</th><th className={th}></th></tr>
+      </thead>
+      <tbody>
+        {rows.map(item => {
+          const id = key(item);
+          const cents = toCents(drafts[id] ?? "");
+          const valid = cents !== null && !Number.isNaN(cents);
+          const below = valid && cents < item.parentCents;
+          const dirty = (drafts[id] ?? "") !== toText(item.saleCents);
+          return <tr key={id} className="border-t border-slate-100 align-top">
+            <td className="px-4 py-2 font-semibold">{itemLabel(item)}<span className="ml-1 text-xs font-normal text-slate-500">
+              {item.type === "charge" ? chargeUnitLabel(item.unit) : unitLabel[item.unit]}</span></td>
+            <td className="px-4 py-2 text-right text-slate-600"><span className="inline-flex items-center gap-1"><Lock size={12} aria-hidden="true" />{money(item.parentCents)}</span></td>
+            <td className="px-4 py-2">
+              <input className={input + (below ? " border-red-400" : "")} inputMode="decimal" disabled={!data?.canEdit} value={drafts[id] ?? ""}
+                aria-label={`Tu precio de ${itemLabel(item)}`} aria-invalid={below}
+                onChange={e => setDrafts(current => ({ ...current, [id]: e.target.value }))} />
+              {below && <span className="mt-1 block text-xs font-semibold text-red-700">No puede ser menor que {money(item.parentCents)}.</span>}
+            </td>
+            <td className={"px-4 py-2 text-right font-bold " + (below ? "text-red-700" : "text-emerald-700")}>{valid ? money(cents - item.parentCents) : "—"}</td>
+            <td className="px-4 py-2">{data?.canEdit && <button type="button" className={buttonDark} disabled={!dirty || below || savingKey === id}
+              onClick={() => void save(item)}>{savingKey === id ? "Guardando…" : "Guardar"}</button>}</td>
+          </tr>;
+        })}
+      </tbody>
+    </table>
+  </section>;
   const services = items.filter(item => item.type === "service");
-  const charges = items.filter(item => item.type === "charge");
+  const deliveries = items.filter(item => item.type === "charge" && item.unit === "recipient");
+  const perInvoice = items.filter(item => item.type === "charge" && item.unit !== "recipient");
   return <main className="mx-auto max-w-5xl space-y-5 p-4 pb-24 sm:p-6">
     <header>
       <p className="text-xs font-black uppercase tracking-[0.18em] text-sky-700">Facturación</p>
@@ -312,44 +348,15 @@ function MyAgencyPrices({ store }: { store: AccessStore }) {
     {!data ? !error && <p className="text-sm text-slate-500">Cargando precios…</p>
       : !data.linked ? <p className="text-sm text-slate-600">Esta agencia no está vinculada a una agencia principal.</p>
       : items.length === 0 ? <p className="text-sm text-slate-600">{data.parentName} todavía no ha publicado sus precios para agencias.</p> : <>
-      <section className="overflow-x-auto rounded-2xl border border-slate-200 bg-white" aria-label="Envíos">
-        <table className="w-full min-w-[40rem] text-left text-sm">
-          <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
-            <tr><th className={th}>Envío a Cuba</th><th className={th + " text-right"}>Precio de {data.parentName}</th><th className={th}>Tu precio (USD)</th>
-              <th className={th + " text-right"}>Tu ganancia</th><th className={th}></th></tr>
-          </thead>
-          <tbody>
-            {services.map(item => {
-              const cents = toCents(drafts[item.code] ?? "");
-              const valid = cents !== null && !Number.isNaN(cents);
-              const below = valid && cents < item.parentCents;
-              const dirty = (drafts[item.code] ?? "") !== toText(item.saleCents);
-              return <tr key={item.code} className="border-t border-slate-100 align-top">
-                <td className="px-4 py-2 font-semibold">{item.label}<span className="ml-1 text-xs font-normal text-slate-500">{unitLabel[item.unit]}</span></td>
-                <td className="px-4 py-2 text-right text-slate-600"><span className="inline-flex items-center gap-1"><Lock size={12} aria-hidden="true" />{money(item.parentCents)}</span></td>
-                <td className="px-4 py-2">
-                  <input className={input + (below ? " border-red-400" : "")} inputMode="decimal" disabled={!data.canEdit} value={drafts[item.code] ?? ""}
-                    aria-label={`Tu precio de ${item.label}`} aria-invalid={below}
-                    onChange={e => setDrafts(current => ({ ...current, [item.code]: e.target.value }))} />
-                  {below && <span className="mt-1 block text-xs font-semibold text-red-700">No puede ser menor que {money(item.parentCents)}.</span>}
-                </td>
-                <td className={"px-4 py-2 text-right font-bold " + (below ? "text-red-700" : "text-emerald-700")}>{valid ? money(cents - item.parentCents) : "—"}</td>
-                <td className="px-4 py-2">{data.canEdit && <button type="button" className={buttonDark} disabled={!dirty || below || savingCode === item.code}
-                  onClick={() => void save(item)}>{savingCode === item.code ? "Guardando…" : "Guardar"}</button>}</td>
-              </tr>;
-            })}
-          </tbody>
-        </table>
-      </section>
-      {charges.length > 0 && <section className="rounded-2xl border border-slate-200 bg-white p-4" aria-label="Cargos">
-        <h2 className="text-sm font-black text-slate-900">Cargos de {data.parentName}</h2>
-        <ul className="mt-2 divide-y divide-slate-100 text-sm">
-          {charges.map(item => <li key={item.code} className="flex justify-between py-2"><span>{item.label} <span className="text-xs text-slate-500">{chargeUnitLabel(item.unit)}</span></span>
-            <span className="font-semibold">{money(item.parentCents)}</span></li>)}
-        </ul>
-        <p className="mt-2 text-xs text-slate-500">Se añaden solos en tus facturas. Pon tu precio (nunca menor) en Facturación → Cargos automáticos.</p>
-      </section>}
-      <p className="text-xs text-slate-500">Tu precio cambia todas tus tarifas a Cuba de ese servicio. Si quieres precios distintos por provincia, edítalos en tus tarifas de envío; nunca pueden quedar por debajo del precio de {data.parentName}.
+      {services.length > 0 && priceTable("Envío a Cuba", services)}
+      {deliveries.length > 0 && <>
+        {priceTable("Delivery", deliveries)}
+        <p className="-mt-3 text-xs text-slate-500">El delivery se añade solo en tus facturas, una vez por destinatario en Cuba con envíos: el de su municipio si tiene uno
+          (p. ej. Isla de la Juventud) y, si no, el de resto de municipios. {data.parentName} te cobra su precio por cada entrega.</p>
+      </>}
+      {perInvoice.length > 0 && priceTable("Cargos por factura", perInvoice)}
+      <p className="text-xs text-slate-500">Tu precio de envío cambia todas tus tarifas a Cuba de ese servicio. Si quieres precios distintos por provincia, edítalos en tus tarifas de envío; nunca pueden quedar por debajo del precio de {data.parentName}.
+        Tus cargos propios (p. ej. un cargo por servicio en cada factura) se ponen en Facturación → Cargos automáticos.
         {!data.canEdit && " Solo el dueño o un administrador puede cambiar los precios."}</p>
     </>}
   </main>;
