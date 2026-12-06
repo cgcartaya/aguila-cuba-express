@@ -1,7 +1,7 @@
 "use client";
 
-import { Network, Receipt, RefreshCw, Search, Settings2, Tags, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { Network, Plane, Receipt, RefreshCw, Search, Settings2, Ship, Tags, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import BillingGate from "@/components/admin/shipping/BillingGate";
 import FolioPackagesPanel from "@/components/admin/billing/FolioPackagesPanel";
 import { AgencyOverridesDialog, PriceListDialog } from "@/components/admin/billing/AgencyPrices";
@@ -39,7 +39,10 @@ const money = (cents: number | null | undefined) =>
 const folioNumber = (value: number) => "#" + String(value).padStart(6, "0");
 const input = "w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm";
 const button = "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50";
+const primaryButton = "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-[#061b3a] px-3 text-sm font-bold text-white hover:bg-slate-800";
 const PAGE = 50;
+const AGENCY_PAGE = 10;
+const normalizeSearch = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es").trim();
 
 export default function ChildAgenciesPage() {
   return <BillingGate unavailable="Agencias hijas no está disponible para esta agencia o tu usuario.">
@@ -51,6 +54,9 @@ function ChildAgencies({ parent }: { parent: AccessStore }) {
   const [from, setFrom] = useState("");
   const [until, setUntil] = useState("");
   const [agencies, setAgencies] = useState<AgencySummary[] | null>(null);
+  const [agencySearch, setAgencySearch] = useState("");
+  const [agencyPage, setAgencyPage] = useState(0);
+  const invoiceHeading = useRef<HTMLHeadingElement>(null);
   const [agencyFilter, setAgencyFilter] = useState("");
   const [status, setStatus] = useState<"" | "pending" | "sent">("pending");
   const [search, setSearch] = useState("");
@@ -83,7 +89,7 @@ function ChildAgencies({ parent }: { parent: AccessStore }) {
       p_status: status || null, p_search: query || null, p_limit: PAGE, p_offset: page * PAGE,
     }).then(({ data, error: cause }) => {
       if (!active) return;
-      if (cause) { setError(cause.message); setRows([]); return; }
+      if (cause) { setError(cause.message); setRows([]); setTotal(0); return; }
       const value = data as { total: number; rows: FolioRow[] };
       setRows(value.rows ?? []);
       setTotal(value.total ?? 0);
@@ -98,114 +104,187 @@ function ChildAgencies({ parent }: { parent: AccessStore }) {
 
   const refresh = () => { setRows(null); setReload(value => value + 1); };
 
+  const agencyTerm = normalizeSearch(agencySearch);
+  const matchingAgencies = (agencies ?? []).filter(item =>
+    [item.name, item.domain, item.slug].some(value => normalizeSearch(value ?? "").includes(agencyTerm)));
+  const visibleAgencyPage = Math.min(agencyPage, Math.max(0, Math.ceil(matchingAgencies.length / AGENCY_PAGE) - 1));
+  const agencyOffset = visibleAgencyPage * AGENCY_PAGE;
+  const activeAgency = agencies?.find(item => item.storeId === agencyFilter);
+  const agencyColumns = [
+    { label: "Facturas", value: (item: AgencySummary) => item.folios },
+    { label: "Facturado", value: (item: AgencySummary) => money(item.totalCents) },
+    { label: `Parte de ${parent.name}`, value: (item: AgencySummary) => money(item.parentCents), tone: "text-emerald-800" },
+    { label: "Bultos en SolvedCargo", value: (item: AgencySummary) => `${item.packagesSent} de ${item.packages}` },
+    { label: "Saldo pendiente", detail: "Todo el historial", value: (item: AgencySummary) => money(item.balanceCents), tone: "text-amber-900" },
+  ];
+
+  const agencyActions = (item: AgencySummary) => <div className="flex flex-wrap gap-2">
+    <button type="button" className={primaryButton} onClick={() => {
+      if (agencyFilter !== item.storeId || page !== 0) setRows(null);
+      setAgencyFilter(item.storeId);
+      setPage(0);
+      invoiceHeading.current?.focus({ preventScroll: true });
+      invoiceHeading.current?.scrollIntoView({ block: "start" });
+    }}>Ver sus facturas</button>
+    <button type="button" className={button} onClick={() => setFeesFor(item)}><Settings2 size={16} aria-hidden="true" />Precios</button>
+    <button type="button" className={button} onClick={() => setStatementFor(item)}><Receipt size={16} aria-hidden="true" />Estado de cuenta</button>
+  </div>;
+
+  const agencyIdentity = (item: AgencySummary) => <div className="flex min-w-0 items-center gap-3">
+    {/* eslint-disable-next-line @next/next/no-img-element */}
+    {item.logoUrl && <img src={item.logoUrl} alt="" className="h-10 w-10 shrink-0 rounded-lg object-contain" />}
+    <div className="min-w-0">
+      <p className="break-words font-black text-slate-950">{item.name}</p>
+      <p className="break-all text-xs font-normal text-slate-600">{item.domain}{!item.isActive && " · Inactiva"}</p>
+    </div>
+  </div>;
+
   return <main className="mx-auto max-w-7xl space-y-5 p-4 pb-24 sm:p-6">
     <header className="flex flex-wrap items-end justify-between gap-3">
       <div>
         <p className="text-xs font-black uppercase tracking-[0.18em] text-sky-700">Facturación</p>
-        <h1 className="flex items-center gap-2 text-2xl font-black text-slate-950"><Network size={24} aria-hidden="true" />Agencias hijas</h1>
-        <p className="text-sm text-slate-500">Facturas de tus agencias, tu parte de cada una y los bultos para pasar a tu proveedor.</p>
+        <h1 className="flex items-center gap-2 text-3xl font-black text-slate-950"><Network size={24} aria-hidden="true" />Agencias hijas</h1>
+        <p className="text-sm text-slate-500">Facturas, bultos y saldos de tus agencias.</p>
       </div>
-      <div className="flex flex-wrap items-end gap-2">
-        <label className="text-xs font-bold text-slate-600">Desde<input type="date" className={input} value={from} onChange={e => { setFrom(e.target.value); setPage(0); }} /></label>
-        <label className="text-xs font-bold text-slate-600">Hasta<input type="date" className={input} value={until} onChange={e => { setUntil(e.target.value); setPage(0); }} /></label>
-        <button type="button" className={button} onClick={refresh}><RefreshCw size={16} aria-hidden="true" />Actualizar</button>
-        <button type="button" className={button} onClick={() => setPriceList(true)}><Tags size={16} aria-hidden="true" />Precios para agencias</button>
-      </div>
+      <button type="button" className={button} onClick={() => setPriceList(true)}><Tags size={16} aria-hidden="true" />Precios para agencias</button>
     </header>
+    <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <label className="text-xs font-bold text-slate-600">Desde<input type="date" className={input} value={from} onChange={e => { setFrom(e.target.value); setPage(0); }} /></label>
+      <label className="text-xs font-bold text-slate-600">Hasta<input type="date" className={input} value={until} onChange={e => { setUntil(e.target.value); setPage(0); }} /></label>
+      <button type="button" className={primaryButton} onClick={refresh}><RefreshCw size={16} aria-hidden="true" />Actualizar</button>
+    </div>
 
     {error && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{error}</p>}
 
     <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Totales">
-      <Stat label="Facturas" value={String(totals.folios)} />
-      <Stat label="Facturado por las agencias" value={money(totals.totalCents)} />
-      <Stat label={`Parte de ${parent.name}`} value={money(totals.parentCents)} highlight />
-      <Stat label="Bultos sin pasar a SolvedCargo" value={String(totals.pending)} />
+      <Stat label="Facturas del período" value={agencies ? String(totals.folios) : "—"} />
+      <Stat label="Facturado por las agencias" value={agencies ? money(totals.totalCents) : "—"} />
+      <Stat label={`Parte de ${parent.name}`} value={agencies ? money(totals.parentCents) : "—"} tone="emerald" />
+      <Stat label="Bultos por pasar a SolvedCargo" value={agencies ? String(totals.pending) : "—"} tone="amber" />
     </section>
 
     <ChildPackages parentId={parent.id} childId={agencyFilter} from={from} until={until} reload={reload}
       agencyName={agencies?.find(item => item.storeId === agencyFilter)?.name} />
 
-    <section aria-label="Agencias" className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-      {agencies === null ? <p className="text-sm text-slate-500">Cargando agencias…</p>
-        : agencies.length === 0 ? <p className="text-sm text-slate-500">Todavía no tienes agencias hijas vinculadas.</p>
-        : agencies.map(item => <article key={item.storeId} className={"rounded-2xl border bg-white p-4 " + (agencyFilter === item.storeId ? "border-sky-500 ring-2 ring-sky-100" : "border-slate-200")}>
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <h2 className="truncate text-lg font-black text-slate-950">{item.name}</h2>
-              <p className="truncate text-xs text-slate-500">{item.domain}{!item.isActive && " · inactiva"}</p>
+    <section aria-labelledby="agency-summary-title" className="space-y-3">
+      <h2 id="agency-summary-title" className="text-lg font-black text-slate-950">Resumen por agencia</h2>
+      {agencies === null ? <p role="status" className="text-sm text-slate-600">Cargando agencias…</p>
+        : agencies.length === 0 ? <p className="rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600">No hay agencias para mostrar.</p>
+        : agencies.length === 1 ? <article className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="grid gap-4 xl:grid-cols-[minmax(10rem,1fr)_3fr]">
+            {agencyIdentity(agencies[0])}
+            <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+              {agencyColumns.map(column => <div key={column.label}>
+                <dt className="text-xs font-semibold text-slate-600">
+                  {column.label}{column.detail && <span className="block font-normal">{column.detail}</span>}
+                </dt>
+                <dd className={`text-lg font-black tabular-nums ${column.tone ?? "text-slate-950"}`}>{column.value(agencies[0])}</dd>
+              </div>)}
+            </dl>
+          </div>
+          {agencyActions(agencies[0])}
+        </article> : <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div className="border-b border-slate-100 p-4">
+            <label className="block max-w-sm text-xs font-bold text-slate-700">Buscar agencia
+              <input type="search" className={input} value={agencySearch} placeholder="Nombre o dominio" onChange={e => {
+                setAgencySearch(e.target.value);
+                setAgencyPage(0);
+              }} />
+            </label>
+          </div>
+          {matchingAgencies.length ? <div className="overflow-x-auto" role="region" aria-label="Resumen de agencias" tabIndex={0}>
+            <table className="w-full min-w-[56rem] text-left text-sm">
+              <thead className="bg-slate-50 text-xs text-slate-700"><tr>
+                <th scope="col" className="px-4 py-3">Agencia</th>
+                {agencyColumns.map(column => <th key={column.label} scope="col" className="px-3 py-3 text-right">
+                  {column.label}{column.detail && <span className="block font-normal">{column.detail}</span>}
+                </th>)}
+                <th scope="col" className="px-4 py-3">Acciones</th>
+              </tr></thead>
+              <tbody className="divide-y divide-slate-100">
+                {matchingAgencies.slice(agencyOffset, agencyOffset + AGENCY_PAGE).map(item => <tr key={item.storeId}
+                  className={agencyFilter === item.storeId ? "bg-sky-50" : "hover:bg-slate-50"}>
+                  <th scope="row" className="min-w-40 px-4 py-3">{agencyIdentity(item)}</th>
+                  {agencyColumns.map(column => <td key={column.label}
+                    className={`whitespace-nowrap px-3 py-3 text-right font-bold tabular-nums ${column.tone ?? "text-slate-900"}`}>{column.value(item)}</td>)}
+                  <td className="min-w-64 px-4 py-3">{agencyActions(item)}</td>
+                </tr>)}
+              </tbody>
+            </table>
+          </div> : <p role="status" className="p-5 text-sm text-slate-600">No hay agencias que coincidan con la búsqueda.</p>}
+          {matchingAgencies.length > AGENCY_PAGE && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-4 py-3 text-sm">
+            <span>{agencyOffset + 1}–{Math.min(agencyOffset + AGENCY_PAGE, matchingAgencies.length)} de {matchingAgencies.length} agencias</span>
+            <div className="flex gap-2">
+              <button type="button" className={button} disabled={visibleAgencyPage === 0} onClick={() => setAgencyPage(visibleAgencyPage - 1)}>Anterior</button>
+              <button type="button" className={button} disabled={agencyOffset + AGENCY_PAGE >= matchingAgencies.length} onClick={() => setAgencyPage(visibleAgencyPage + 1)}>Siguiente</button>
             </div>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            {item.logoUrl && <img src={item.logoUrl} alt="" className="h-10 w-10 rounded-lg object-contain" />}
-          </div>
-          <dl className="mt-3 grid grid-cols-2 gap-2 text-sm">
-            <div><dt className="text-xs text-slate-500">Facturas</dt><dd className="font-bold">{item.folios}</dd></div>
-            <div><dt className="text-xs text-slate-500">Facturado</dt><dd className="font-bold">{money(item.totalCents)}</dd></div>
-            <div><dt className="text-xs text-slate-500">Parte de {parent.name}</dt><dd className="font-black text-emerald-700">{money(item.parentCents)}</dd></div>
-            <div><dt className="text-xs text-slate-500">Bultos en SolvedCargo</dt><dd className="font-bold">{item.packagesSent} / {item.packages}</dd></div>
-            <div className="col-span-2"><dt className="text-xs text-slate-500">Saldo pendiente (todo el historial)</dt>
-              <dd className={"font-black " + (Number(item.balanceCents) > 0 ? "text-amber-800" : "text-emerald-700")}>{money(item.balanceCents)}</dd></div>
-          </dl>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" className={button} onClick={() => { setAgencyFilter(agencyFilter === item.storeId ? "" : item.storeId); setPage(0); }}>
-              {agencyFilter === item.storeId ? "Ver todas" : "Ver sus facturas"}</button>
-            <button type="button" className={button} onClick={() => setFeesFor(item)}><Settings2 size={16} aria-hidden="true" />Precios de esta agencia</button>
-            <button type="button" className={button} onClick={() => setStatementFor(item)}><Receipt size={16} aria-hidden="true" />Estado de cuenta</button>
-          </div>
-        </article>)}
+          </div>}
+        </div>}
     </section>
 
-    <section className="rounded-2xl border border-slate-200 bg-white" aria-label="Facturas de las agencias">
-      <div className="flex flex-wrap items-end gap-2 border-b border-slate-100 p-4">
-        <label className="text-xs font-bold text-slate-600">Agencia
-          <select className={input} value={agencyFilter} onChange={e => { setAgencyFilter(e.target.value); setPage(0); }}>
-            <option value="">Todas</option>
-            {(agencies ?? []).map(item => <option key={item.storeId} value={item.storeId}>{item.name}</option>)}
-          </select></label>
-        <label className="text-xs font-bold text-slate-600">SolvedCargo
-          <select className={input} value={status} onChange={e => { setStatus(e.target.value as typeof status); setPage(0); }}>
-            <option value="pending">Pendientes de pasar</option>
-            <option value="sent">Ya pasadas</option>
-            <option value="">Todas</option>
-          </select></label>
-        <form className="flex min-w-[16rem] flex-1 items-end gap-2" onSubmit={e => { e.preventDefault(); setQuery(search.trim()); setPage(0); }}>
-          <label className="flex-1 text-xs font-bold text-slate-600">Buscar
-            <input className={input} value={search} onChange={e => setSearch(e.target.value)} placeholder="Cliente, destinatario, folio, código o HAWB" /></label>
-          <button type="submit" className={button}><Search size={16} aria-hidden="true" />Buscar</button>
-        </form>
-      </div>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[60rem] text-left text-sm">
-          <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
-            <tr><th className="px-4 py-2">Agencia</th><th className="px-4 py-2">Folio</th><th className="px-4 py-2">Fecha</th>
-              <th className="px-4 py-2">Cliente</th><th className="px-4 py-2">Destinatario</th><th className="px-4 py-2 text-right">Total</th>
-              <th className="px-4 py-2 text-right">Parte de {parent.name}</th><th className="px-4 py-2 text-center">Bultos en SolvedCargo</th></tr>
-          </thead>
-          <tbody>
-            {rows === null ? <tr><td colSpan={8} className="px-4 py-6 text-center text-slate-500">Cargando…</td></tr>
-              : rows.length === 0 ? <tr><td colSpan={8} className="px-4 py-6 text-center text-slate-500">No hay facturas con estos filtros.</td></tr>
-              : rows.map(row => <tr key={row.id} className="cursor-pointer border-t border-slate-100 hover:bg-sky-50/50" onClick={() => setOpenFolio(row.id)}>
-                <td className="px-4 py-2 font-bold">{row.agencyName}</td>
-                <td className="px-4 py-2 font-mono">{folioNumber(row.folio)}</td>
-                <td className="px-4 py-2">{row.issuedOn}</td>
-                <td className="px-4 py-2">{row.customerName}</td>
-                <td className="px-4 py-2 text-slate-600">{row.recipients || "—"}</td>
-                <td className="px-4 py-2 text-right">{money(row.totalCents)}</td>
-                <td className="px-4 py-2 text-right font-bold text-emerald-700">{money(row.parentCents)}</td>
-                <td className="px-4 py-2 text-center">
-                  <span className={"rounded-full px-2 py-0.5 text-xs font-bold " + (row.packages > 0 && row.packagesSent === row.packages
-                    ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800")}>{row.packagesSent} / {row.packages}</span>
-                </td>
-              </tr>)}
-          </tbody>
-        </table>
-      </div>
-      {total > PAGE && <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3 text-sm">
-        <span>{page * PAGE + 1}–{Math.min(total, (page + 1) * PAGE)} de {total}</span>
-        <div className="flex gap-2">
-          <button type="button" className={button} disabled={page === 0} onClick={() => setPage(value => value - 1)}>Anterior</button>
-          <button type="button" className={button} disabled={(page + 1) * PAGE >= total} onClick={() => setPage(value => value + 1)}>Siguiente</button>
+    <section aria-labelledby="child-invoices-title" className="space-y-3">
+      <h2 id="child-invoices-title" ref={invoiceHeading} tabIndex={-1} className="scroll-mt-24 text-lg font-black text-slate-950">
+        {activeAgency ? `Facturas de ${activeAgency.name}` : "Facturas de agencias hijas"}
+      </h2>
+      <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex flex-wrap items-end gap-2 border-b border-slate-100 p-4">
+          <label className="text-xs font-bold text-slate-600">Agencia
+            <select className={input} value={agencyFilter} onChange={e => { setAgencyFilter(e.target.value); setPage(0); }}>
+              <option value="">Todas</option>
+              {(agencies ?? []).map(item => <option key={item.storeId} value={item.storeId}>{item.name}</option>)}
+            </select></label>
+          <label className="text-xs font-bold text-slate-600">SolvedCargo
+            <select className={input} value={status} onChange={e => { setStatus(e.target.value as typeof status); setPage(0); }}>
+              <option value="pending">Pendientes de pasar</option>
+              <option value="sent">Ya pasadas</option>
+              <option value="">Todas</option>
+            </select></label>
+          <form className="flex min-w-0 basis-full items-end gap-2 sm:flex-1" onSubmit={e => { e.preventDefault(); setQuery(search.trim()); setPage(0); }}>
+            <label className="min-w-0 flex-1 text-xs font-bold text-slate-600">Buscar
+              <input className={input} value={search} onChange={e => setSearch(e.target.value)} placeholder="Cliente, destinatario, folio, código o HAWB" /></label>
+            <button type="submit" className={button}><Search size={16} aria-hidden="true" />Buscar</button>
+          </form>
         </div>
-      </div>}
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[60rem] text-left text-sm">
+            <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+              <tr><th className="px-4 py-2">Agencia</th><th className="px-4 py-2">Folio</th><th className="px-4 py-2">Fecha</th>
+                <th className="px-4 py-2">Cliente</th><th className="px-4 py-2">Destinatario</th><th className="px-4 py-2 text-right">Total</th>
+                <th className="px-4 py-2 text-right">Parte de {parent.name}</th><th className="px-4 py-2 text-center">Bultos en SolvedCargo</th></tr>
+            </thead>
+            <tbody>
+              {rows === null ? <tr><td colSpan={8} className="px-4 py-6 text-center text-slate-500">Cargando…</td></tr>
+                : rows.length === 0 ? <tr><td colSpan={8} className="px-4 py-6 text-center text-slate-500">No hay facturas con estos filtros.</td></tr>
+                : rows.map(row => <tr key={row.id} className="border-t border-slate-100 hover:bg-sky-50/50">
+                  <td className="px-4 py-2 font-bold">{row.agencyName}</td>
+                  <td className="px-4 py-2">
+                    <button type="button" className="min-h-10 font-mono font-bold text-sky-900 underline-offset-4 hover:underline"
+                      onClick={() => setOpenFolio(row.id)} aria-label={`Ver folio ${folioNumber(row.folio)} de ${row.agencyName}`}>{folioNumber(row.folio)}</button>
+                  </td>
+                  <td className="px-4 py-2">{row.issuedOn}</td>
+                  <td className="px-4 py-2">{row.customerName}</td>
+                  <td className="px-4 py-2 text-slate-600">{row.recipients || "—"}</td>
+                  <td className="px-4 py-2 text-right">{money(row.totalCents)}</td>
+                  <td className="px-4 py-2 text-right font-bold text-emerald-700">{money(row.parentCents)}</td>
+                  <td className="px-4 py-2 text-center">
+                    {row.packages > row.packagesSent ? <span className="whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-900">
+                      {row.packages - row.packagesSent} por pasar
+                    </span> : <span className="whitespace-nowrap text-xs font-semibold text-slate-600">
+                      {row.packages ? `${row.packagesSent} enviados` : "Sin bultos"}
+                    </span>}
+                  </td>
+                </tr>)}
+            </tbody>
+          </table>
+        </div>
+        {rows !== null && total > PAGE && <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3 text-sm">
+          <span>{page * PAGE + 1}–{Math.min(total, (page + 1) * PAGE)} de {total}</span>
+          <div className="flex gap-2">
+            <button type="button" className={button} disabled={page === 0} onClick={() => setPage(value => value - 1)}>Anterior</button>
+            <button type="button" className={button} disabled={(page + 1) * PAGE >= total} onClick={() => setPage(value => value + 1)}>Siguiente</button>
+          </div>
+        </div>}
+      </div>
     </section>
 
     {openFolio && <ChildFolioDialog parentId={parent.id} parentName={parent.name} folioId={openFolio}
@@ -246,24 +325,35 @@ function ChildPackages({ parentId, childId, from, until, reload, agencyName }: {
   if (error) return <p role="alert" className="text-sm text-red-700">{error}</p>;
   if (!data) return null;
   const showAgencies = !childId && new Set(data.agencies.map(item => item.storeId)).size > 1;
-  return <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4" aria-label="Bultos y libras de las agencias">
+  return <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm" aria-label="Bultos y libras de las agencias">
     <div className="flex flex-wrap items-end justify-between gap-2">
       <div>
-        <h2 className="text-lg font-black text-slate-950">Bultos y libras {agencyName ? `de ${agencyName}` : "de las agencias"}</h2>
+        <h2 className="text-lg font-black text-slate-950">Bultos y libras {agencyName ? `de ${agencyName}` : "del período"}</h2>
         <p className="text-xs text-slate-500">Cada caja, batería o bicicleta cuenta como un bulto aparte; el embalaje y los aranceles no son bultos. Usa las fechas de arriba.</p>
       </div>
-      <p className="text-sm font-bold text-slate-700">{data.packages} bultos · {pounds(data.weightLb)} · {data.folios} facturas</p>
     </div>
     {data.modes.length === 0 ? <p className="text-sm text-slate-500">No hay envíos en este período.</p> : <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      {data.modes.map(item => <div key={item.mode} className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-        <p className="text-sm font-black text-slate-900">{modeLabels[item.mode] ?? item.mode}</p>
+      {data.modes.map(item => <div key={item.mode} className="rounded-2xl border border-sky-100 bg-sky-50 p-4">
+        <p className="flex items-center gap-2 text-sm font-black text-slate-900">
+          {item.mode === "air" && <Plane size={18} aria-hidden="true" />}
+          {item.mode === "sea" && <Ship size={18} aria-hidden="true" />}
+          {modeLabels[item.mode] ?? item.mode}
+        </p>
         <p className="mt-1 text-2xl font-black tabular-nums">{item.packages} bultos</p>
         <p className="text-lg font-bold tabular-nums text-slate-700">{pounds(item.weightLb)}</p>
         <p className="mt-1 text-xs text-slate-500">{item.folios} facturas{Number(item.billedLb) > 0 && Number(item.billedLb) !== Number(item.weightLb)
           ? ` · cobradas ${pounds(item.billedLb)} (el peso de los bultos no coincide)` : ""}</p>
       </div>)}
+      <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+        <p className="text-sm font-black text-slate-900">Total</p>
+        <p className="mt-1 text-2xl font-black tabular-nums">{data.packages} bultos</p>
+        <p className="text-lg font-bold tabular-nums text-slate-700">{pounds(data.weightLb)}</p>
+        <p className="mt-1 text-xs text-slate-600">{data.folios} facturas</p>
+      </div>
     </div>}
-    {showAgencies && <div className="overflow-x-auto">
+    {showAgencies && <details>
+      <summary className="cursor-pointer py-2 text-sm font-bold text-sky-900">Desglose de bultos por agencia</summary>
+      <div className="overflow-x-auto">
       <table className="w-full text-left text-sm">
         <thead className="text-xs uppercase tracking-wide text-slate-500">
           <tr><th className="py-2 pr-3">Agencia</th><th className="py-2 pr-3">Vía</th><th className="py-2 pr-3 text-right">Facturas</th>
@@ -277,14 +367,20 @@ function ChildPackages({ parentId, childId, from, until, reload, agencyName }: {
           </tr>)}
         </tbody>
       </table>
-    </div>}
+      </div>
+    </details>}
   </section>;
 }
 
-function Stat({ label, value, highlight = false }: { label: string; value: string; highlight?: boolean }) {
-  return <div className={"rounded-2xl border p-4 " + (highlight ? "border-emerald-200 bg-emerald-50" : "border-slate-200 bg-white")}>
-    <p className="text-xs font-bold text-slate-500">{label}</p>
-    <p className={"mt-1 text-2xl font-black " + (highlight ? "text-emerald-800" : "text-slate-950")}>{value}</p>
+function Stat({ label, value, tone = "neutral" }: { label: string; value: string; tone?: "neutral" | "emerald" | "amber" }) {
+  const colors = {
+    neutral: "border-slate-200 bg-white text-slate-950",
+    emerald: "border-emerald-200 bg-emerald-50 text-emerald-900",
+    amber: "border-amber-200 bg-amber-50 text-amber-900",
+  };
+  return <div className={`rounded-2xl border p-4 shadow-sm ${colors[tone]}`}>
+    <p className="text-xs font-bold">{label}</p>
+    <p className="mt-1 text-2xl font-black tabular-nums">{value}</p>
   </div>;
 }
 

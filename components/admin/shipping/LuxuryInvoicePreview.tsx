@@ -4,7 +4,7 @@ import EmptyState from "@/components/ui/EmptyState";
 import { SkeletonRows } from "@/components/ui/Skeleton";
 import { toast } from "@/lib/ui/toast";
 import Image from "next/image";
-import { FileSearch, FileText, Plus, Search } from "lucide-react";
+import { Ellipsis, FileSearch, FileText, Plus, Search } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
 import { supabase } from "@/lib/supabase";
 import LuxuryFolioControls, { easternToday, earliestFolioPaymentDate, publicPaymentMethods, type FolioSettings, folioIsClosed } from "./LuxuryFolioControls";
@@ -103,6 +103,7 @@ type FolioOption = { id: string; name: string; kind: "provider" | "method"; acti
 type PaymentDraft = { id: string; methodId: string; publicMethod: string; receivedOn: string; amount: string; reference: string };
 export type Folio = {
   agency?: "wf-cago";
+  payment_status?: keyof typeof paymentStatuses;
   document_details?: FolioDocumentDetails | null;
   is_test: boolean;
   revision: number;
@@ -141,6 +142,13 @@ type HistoryFilters = {
   search: string; from: string; to: string; providerId?: string; methodId?: string;
   serviceKind?: string; paymentStatus?: string; scope?: "test" | "all";
 };
+const paymentBadges = {
+  paid: { label: "Pagada", tone: "bg-emerald-100 text-emerald-900" },
+  partial: { label: "Parcial", tone: "bg-blue-100 text-blue-900" },
+  pending: { label: "Pendiente", tone: "bg-amber-100 text-amber-900" },
+  unrecorded: { label: "Sin registro", tone: "bg-slate-100 text-slate-700" },
+  cancelled: { label: "Cancelada", tone: "bg-red-100 text-red-900" },
+} as const;
 const emptyFilters: HistoryFilters = { search: "", from: "", to: "" };
 const historyPageSize = 15;
 const dateFormat = new Intl.DateTimeFormat("es-US", { dateStyle: "medium", timeZone: "America/New_York" });
@@ -536,7 +544,7 @@ export default function LuxuryInvoicePreview({
     setError("");
     try {
       const start = nextPage * historyPageSize;
-      let query = supabase.from("luxury_service_folios").select("id,folio,customer_id,customer_name,created_at,issued_on,customer_due_on,total_cents,lines,sender_contact,recipient_contacts,payments,paid_cents,payment_control,is_test,revision,cancelled_at,reopened_at,trip_id,document_details")
+      let query = supabase.from("luxury_service_folios").select("id,folio,customer_id,customer_name,created_at,issued_on,customer_due_on,total_cents,lines,sender_contact,recipient_contacts,payments,paid_cents,payment_control,payment_status,is_test,revision,cancelled_at,reopened_at,trip_id,document_details")
         .eq("store_id", picker.storeId);
       if (criteria.scope !== "all") query = query.eq("is_test", criteria.scope === "test");
       const search = criteria.search.trim();
@@ -887,9 +895,9 @@ export default function LuxuryInvoicePreview({
 
   return <div className="space-y-5">
     <header className="flex flex-wrap items-center justify-between gap-3 print:hidden">
-      <h1 className="text-3xl font-black text-[#061b3a]">{wf ? "Facturación" : "Facturas con folio"}</h1>
+      <h1 className="text-3xl font-black text-[#061b3a]">{history && !saved ? "Facturas con folio" : wf ? "Facturación" : "Facturas con folio"}</h1>
       <div className="flex flex-wrap gap-2">
-      {(saved || history) && <button type="button" className={button} onClick={() => { setSaved(null); setHistory(null); setError(""); }}>
+      {(saved || history) && <button type="button" className={history && !saved ? "rounded-xl bg-amber-800 px-4 py-2.5 font-bold text-white hover:bg-amber-900" : button} onClick={() => { setSaved(null); setHistory(null); setError(""); }}>
         <span className="inline-flex items-center gap-2"><Plus size={18} aria-hidden="true" />{editing || lines.length ? "Volver a la factura en curso" : "Nueva factura"}</span>
       </button>}
       {(!history || saved) && <button type="button" className={button} disabled={saving || loadingHistory} onClick={() => void loadHistory(history ? page : 0, appliedFilters)}>Historial de folios</button>}
@@ -950,9 +958,9 @@ export default function LuxuryInvoicePreview({
       <h2 className="pt-2 text-sm font-black uppercase tracking-wider text-slate-400 print:hidden">Vista de la factura impresa</h2>
       <CompactInvoice invoice={wf ? { ...saved, agency: "wf-cago" } : saved} />
     </> : history ? <section className="space-y-5" aria-label="Historial de folios">
-      <form className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4"
+      <form className="grid grid-cols-2 items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm lg:grid-cols-4"
         onSubmit={event => { event.preventDefault(); void loadHistory(0, filters); }}>
-        <label className="min-w-0 flex-[1_1_16rem] text-sm font-bold text-slate-700">
+        <label className="col-span-2 min-w-0 text-sm font-bold text-slate-700">
           Folio o cliente
           <span className="relative mt-1 block">
             <Search size={18} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-amber-800" />
@@ -999,57 +1007,81 @@ export default function LuxuryInvoicePreview({
             <option value="operational">Operativos</option><option value="test">De prueba</option><option value="all">Todos</option>
           </select>
         </label>
-        <button type="submit" disabled={loadingHistory} className="rounded-xl bg-amber-800 px-4 py-2.5 font-bold text-white disabled:opacity-50">Filtrar</button>
-        {(Object.values(filters).some(Boolean) || Object.values(appliedFilters).some(Boolean)) &&
-          <button type="button" disabled={loadingHistory} className="rounded-xl px-3 py-2.5 font-bold text-slate-700 underline"
-            onClick={() => { setFilters(emptyFilters); void loadHistory(0); }}>Limpiar</button>}
+        <div className="col-span-2 flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3 lg:col-span-4">
+          <button type="button" disabled={loadingHistory || (!Object.values(filters).some(Boolean) && !Object.values(appliedFilters).some(Boolean))}
+            className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            onClick={() => { setFilters(emptyFilters); void loadHistory(0); }}>Limpiar</button>
+          <button type="submit" disabled={loadingHistory} className="rounded-xl bg-amber-800 px-4 py-2.5 font-bold text-white hover:bg-amber-900 disabled:opacity-50">Filtrar</button>
+        </div>
       </form>
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white" aria-busy={loadingHistory}>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[70rem] text-left text-sm">
+      <div className="rounded-2xl border border-slate-200 bg-white shadow-sm" aria-busy={loadingHistory}>
+        <div className="overflow-x-auto rounded-t-2xl focus-visible:outline-2 focus-visible:outline-blue-700" role="region" aria-label="Lista de facturas" tabIndex={0}>
+          <table className="w-full min-w-[65rem] text-left text-sm">
             <caption className="sr-only">Facturas con folio</caption>
-            <thead className="bg-slate-100 text-slate-900"><tr>
-              <th scope="col" className="px-5 py-3.5">Folio</th>
-              <th scope="col" className="px-5 py-3.5">Cliente</th>
-              <th scope="col" className="px-5 py-3.5">Emisión</th>
-              <th scope="col" className="px-3 py-3.5">Conceptos</th>
-              <th scope="col" className="px-3 py-3.5">Proveedores</th>
-              <th scope="col" className="px-3 py-3.5">Formas de pago</th>
-              <th scope="col" className="px-5 py-3.5 text-right">Total (USD)</th>
-              <th scope="col" className="px-5 py-3.5 text-right">Pagado</th>
-              <th scope="col" className="px-5 py-3.5 text-right">Saldo registrado</th>
+            <thead className="border-b border-slate-200 bg-slate-50 text-[#061b3a]"><tr>
+              <th scope="col" className="px-4 py-4">Folio</th>
+              <th scope="col" className="px-4 py-4">Cliente</th>
+              <th scope="col" className="px-3 py-4">Emisión</th>
+              <th scope="col" className="px-3 py-4">Servicio y conceptos</th>
+              <th scope="col" className="px-3 py-4">Proveedor</th>
+              <th scope="col" className="px-3 py-4">Forma de pago</th>
+              <th scope="col" className="whitespace-nowrap px-3 py-4 text-right">Total (USD)</th>
+              <th scope="col" className="px-3 py-4 text-right">Pagado</th>
+              <th scope="col" className="px-3 py-4 text-right">Saldo registrado</th>
+              <th scope="col" className="px-4 py-4 text-right">Acciones</th>
             </tr></thead>
-            <tbody className="divide-y divide-slate-100">
-              {history.map(invoice => <tr key={invoice.id} className="hover:bg-amber-50/40">
-                <th scope="row" className="px-5 py-4 font-black tabular-nums text-[#061b3a]">{folioLabel(invoice.folio)}
-                  {invoice.is_test && <span className="block text-xs text-slate-600">De prueba</span>}
-                  {invoice.cancelled_at && <span className="block text-xs text-red-700">Cancelado</span>}
-                  <div className="mt-2 flex flex-wrap gap-x-3 gap-y-2 text-xs">
-                    <button type="button" className="text-blue-800 underline" onClick={() => {
-                      setQuickStatusAction(null);
-                      setSaved(invoice);
-                    }} aria-label={`Ver folio ${folioLabel(invoice.folio)}`}>Ver</button>
-                    {folioSettings && !invoice.is_test && !invoice.cancelled_at && <>
-                      {!folioIsClosed(invoice, folioSettings) && !editing && !lines.length && (
-                        <button type="button" className="text-blue-800 underline" onClick={() => startEdit(invoice)}>Editar</button>
-                      )}
-                      {folioSettings.canManage && <button type="button" className="text-red-800 underline" onClick={() => {
-                        setQuickStatusAction(folioIsClosed(invoice, folioSettings) ? "reopened" : "cancelled");
-                        setSaved(invoice);
-                      }}>{folioIsClosed(invoice, folioSettings) ? "Reabrir" : "Cancelar"}</button>}
-                    </>}
-                  </div>
-                </th>
-                <td className="px-5 py-4 font-medium text-slate-900">{invoice.customer_name}</td>
-                <td className="whitespace-nowrap px-5 py-4 text-slate-600">{folioPaymentDate(invoice.issued_on)}</td>
-                <td className="px-3 py-4"><HistoryValues values={invoice.lines.map(line => line.description)} /></td>
-                <td className="px-3 py-4"><HistoryValues values={invoice.lines.map(line => line.providerName)} /></td>
-                <td className="px-3 py-4"><HistoryValues preserveRepeated values={(invoice.payments ?? []).map(payment =>
-                  payment.methodName + " · " + currency.format(payment.cents / 100))} /></td>
-                <td className="whitespace-nowrap px-5 py-4 text-right font-black tabular-nums text-[#061b3a]">{currency.format(invoice.total_cents / 100)}</td>
-                <td className="whitespace-nowrap px-5 py-4 text-right">{invoice.payment_control ? currency.format((invoice.paid_cents ?? 0) / 100) : "—"}</td>
-                <td className="whitespace-nowrap px-5 py-4 text-right">{invoice.payment_control && !invoice.cancelled_at ? currency.format((invoice.total_cents - (invoice.paid_cents ?? 0)) / 100) : "—"}</td>
-              </tr>)}
+            <tbody className="divide-y divide-slate-200">
+              {history.map(invoice => {
+                const paid = invoice.paid_cents ?? 0;
+                const badge = paymentBadges[invoice.cancelled_at ? "cancelled" : invoice.payment_status ?? "unrecorded"];
+                const canChange = folioSettings && !invoice.is_test && !invoice.cancelled_at;
+                const closed = canChange ? folioIsClosed(invoice, folioSettings) : false;
+                const canEdit = canChange && !closed && !editing && !lines.length;
+                const canManage = canChange && folioSettings.canManage;
+                const folio = folioLabel(invoice.folio);
+                const menuId = `folio-actions-${invoice.id}`;
+
+                return <tr key={invoice.id} className="hover:bg-slate-50/80 focus-within:bg-slate-50/80">
+                  <th scope="row" className="px-4 py-4 font-black tabular-nums text-[#061b3a]">
+                    #{folio}
+                    {invoice.is_test && <span className="block text-xs font-semibold text-slate-600">De prueba</span>}
+                  </th>
+                  <td className="min-w-36 break-words px-4 py-4 font-semibold text-slate-900">{invoice.customer_name}</td>
+                  <td className="whitespace-nowrap px-3 py-4 text-slate-600">{folioPaymentDate(invoice.issued_on)}</td>
+                  <td className="px-3 py-4"><HistoryValues values={invoice.lines.map(line => line.description)}
+                    serviceLabels={invoice.lines.filter(line => line.kind === "shipment").map(line => line.description)} /></td>
+                  <td className="px-3 py-4"><HistoryValues values={invoice.lines.map(line => line.providerName)} /></td>
+                  <td className="px-3 py-4"><HistoryValues preserveRepeated values={(invoice.payments ?? []).map(payment =>
+                    payment.methodName + " · " + currency.format(payment.cents / 100))} /></td>
+                  <td className="whitespace-nowrap px-3 py-4 text-right tabular-nums">{currency.format(invoice.total_cents / 100)}</td>
+                  <td className="whitespace-nowrap px-3 py-4 text-right tabular-nums">{invoice.payment_control ? currency.format(paid / 100) : "—"}</td>
+                  <td className="whitespace-nowrap px-3 py-4 text-right">
+                    <div className="font-black tabular-nums text-[#061b3a]">
+                      {invoice.payment_control && !invoice.cancelled_at ? currency.format((invoice.total_cents - paid) / 100) : "—"}
+                    </div>
+                    <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-xs font-bold ${badge.tone}`}>{badge.label}</span>
+                  </td>
+                  <td className="px-4 py-4">
+                    <div className="flex justify-end gap-1.5">
+                      <button type="button" className="rounded-lg border border-slate-300 bg-white px-3 py-2 font-bold text-[#061b3a] hover:bg-slate-100"
+                        onClick={() => { setQuickStatusAction(null); setSaved(invoice); }} aria-label={`Ver folio ${folio}`}>Ver</button>
+                      {(canEdit || canManage) && <>
+                        <button type="button" className="rounded-lg border border-slate-300 bg-white p-2 text-[#061b3a] hover:bg-slate-100"
+                          popoverTarget={menuId} aria-label={`Más acciones del folio ${folio}`}><Ellipsis size={18} aria-hidden="true" /></button>
+                        <div id={menuId} popover="auto" role="group" aria-label={`Acciones del folio ${folio}`}
+                          className="w-max rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg supports-[position-area:block-end]:m-0 [position-area:block-end_span-inline-start] [position-try-fallbacks:flip-block]">
+                          {canEdit && <button type="button" className="block w-full rounded-lg px-3 py-2.5 text-left font-semibold hover:bg-slate-100"
+                            onClick={() => startEdit(invoice)}>Editar</button>}
+                          {canManage && <button type="button" className={`block w-full rounded-lg px-3 py-2.5 text-left font-semibold hover:bg-slate-100 ${closed ? "" : "text-red-800"}`}
+                            onClick={() => { setQuickStatusAction(closed ? "reopened" : "cancelled"); setSaved(invoice); }}>
+                            {closed ? "Reabrir factura" : "Cancelar factura"}
+                          </button>}
+                        </div>
+                      </>}
+                    </div>
+                  </td>
+                </tr>;
+              })}
             </tbody>
           </table>
         </div>
@@ -1059,8 +1091,8 @@ export default function LuxuryInvoicePreview({
               action={<button type="button" className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50" onClick={() => { setFilters(emptyFilters); void loadHistory(0); }}>Quitar filtros</button>} />
           : <EmptyState icon={FileText} className="m-4" title="Todavía no hay facturas" description="Las facturas que guardes aparecerán aquí, con su saldo y su estado."
               action={<button type="button" className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50" onClick={() => { setSaved(null); setHistory(null); setError(""); }}>Crear la primera factura</button>} />)}
-        {(page > 0 || hasMore) && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-5 py-3">
-          <span className="text-sm text-slate-600">Página {page + 1}</span>
+        {history.length > 0 && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-5 py-3">
+          <span className="text-sm text-slate-600">{page * historyPageSize + 1}–{page * historyPageSize + history.length} · Página {page + 1}</span>
           <div className="flex flex-wrap gap-2">
             {page > 0 && <button type="button" className={button} disabled={loadingHistory} onClick={() => void loadHistory(page - 1, appliedFilters)}>Anterior</button>}
             {hasMore && <button type="button" className={button} disabled={loadingHistory} onClick={() => void loadHistory(page + 1, appliedFilters)}>Siguiente</button>}
@@ -1676,13 +1708,15 @@ function ContactBlock({ label, contact }: { label: string; contact: PrintContact
   </section>;
 }
 
-function HistoryValues({ values, preserveRepeated = false }: { values: (string | null | undefined)[]; preserveRepeated?: boolean }) {
+function HistoryValues({ values, preserveRepeated = false, serviceLabels = [] }: { values: (string | null | undefined)[]; preserveRepeated?: boolean; serviceLabels?: string[] }) {
   const recorded = values.filter((value): value is string => Boolean(value));
   const distinct = preserveRepeated ? recorded : [...new Set(recorded)];
   if (!distinct.length) return <span className="text-slate-500">Sin registrar</span>;
 
   return <div className="min-w-28 max-w-56 space-y-1 break-words text-slate-700">
-    {distinct.slice(0, 2).map((value, index) => <p key={index}>{value}</p>)}
+    {distinct.slice(0, 2).map((value, index) => <p key={index}>
+      {serviceLabels.includes(value) ? <span className="inline-block rounded-md bg-blue-100 px-2 py-0.5 text-xs font-bold text-blue-900">{value}</span> : value}
+    </p>)}
     {distinct.length > 2 && <details>
       <summary className="cursor-pointer font-semibold text-blue-900">Ver {distinct.length - 2} más</summary>
       {distinct.slice(2).map((value, index) => <p key={index} className="mt-1">{value}</p>)}
