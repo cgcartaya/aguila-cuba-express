@@ -48,7 +48,7 @@ const STORE_PUBLIC_FIELDS = `
   created_at
 `
 
-const STORE_ADMIN_FIELDS = STORE_PUBLIC_FIELDS + ",module_economy_enabled,parent_store_id"
+const STORE_ADMIN_FIELDS = `${STORE_PUBLIC_FIELDS},module_economy_enabled,parent_store_id` as const
 
 export async function getStores(): Promise<Store[]> {
   const { data, error } = await supabase
