@@ -8,7 +8,8 @@
       "codex/wf-folio-provider-costs": false,
       "fix/child-agency-invoices": false,
       "fix/child-agency-isolation": false,
-      "fix/child-folio-solvedcargo-action": false
+      "fix/child-folio-solvedcargo-action": false,
+      "fix/recipient-edit-persistence": false
     }
   },
   "crons": [
