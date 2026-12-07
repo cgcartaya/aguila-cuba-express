@@ -1,13 +1,12 @@
 import { jsPDF } from "jspdf";
 import QRCode from "qrcode";
+import { getContrastTextColor, getSafeAccentOnWhite } from "../admin/theme";
 import { contact } from "../../components/landing/luxury/content";
 import {
-  folioDocumentInfo, folioDocumentNumber, folioIssueDate, folioLineDetails, folioMoney,
+  folioDocumentInfo, folioDocumentNumber, folioIssueDate, folioIssuerContact, folioLineDetails, folioMoney,
   folioPaymentDate, folioRecipientContact, folioRecipientGeography, folioShippingBlocks, folioTotals, type FolioDocument,
 } from "./folio-document";
 
-const navy = "#102743";
-const gold = "#A57318";
 const slate = "#42536A";
 const light = "#EDF1F5";
 const left = 36;
@@ -19,12 +18,17 @@ const documentText = (value: string) => value.normalize("NFC").replaceAll("→",
   .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200B}-\u{200F}\u{2060}]/gu, "")
   .replace(/[ \t]{2,}/g, " ").trim();
 
-export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint8Array, shareUrl?: string) {
+export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint8Array | null, shareUrl?: string) {
   const pdf = new jsPDF({ unit: "pt", format: "letter", compress: true });
   const number = folioDocumentNumber(invoice.folio);
   const info = folioDocumentInfo(invoice);
+  const { issuer } = invoice;
   const wf = invoice.agency === "wf-cago";
-  const company = wf ? "WF Cargo" : "Luxury Travel Point & Services LLC";
+  const standard = wf || Boolean(issuer);
+  const company = issuer?.name || (wf ? "WF Cargo" : "Luxury Travel Point & Services LLC");
+  const primary = issuer?.primary || "#102743";
+  const navy = getSafeAccentOnWhite(primary);
+  const gold = issuer?.secondary || "#A57318";
   pdf.setProperties({ title: `Factura ${company} · Folio ${number}` });
   let y = 0;
 
@@ -39,17 +43,22 @@ export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint
   }
 
   function header(firstPage: boolean) {
-    const logoHeight = firstPage ? 55 : 32;
-    const image = pdf.getImageProperties(logoPng);
-    const width = Math.min(110, logoHeight * image.width / image.height);
-    pdf.addImage(logoPng, "PNG", left, 33, width, width * image.height / image.width, "agency-logo");
+    if (logoPng) {
+      const logoHeight = firstPage ? 55 : 32;
+      const image = pdf.getImageProperties(logoPng);
+      const width = Math.min(110, logoHeight * image.width / image.height);
+      pdf.addImage(logoPng, "PNG", left, 33, width, width * image.height / image.width, "agency-logo");
+    }
     font(firstPage ? 12 : 10, true);
-    pdf.text(company, 299, 45, { align: "center" });
+    const companyLines = issuer ? wrap(company, 310) : [company];
+    pdf.text(companyLines, 299, 45, { align: "center" });
+    const contactTop = 60 + (companyLines.length - 1) * 14;
+    let contactRows = 0;
     if (firstPage) {
       font(8.5, false, slate);
-      const contactLines = wf ? ["wfcargoenviospsl.com"] : [contact.address, `Tel. y WhatsApp +1 ${contact.phone}`, contact.email, "www.LuxuryTravelPoint.com"];
-      contactLines
-        .forEach((line, index) => pdf.text(line, 299, 60 + index * 12, { align: "center" }));
+      const contactLines = issuer ? folioIssuerContact(issuer).flatMap(line => wrap(line, 310)) : wf ? ["wfcargoenviospsl.com"] : [contact.address, `Tel. y WhatsApp +1 ${contact.phone}`, contact.email, "www.LuxuryTravelPoint.com"];
+      contactRows = contactLines.length;
+      contactLines.forEach((line, index) => pdf.text(line, 299, contactTop + index * 12, { align: "center" }));
     }
     font(firstPage ? 16 : 12, true);
     pdf.text("FACTURA", right, 46, { align: "right" });
@@ -59,12 +68,12 @@ export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint
       font(9, false, slate);
       pdf.text((folioPaymentDate(invoice.issued_on) || folioIssueDate(invoice.created_at)), right, 78, { align: "right" });
       if (invoice.is_test) pdf.text("Folio de prueba", right, 92, { align: "right" });
-      if (info.travel && !wf) {
+      if (info.travel && !standard) {
         font(8, true);
         pdf.text("Seller of Travel · Registro ST46096", 299, 111, { align: "center" });
       }
     }
-    const divider = firstPage ? 122 : 73;
+    const divider = firstPage ? Math.max(122, contactTop + contactRows * 12) : Math.max(73, contactTop);
     pdf.setDrawColor(gold).setLineWidth(1).line(left, divider, right, divider);
     y = divider + 21;
   }
@@ -144,8 +153,8 @@ export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint
 
   function tableHeader() {
     ensure(42);
-    pdf.setFillColor(navy).rect(left, y - 12, bodyWidth, 22, "F");
-    font(8, true, "#FFFFFF");
+    pdf.setFillColor(primary).rect(left, y - 12, bodyWidth, 22, "F");
+    font(8, true, getContrastTextColor(primary));
     pdf.text("DESCRIPCIÓN", left + 8, y + 2);
     pdf.text("CANT.", 419, y + 2, { align: "right" });
     pdf.text("PRECIO", 489, y + 2, { align: "right" });
@@ -213,7 +222,7 @@ export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint
     totals.push(["Total pagado", info.paid]);
     if (!invoice.cancelled_at) totals.push(["Saldo pendiente", info.saldo]);
   }
-  const testQr = wf && invoice.is_test ? `WF Cargo · Factura de prueba · Folio ${number}` : undefined;
+  const testQr = invoice.is_test ? issuer?.origin || (wf ? `WF Cargo · Factura de prueba · Folio ${number}` : undefined) : undefined;
   const qrValue = shareUrl || testQr;
   ensure(Math.max(qrValue ? 85 : 0, 36 + totals.length * 15));
   const totalsStart = y;
@@ -229,8 +238,8 @@ export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint
   const totalsX = 365;
   pdf.setFillColor(light).roundedRect(totalsX - 10, y - 11, right - totalsX + 10, totals.length * 15 + 10, 4, 4, "F");
   for (const [label, amount] of totals) {
-    font(wf && (label === "Total USD" || label === "Saldo pendiente") ? 11 : 9.5,
-      label === "Total USD" || label === "Saldo pendiente" || (wf && label === "Total pagado"));
+    font(standard && (label === "Total USD" || label === "Saldo pendiente") ? 11 : 9.5,
+      label === "Total USD" || label === "Saldo pendiente" || (standard && label === "Total pagado"));
     pdf.text(label, totalsX, y);
     pdf.text(folioMoney(amount), right - 10, y, { align: "right" });
     y += 15;

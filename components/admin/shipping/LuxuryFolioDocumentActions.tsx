@@ -4,7 +4,7 @@ import { toast } from "@/lib/ui/toast";
 import { useEffect, useState, type FormEvent } from "react";
 import { supabase } from "@/lib/supabase";
 import {
-  folioDocumentInfo, folioDocumentNumber, folioDocumentPath, folioDocumentUrl, luxuryFolioLogo, wfFolioLogo,
+  folioDocumentInfo, folioDocumentNumber, folioDocumentPath, folioDocumentUrl, folioDocumentLogo, folioDocumentPrefix,
   type FolioDocumentDetails,
 } from "@/lib/luxury/folio-document";
 import type { Folio } from "./LuxuryInvoicePreview";
@@ -20,9 +20,9 @@ const toggles: [Toggle, string][] = [
   ["showSignature", "Espacio para la firma"],
 ];
 
-export default function LuxuryFolioDocumentActions({ storeId, invoice, canEdit, onUpdate, agencyName = "", publicOrigin = null }: {
+export default function LuxuryFolioDocumentActions({ storeId, invoice, canEdit, onUpdate, agencyName = "", publicOrigin = null, standard }: {
   storeId: string; invoice: Folio; canEdit: boolean; onUpdate: (invoice: Folio) => void;
-  agencyName?: string; publicOrigin?: string | null;
+  standard: boolean; agencyName?: string; publicOrigin?: string | null;
 }) {
   const [folioShipments, setFolioShipments] = useState<FolioShipment[]>([]);
   const [sharing, setSharing] = useState(false);
@@ -64,7 +64,7 @@ export default function LuxuryFolioDocumentActions({ storeId, invoice, canEdit, 
   const dirty = JSON.stringify(details) !== JSON.stringify(folioDocumentInfo(invoice).details);
 
   async function documentInvoice(): Promise<Folio> {
-    if (invoice.agency !== "wf-cago" || !invoice.is_test) return invoice;
+    if (!standard || !invoice.is_test) return invoice;
     const { data, error } = await supabase.rpc("get_wf_test_folio_recipient_contacts", { p_store: storeId, p_id: invoice.id });
     if (error || !data) throw new Error(error?.message || "No se pudo actualizar el destinatario del folio de prueba.");
     const updated = { ...invoice, recipient_contacts: data as Folio["recipient_contacts"] };
@@ -79,23 +79,13 @@ export default function LuxuryFolioDocumentActions({ storeId, invoice, canEdit, 
     try {
       if (invoice.is_test) {
         const { createLuxuryFolioPdf } = await import("@/lib/luxury/folio-pdf");
-        const response = await fetch(invoice.agency ? wfFolioLogo : luxuryFolioLogo);
-        if (!response.ok) throw new Error("No se pudo cargar el logo de la agencia.");
-        const image = await createImageBitmap(await response.blob());
-        const canvas = document.createElement("canvas");
-        canvas.width = 480;
-        canvas.height = Math.round(480 * image.height / image.width);
-        const context = canvas.getContext("2d");
-        if (!context) throw new Error("No se pudo preparar el logo.");
-        context.drawImage(image, 0, 0, canvas.width, canvas.height);
-        image.close();
-        const png = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/png"));
-        if (!png) throw new Error("No se pudo convertir el logo.");
-        const pdf = await createLuxuryFolioPdf(await documentInvoice(), new Uint8Array(await png.arrayBuffer()));
+        const logo = folioDocumentLogo(invoice);
+        const png = logo ? await loadLogo(logo) : null;
+        const pdf = await createLuxuryFolioPdf(await documentInvoice(), png);
         const url = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
         const link = document.createElement("a");
         link.href = url;
-        link.download = `${invoice.agency ?? "luxury"}-prueba-${folioDocumentNumber(invoice.folio)}.pdf`;
+        link.download = `${folioDocumentPrefix(invoice)}-prueba-${folioDocumentNumber(invoice.folio)}.pdf`;
         link.click();
         window.setTimeout(() => URL.revokeObjectURL(url), 10000);
       } else {
@@ -110,6 +100,22 @@ export default function LuxuryFolioDocumentActions({ storeId, invoice, canEdit, 
     }
   }
 
+  async function loadLogo(logo: string) {
+    const response = await fetch(logo);
+    if (!response.ok) throw new Error("No se pudo cargar el logo de la agencia.");
+    const image = await createImageBitmap(await response.blob());
+    const canvas = document.createElement("canvas");
+    canvas.width = 480;
+    canvas.height = Math.round(480 * image.height / image.width);
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("No se pudo preparar el logo.");
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    image.close();
+    const png = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/png"));
+    if (!png) throw new Error("No se pudo convertir el logo.");
+    return new Uint8Array(await png.arrayBuffer());
+  }
+
   async function save(event: FormEvent) {
     event.preventDefault();
     if (busy || !canEdit || !dirty) return;
@@ -120,7 +126,7 @@ export default function LuxuryFolioDocumentActions({ storeId, invoice, canEdit, 
         p_store: storeId, p_id: invoice.id, p_revision: invoice.revision, p_details: details,
       }).single<Folio>();
       if (error || !data) throw new Error(error?.message || "No se pudo guardar la presentación.");
-      setDetails(folioDocumentInfo(data).details);
+      setDetails(folioDocumentInfo({ ...data, agency: invoice.agency, issuer: invoice.issuer }).details);
       onUpdate(data);
       setFeedback({ error: false, text: "Presentación guardada." });
     } catch (cause) {
@@ -132,7 +138,7 @@ export default function LuxuryFolioDocumentActions({ storeId, invoice, canEdit, 
 
   async function copyLink() {
     try {
-      await navigator.clipboard.writeText(folioDocumentUrl(token, invoice.agency));
+      await navigator.clipboard.writeText(folioDocumentUrl(token, invoice));
       setFeedback({ error: false, text: "Enlace privado copiado." });
     } catch {
       setFeedback({ error: true, text: "Selecciona y copia el enlace que aparece abajo." });
@@ -164,7 +170,7 @@ export default function LuxuryFolioDocumentActions({ storeId, invoice, canEdit, 
     {token && !dirty && <details className="text-sm">
       <summary className="cursor-pointer font-semibold">Ver enlace para compartir</summary>
       <label className="block pt-2">Cualquier persona con el enlace puede consultar esta factura.
-        <input readOnly className={field} value={folioDocumentUrl(token, invoice.agency)} onFocus={event => event.target.select()} />
+        <input readOnly className={field} value={folioDocumentUrl(token, invoice)} onFocus={event => event.target.select()} />
       </label>
     </details>}
     {canEdit && <details className="border-t border-slate-200 pt-3">
@@ -188,7 +194,7 @@ export default function LuxuryFolioDocumentActions({ storeId, invoice, canEdit, 
         </label>
         <fieldset className="grid gap-2 text-sm sm:col-span-2 sm:grid-cols-2">
           <legend className="mb-2 font-bold">Incluir en el PDF</legend>
-          {toggles.filter(([key]) => !invoice.agency || key === "showSignature").map(([key, label]) => <label key={key} className="flex items-center gap-2">
+          {toggles.filter(([key]) => (!invoice.agency && !invoice.issuer) || key === "showSignature").map(([key, label]) => <label key={key} className="flex items-center gap-2">
             <input type="checkbox" checked={Boolean(details[key])}
               onChange={event => setDetails(current => ({ ...current, [key]: event.target.checked }))} />{label}
           </label>)}

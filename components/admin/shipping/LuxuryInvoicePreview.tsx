@@ -14,8 +14,8 @@ import { lineChoices, lineTypes, luxuryFolioServices, type LineType, type Luxury
 import LuxuryFolioDocumentActions from "./LuxuryFolioDocumentActions";
 import FolioOverview from "@/components/admin/billing/FolioOverview";
 import {
-  folioPaymentDate, folioDocumentInfo, folioShippingBlocks, folioTotals, isTravelService, remittanceBanks, remittanceDeliveryLabels,
-  remittanceDeliveryText, serviceDateLabels, type FolioDocumentDetails, type FolioRemittanceDelivery, type RemittanceDeliveryMode,
+  folioPaymentDate, folioDocumentLogo, folioIssuerContact, folioDocumentInfo, folioShippingBlocks, folioTotals, isTravelService, remittanceBanks, remittanceDeliveryLabels,
+  remittanceDeliveryText, serviceDateLabels, type FolioBrand, type FolioDocumentDetails, type FolioRemittanceDelivery, type RemittanceDeliveryMode,
 } from "@/lib/luxury/folio-document";
 import FolioServicesSettings from "./FolioServicesSettings";
 import LuxuryFolioSupplierCosts from "./LuxuryFolioSupplierCosts";
@@ -31,6 +31,8 @@ import type { ShippingRate, ShippingServiceType, ShippingTrip } from "@/lib/ship
 
 type Props = Omit<ComponentProps<typeof CustomerRecipientPicker>, "onApply"> & {
   wf?: boolean;
+  brand: Pick<Folio, "agency" | "issuer">;
+  isChildAgency: boolean;
   agencyName?: string;
   publicOrigin?: string | null;
   trips: ShippingTrip[];
@@ -102,7 +104,8 @@ type PrintContact = { name?: string; phone?: string | null; address?: string | n
 type FolioOption = { id: string; name: string; kind: "provider" | "method"; active: boolean };
 type PaymentDraft = { id: string; methodId: string; publicMethod: string; receivedOn: string; amount: string; reference: string };
 export type Folio = {
-  agency?: "wf-cago";
+  agency?: "wf-cago" | null;
+  issuer?: FolioBrand;
   payment_status?: keyof typeof paymentStatuses;
   document_details?: FolioDocumentDetails | null;
   is_test: boolean;
@@ -184,7 +187,7 @@ function lineCents(line: Line, eligible = 0) {
 }
 
 export default function LuxuryInvoicePreview({
-  trips, services, rates, wf = false, agencyName = "", publicOrigin = null, ...picker
+  trips, services, rates, wf = false, brand, isChildAgency, agencyName = "", publicOrigin = null, ...picker
 }: Props) {
   const [tripId, setTripId] = useState("");
   const [contact, setContact] = useState<CustomerSelection | null>(null);
@@ -923,8 +926,9 @@ export default function LuxuryInvoicePreview({
     </div>
     {error && (saved || history) && <p role="alert" className="text-sm font-bold text-red-700">{error}</p>}
     {saved ? <>
-      <FolioOverview key={saved.id} storeId={picker.storeId} invoice={wf ? { ...saved, agency: "wf-cago" } : saved}
-        agencyName={agencyName || (wf ? "WF Cargo" : "Luxury Travel Point")} publicOrigin={publicOrigin}
+      <FolioOverview key={saved.id} storeId={picker.storeId} invoice={{ ...saved, ...brand }}
+        agencyName={agencyName || (brand.agency ? "WF Cargo" : "Luxury Travel Point")} publicOrigin={publicOrigin}
+        providerEnabled={!isChildAgency && brand.agency === "wf-cago"}
         onBack={() => { setSaved(null); setError(""); }}
         aside={<>
           <div id="folio-cobro" className="scroll-mt-4">
@@ -933,11 +937,11 @@ export default function LuxuryInvoicePreview({
               onEdit={!editing && !lines.length ? startEdit : undefined} />}
           </div>
           <div id="folio-documento" className="scroll-mt-4">
-            <LuxuryFolioDocumentActions key={saved.id} storeId={picker.storeId} invoice={wf ? { ...saved, agency: "wf-cago" } : saved} onUpdate={setSaved}
-              agencyName={agencyName} publicOrigin={publicOrigin}
+            <LuxuryFolioDocumentActions key={saved.id} storeId={picker.storeId} invoice={{ ...saved, ...brand }} onUpdate={setSaved}
+              agencyName={agencyName} publicOrigin={publicOrigin} standard={wf}
               canEdit={Boolean(folioSettings && !saved.is_test && !saved.cancelled_at && !folioIsClosed(saved, folioSettings))} />
           </div>
-          {saved.lines.some(line => line.providerName) && <section className={card + " print:hidden"} aria-label="Proveedores registrados">
+          {!isChildAgency && saved.lines.some(line => line.providerName) && <section className={card + " print:hidden"} aria-label="Proveedores registrados">
             <h2 className="font-black">Proveedores registrados</h2>
             <ul className="space-y-1 text-sm">
               {saved.lines.map((line, index) => line.providerName && <li key={index}>{line.description} · <strong>{line.providerName}</strong></li>)}
@@ -945,7 +949,7 @@ export default function LuxuryInvoicePreview({
           </section>}
           {folioSettings?.canManage && !saved.is_test && <LuxuryFolioSupplierCosts key={saved.id} storeId={picker.storeId} invoice={saved}
             canEditCost={!saved.cancelled_at && !folioIsClosed(saved, folioSettings)} />}
-          {wf && saved.is_test && <section className={card + " print:hidden"}>
+          {wf && !isChildAgency && saved.is_test && <section className={card + " print:hidden"}>
             <h2 className="font-black">Costos y margen de prueba</h2>
             {saved.lines.filter(line => line.kind === "shipment").map((line, index) =>
               <p key={index}>{line.description} · {line.providerName || "Sin proveedor"} · {line.testSupplierCostCents == null
@@ -956,7 +960,7 @@ export default function LuxuryInvoicePreview({
           </section>}
         </>} />
       <h2 className="pt-2 text-sm font-black uppercase tracking-wider text-slate-400 print:hidden">Vista de la factura impresa</h2>
-      <CompactInvoice invoice={wf ? { ...saved, agency: "wf-cago" } : saved} />
+      <CompactInvoice invoice={{ ...saved, ...brand }} />
     </> : history ? <section className="space-y-5" aria-label="Historial de folios">
       <form className="grid grid-cols-2 items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm lg:grid-cols-4"
         onSubmit={event => { event.preventDefault(); void loadHistory(0, filters); }}>
@@ -1593,6 +1597,8 @@ export default function LuxuryInvoicePreview({
 
 function CompactInvoice({ invoice }: { invoice: Folio }) {
   const info = folioDocumentInfo(invoice);
+  const { issuer } = invoice;
+  const logo = folioDocumentLogo(invoice);
   const recipients = new Map<string, PrintContact>();
   const recipientKeys = invoice.lines.map(line => {
     if (!line.destination) return null;
@@ -1611,12 +1617,16 @@ function CompactInvoice({ invoice }: { invoice: Folio }) {
   const showRecipientReferences = recipientList.length > 1;
 
   return <article id="luxury-folio-print" className="mx-auto max-w-4xl rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-950 sm:p-6">
-    <header className="grid gap-3 border-b border-amber-700 pb-3 sm:grid-cols-[1fr_2fr_1fr]">
-      <Image src={invoice.agency ? "/wfcargo/logo.webp" : "/luxury/footer-logo-transparent.webp"} alt={invoice.agency ? "WF Cargo" : "Luxury Travel Point"}
+    <header className="grid gap-3 border-b border-amber-700 pb-3 sm:grid-cols-[1fr_2fr_1fr]"
+      style={issuer ? { borderColor: issuer.secondary } : undefined}>
+      {logo ? <Image src={logo} alt={issuer?.name || (invoice.agency ? "WF Cargo" : "Luxury Travel Point")}
         width={1008} height={659} unoptimized loading="eager"
-        className="h-20 w-auto max-w-[50%] object-contain object-left print:h-[16mm]" />
+        className="h-20 w-auto max-w-[50%] object-contain object-left print:h-[16mm]" /> : <div />}
       <div className="text-xs text-slate-700 sm:text-center">
-        {invoice.agency ? <><h3 className="text-sm font-black text-[#102743]">WF Cargo</h3><p>wfcargoenviospsl.com</p></> : <>
+        {issuer ? <>
+          <h3 className="text-sm font-black" style={{ color: issuer.primary }}>{issuer.name}</h3>
+          {folioIssuerContact(issuer).map((line, index) => <p key={index}>{line}</p>)}
+        </> : invoice.agency ? <><h3 className="text-sm font-black text-[#102743]">WF Cargo</h3><p>wfcargoenviospsl.com</p></> : <>
         <h3 className="text-sm font-black text-[#102743]">Luxury Travel Point &amp; Services LLC</h3>
         <p>3418 51st St W, Lehigh Acres, FL 33971</p>
         <p>Tel. y WhatsApp +1 (239) 265-7294</p>
