@@ -6,7 +6,8 @@
       "codex/simplify-shipping-rate-settings": false,
       "codex/perla-shipping-tariffs-modalities-ui": false,
       "codex/wf-folio-provider-costs": false,
-      "fix/child-agency-invoices": false
+      "fix/child-agency-invoices": false,
+      "fix/child-agency-isolation": false
     }
   },
   "crons": [
