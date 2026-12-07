@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import BillingGate from "@/components/admin/shipping/BillingGate";
 import type { AccessStore } from "@/lib/admin/access";
@@ -192,7 +193,10 @@ function PackagesReport({ storeId, range }: { storeId: string; range: { from: st
         <h2 className="text-lg font-black text-[#061b3a]">Bultos y libras</h2>
         <p className="text-sm text-slate-600">Cada caja, batería o bicicleta cuenta como un bulto aparte. El embalaje (rapeo) y los aranceles no son bultos.</p>
       </div>
-      <p className="text-sm font-bold text-slate-700">{data.packages} bultos · {pounds(data.weightLb)} · {data.folios} facturas</p>
+      <div className="text-right">
+        <p className="text-sm font-bold text-slate-700">{data.packages} bultos · {pounds(data.weightLb)} · {data.folios} facturas</p>
+        <Link href="/admin/facturacion/bultos" className="text-sm font-bold text-blue-800 underline">Ver cada bulto y darles salida</Link>
+      </div>
     </div>
     {data.modes.length === 0 ? <p className="text-sm text-slate-500">No hay envíos en este período.</p> : <>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
