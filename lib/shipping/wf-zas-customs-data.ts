@@ -1,5 +1,8 @@
 // ZAS Express · WF Cargo Envios I · exportación del 30/11/2026.
 // Nombre, categoría, unidad, arancel aéreo, marítimo y express (centavos).
+// Donde el PDF no trae valor por modalidad se usa el arancel del producto
+// (generadores por barco $10, motos $3, triciclo eléctrico $3). Cada agencia
+// puede cambiarlos en Ajustes de envíos → Aranceles (shipping_customs_mode_overrides).
 export type ZasCustomsValue = number | null | "restricted" | `weight:${string}`;
 export const wfZasCustomsData: readonly (readonly [string, string, string, ZasCustomsValue, ZasCustomsValue, ZasCustomsValue])[] = [
   ["Aeronaves no tripuladas", "JUGUETES Y ARTÍCULOS DEPORTIVOS Y DE RECREO", "U", 7000, 6000, 3000],
@@ -120,7 +123,7 @@ export const wfZasCustomsData: readonly (readonly [string, string, string, ZasCu
   ["Filtros de agua", "PINTURAS, BARNICES Y ARTÍCULOS PARA EL HOGAR Y DE FERRETERÍA", "U", 300, 300, 250],
   ["Freidora eléctrica", "EQUIPOS ELECTRODOMÉSTICOS", "U", 300, 300, 300],
   ["Generadores Electricos, Baterias o acumuladores de litio por Avion", "EQUIPOS ELECTRODOMÉSTICOS", "U", 2000, "restricted", 2000],
-  ["Generadores Electricos, Baterias o acumuladores de Litio por Barco", "EQUIPOS ELECTRODOMÉSTICOS", "U", "restricted", null, "restricted"],
+  ["Generadores Electricos, Baterias o acumuladores de Litio por Barco", "EQUIPOS ELECTRODOMÉSTICOS", "U", "restricted", 1000, "restricted"],
   ["Geolocalizador", "EQUIPOS DE INFORMÁTICA Y COMUNICACIONES", "U", 500, 500, 430],
   ["Guardafangos", "VEHÍCULOS AUTOMOTORES, SUS PARTES, PIEZAS Y ACCESORIOS", "U", 300, 300, 250],
   ["Herramientas con motor incorporado", "HERRAMIENTAS", "U", 300, 300, 250],
@@ -197,7 +200,7 @@ export const wfZasCustomsData: readonly (readonly [string, string, string, ZasCu
   ["Motor de arranque", "VEHÍCULOS AUTOMOTORES, SUS PARTES, PIEZAS Y ACCESORIOS", "U", 300, 300, 250],
   ["Motores marinos que no excedan los 10 caballos de fuerza (HP)", "VEHÍCULOS AUTOMOTORES, SUS PARTES, PIEZAS Y ACCESORIOS", "U", 4700, 4700, 4666],
   ["Motores marinos que no excedan los 60 caballos de fuerza (HP)", "VEHÍCULOS AUTOMOTORES, SUS PARTES, PIEZAS Y ACCESORIOS", "U", 4900, 4900, 4816],
-  ["Motos de Combustión Interna", "VEHÍCULOS AUTOMOTORES, SUS PARTES, PIEZAS Y ACCESORIOS", "U", null, null, null],
+  ["Motos de Combustión Interna", "VEHÍCULOS AUTOMOTORES, SUS PARTES, PIEZAS Y ACCESORIOS", "U", 300, 300, 300],
   ["Muebles para uso del bebé (cuna, coches, corrales, mecedoras, andadores y similares)", "MOBILIARIOS", "U", 300, 300, 250],
   ["Neumáticos para autos ligeros (con o sin cámaras)", "VEHÍCULOS AUTOMOTORES, SUS PARTES, PIEZAS Y ACCESORIOS", "U", 300, 300, 250],
   ["Neumáticos para autos pesados (con o sin cámaras)", "VEHÍCULOS AUTOMOTORES, SUS PARTES, PIEZAS Y ACCESORIOS", "U", 500, 500, 430],
@@ -280,7 +283,7 @@ export const wfZasCustomsData: readonly (readonly [string, string, string, ZasCu
   ["Tostadora eléctrica de pan", "EQUIPOS ELECTRODOMÉSTICOS", "U", 300, 300, 250],
   ["Trampolines", "JUGUETES Y ARTÍCULOS DEPORTIVOS Y DE RECREO", "U", 3000, 3000, 3000],
   ["Transmisores de radio estaciones fijas, móviles ysus dispositivos y amplificadores de potencia", "EQUIPOS DE INFORMÁTICA Y COMUNICACIONES", "U", 400, 400, 279],
-  ["Triciclo Eléctrico", "VEHÍCULOS AUTOMOTORES, SUS PARTES, PIEZAS Y ACCESORIOS", "U", null, null, "restricted"],
+  ["Triciclo Eléctrico", "VEHÍCULOS AUTOMOTORES, SUS PARTES, PIEZAS Y ACCESORIOS", "U", 300, 300, "restricted"],
   ["Tubo de escape de autos y motos", "VEHÍCULOS AUTOMOTORES, SUS PARTES, PIEZAS Y ACCESORIOS", "U", 300, 300, 250],
   ["Útiles intercambiables para máquinas herramientas eléctricas", "HERRAMIENTAS", "U", 300, 300, 250],
   ["Válvulas de motor", "VEHÍCULOS AUTOMOTORES, SUS PARTES, PIEZAS Y ACCESORIOS", "U", 300, 300, 250],

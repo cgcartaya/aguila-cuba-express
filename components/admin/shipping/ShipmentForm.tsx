@@ -510,7 +510,7 @@ export default function ShipmentForm(props: Props) {
         <button type="button" disabled={customsCharges.length >= 100} className="rounded-xl border px-3 py-2 text-sm font-bold" onClick={() => set("customs_charges", [...customsCharges, { description: "", amount: 0 }])}>Añadir cargo manual</button>
       </div>
       {showCustomsCatalog && customsCharges.length < 100 && (wf && countries.some(country => country.id === form.country_id && country.code === "CU")
-        ? <WfZasCustomsCatalog key={chosenTransport} transportMode={chosenTransport}
+        ? <WfZasCustomsCatalog key={chosenTransport} storeId={storeId} transportMode={chosenTransport}
           onSelect={(description, amount) => {
             set("customs_charges", [...customsCharges, { description, amount }]);
             setShowCustomsCatalog(false);

@@ -755,7 +755,7 @@ export default function LuxuryInvoicePreview({
       </div>
       {showCustomsCatalog && customs.length < 99 && (
         wf && (!customsCountry || customsCountry === cubaId)
-          ? <WfZasCustomsCatalog key={customsRate?.transport_mode} transportMode={customsRate?.transport_mode}
+          ? <WfZasCustomsCatalog key={customsRate?.transport_mode} storeId={picker.storeId} transportMode={customsRate?.transport_mode}
             onSelect={addCatalogCharge} />
           : <CustomsCatalog key={picker.storeId} storeId={picker.storeId}
             onSelect={(article, amount) => addCatalogCharge(article.name, amount ?? 0)} />
