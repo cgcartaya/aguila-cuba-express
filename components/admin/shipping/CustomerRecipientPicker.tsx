@@ -106,6 +106,7 @@ export default function CustomerRecipientPicker({
   const newRecipientParts = useContactParts(storeId, "recipient", null);
   const [customerPhone, setCustomerPhone] = useState(digits(initialPhone));
   const [customerBirthDate, setCustomerBirthDate] = useState("");
+  const birthDateInputRef = useRef<HTMLInputElement>(null);
   const [customerAddress, setCustomerAddress] = useState("");
   const [customerEmail, setCustomerEmail] = useState("");
 
@@ -274,49 +275,64 @@ export default function CustomerRecipientPicker({
 
   async function createCustomer() {
     const normalizedPhone = digits(customerPhone);
-    if (!customerName.trim() || !normalizedPhone || !customerBirthDate) {
-      setEditorError("Nombre, teléfono y fecha de nacimiento son obligatorios.");
+    // Se lee también del campo en pantalla: si el navegador no avisó el cambio,
+    // la fecha que se ve escrita es la que vale.
+    const dateInput = birthDateInputRef.current;
+    const birthDate = dateInput?.value || customerBirthDate;
+    if (dateInput?.validity.badInput) {
+      setEditorError("La fecha de nacimiento está incompleta o no es válida. Escríbela completa: mes / día / año (ej. 12 / 21 / 1951).");
       return;
     }
+    const missing = [
+      !customerName.trim() && "nombre completo",
+      !normalizedPhone && "teléfono",
+      !birthDate && "fecha de nacimiento",
+    ].filter(Boolean);
+    if (missing.length) {
+      setEditorError(`Falta: ${missing.join(", ")}.`);
+      return;
+    }
+    if (birthDate !== customerBirthDate) setCustomerBirthDate(birthDate);
 
     setLoading(true);
     setMessage("");
-
     setEditorError("");
-    const duplicate = await findShippingCustomerDuplicate(
-      storeId,
-      normalizedPhone,
-      customerBirthDate
-    );
 
-    if (duplicate.error) {
-      setLoading(false);
-      setEditorError(duplicate.error.message || "No se pudo validar el cliente.");
+    let data: Awaited<ReturnType<typeof saveShippingCustomer>>["data"] = null;
+    try {
+      const duplicate = await findShippingCustomerDuplicate(storeId, normalizedPhone, birthDate);
+      if (duplicate.error) {
+        setEditorError(`No se pudo validar el cliente: ${duplicate.error.message || "error desconocido"}`);
+        return;
+      }
+      if (duplicate.data) {
+        setMessage(`Este cliente ya existe como ${duplicate.data.customer_code} · ${duplicate.data.name}.`);
+        await selectCustomer(duplicate.data);
+        return;
+      }
+
+      const saved = await saveShippingCustomer({
+        store_id: storeId,
+        name: customerName,
+        identity_document: customerIdentity,
+        phone: normalizedPhone,
+        birth_date: birthDate,
+        email: customerEmail,
+        address: customerAddress,
+      });
+      if (saved.error || !saved.data) {
+        setEditorError(`No se pudo crear el cliente: ${saved.error?.message || "el servidor no devolvió el cliente"}`);
+        return;
+      }
+      data = saved.data;
+    } catch (error) {
+      setEditorError(`No se pudo crear el cliente: ${error instanceof Error ? error.message : "revisa la conexión e inténtalo de nuevo"}`);
       return;
-    }
-
-    if (duplicate.data) {
+    } finally {
       setLoading(false);
-      setMessage(`Este cliente ya existe como ${duplicate.data.customer_code} · ${duplicate.data.name}.`);
-      await selectCustomer(duplicate.data);
-      return;
     }
-
-    const { data, error } = await saveShippingCustomer({
-      store_id: storeId,
-      name: customerName,
-      identity_document: customerIdentity,
-      phone: normalizedPhone,
-      birth_date: customerBirthDate,
-      email: customerEmail,
-      address: customerAddress,
-    });
-
-    if (error || !data) {
-      setLoading(false);
-      setEditorError(error?.message || "No se pudo crear el cliente.");
-      return;
-    }
+    if (!data) return;
+    setLoading(true);
     const customerPartsError = await newCustomerParts.save(data.id, { name: customerName });
     newCustomerParts.setParts({ name: {}, address: {} });
     setLoading(false);
@@ -584,11 +600,13 @@ export default function CustomerRecipientPicker({
           <EditorCard title="Registrar nuevo cliente" onClose={() => setCreatingCustomer(false)}>
             <div className="grid gap-4 md:grid-cols-2">
               <Field label="ID del cliente (opcional)"><input value={customerIdentity} maxLength={50} pattern="[A-Za-z0-9]*" onChange={(e) => setCustomerIdentity(e.target.value.replace(/[^A-Za-z0-9]/g, "").toUpperCase())} placeholder="Ej. AB123456" className={inputClass} /></Field>
-              <Field label="Nombre completo"><input value={customerName} onChange={(e) => { setCustomerName(e.target.value); newCustomerParts.setParts(withNameFrom(newCustomerParts.parts, e.target.value)); }} className={inputClass} /></Field>
-              <Field label="Teléfono"><input value={customerPhone} onChange={(e) => setCustomerPhone(digits(e.target.value))} className={inputClass} inputMode="numeric" /></Field>
+              <Field label="Nombre completo"><input value={customerName} onChange={(e) => { setCustomerName(e.target.value); setEditorError(""); newCustomerParts.setParts(withNameFrom(newCustomerParts.parts, e.target.value)); }} className={inputClass} /></Field>
+              <Field label="Teléfono"><input value={customerPhone} onChange={(e) => { setCustomerPhone(digits(e.target.value)); setEditorError(""); }} className={inputClass} inputMode="numeric" /></Field>
               <ContactPartsFields className="md:col-span-2" defaultOpen withAddress={false} value={newCustomerParts.parts} onChange={newCustomerParts.setParts} current={{ name: customerName }}
                 onComposed={({ name }) => { if (name) setCustomerName(name); }} />
-              <Field label="Fecha de nacimiento"><input type="date" value={customerBirthDate} onChange={(e) => setCustomerBirthDate(e.target.value)} className={inputClass} /></Field>
+              <Field label="Fecha de nacimiento"><input ref={birthDateInputRef} type="date" value={customerBirthDate} max={new Date().toISOString().slice(0, 10)}
+                onChange={(e) => { setCustomerBirthDate(e.target.value); setEditorError(""); }}
+                onBlur={(e) => setCustomerBirthDate(e.target.value)} className={inputClass} /></Field>
               <Field label="Correo opcional"><input value={customerEmail} onChange={(e) => setCustomerEmail(e.target.value)} className={inputClass} /></Field>
               <Field label="Dirección en Estados Unidos"><input value={customerAddress} onChange={(e) => setCustomerAddress(e.target.value)} className={inputClass} /></Field>
             </div>
