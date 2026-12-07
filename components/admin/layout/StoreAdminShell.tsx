@@ -15,7 +15,8 @@ import { useAdminAccess } from "@/hooks/useAdminAccess";
 import { useStore } from "@/hooks/useStore";
 import { isModuleEnabled } from "@/lib/admin/nav-config";
 import { canAccessAdminPath } from "@/lib/admin/navigation-access";
-import { getStoreTheme } from "@/lib/admin/theme";
+import { getStoreTheme, tint } from "@/lib/admin/theme";
+import AdminDoodleBackground from "@/components/admin/layout/AdminDoodleBackground";
 
 export default function StoreAdminShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -58,7 +59,8 @@ export default function StoreAdminShell({ children }: { children: ReactNode }) {
     && canAccessAdminPath(pathname, access?.storeMembership ?? null, isSuperAdmin);
 
   return (
-    <div className="admin-shell min-h-screen bg-gray-50">
+    <div className="admin-shell relative isolate min-h-screen" style={{ backgroundColor: tint(theme.primary, 0.045) }}>
+      <AdminDoodleBackground color={theme.primary} />
       <StoreAdminNav />
 
       <div className="min-h-screen min-w-0 xl:ml-72">
@@ -137,7 +139,7 @@ export default function StoreAdminShell({ children }: { children: ReactNode }) {
           </div>
         )}
 
-        <div className="pb-[calc(6rem+env(safe-area-inset-bottom,0px))] xl:pb-0">
+        <div className="admin-content pb-[calc(6rem+env(safe-area-inset-bottom,0px))] xl:pb-0">
           {!accessLoading && activeStore?.slug === "alvarez-travel" && canAccessAdminPath("/admin/shipping/remittances", access?.storeMembership || null, isSuperAdmin) && <RemittanceNotifications key={activeStore.id} storeId={activeStore.id} />}
           {!managedRoute || canOpenModule ? children : (
             <main className="p-6">

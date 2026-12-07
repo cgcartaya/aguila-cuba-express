@@ -469,3 +469,15 @@ textarea {
 @media (prefers-reduced-motion: no-preference) {
   .admin-badge-pop { animation: perla-badge-pop 280ms ease-out; }
 }
+
+/* =========================================================
+   Panel de administración: fondo con dibujos de envíos.
+   El shell pinta un tinte suave del color de la agencia y los
+   dibujos (AdminDoodleBackground). Las páginas traían su propio
+   fondo gris a pantalla completa (bg-slate-50, bg-[#f4f7fb]…) que
+   los tapaba: aquí solo ese contenedor de página se vuelve
+   transparente; tarjetas, tablas y modales mantienen su fondo.
+========================================================= */
+.admin-content main[class*="min-h-"] {
+  background-color: transparent;
+}
