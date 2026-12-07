@@ -16,7 +16,7 @@ import { useAdminProfile } from "@/hooks/useAdminProfile";
 import { useAdminNavBadges } from "@/hooks/useAdminNavBadges";
 import NavBadge from "./NavBadge";
 import { activeAdminHref, getVisibleAdminSections } from "@/lib/admin/nav-config";
-import { getStoreTheme, withAlpha } from "@/lib/admin/theme";
+import { getContrastTextColor, getReadableAccent, normalizeHex, tint, withAlpha } from "@/lib/admin/theme";
 
 export default function StoreAdminNav() {
   const pathname = usePathname();
@@ -25,10 +25,15 @@ export default function StoreAdminNav() {
   const { profile } = useAdminProfile();
 
   const activeStore = isSuperAdmin ? selectedStore || accessStore : accessStore;
-  const theme = getStoreTheme(activeStore);
-  const sidebarBg = theme.secondary;
-  const textColor = theme.textOnSecondary;
-  const accentColor = theme.primary;
+  // Menú "tinte suave": el mismo tono claro del color principal que los encabezados de sección.
+  // El color de marca solo aparece como texto/botón oscurecido a contraste AA.
+  const primary = normalizeHex(activeStore?.primary_color, "#0B1F4D");
+  const sidebarBg = tint(primary, 0.07);
+  const textColor = "#1E293B";
+  const mutedColor = "#475569";
+  const accentColor = getReadableAccent(primary, "#FFFFFF");
+  const accentOnTint = getReadableAccent(primary, sidebarBg);
+  const hoverBg = withAlpha(primary, 0.08);
   const storeName = activeStore?.name || "Tienda activa";
 
   const sections = getVisibleAdminSections(activeStore, isSuperAdmin, access?.storeMembership || null);
@@ -47,28 +52,27 @@ export default function StoreAdminNav() {
 
   return (
     <aside
-      className="fixed inset-y-0 left-0 z-40 hidden h-screen w-72 overflow-hidden p-5 shadow-xl xl:flex xl:flex-col"
+      className="fixed inset-y-0 left-0 z-40 hidden h-screen w-72 overflow-hidden border-r border-slate-200 p-5 xl:flex xl:flex-col"
       style={{ backgroundColor: sidebarBg, color: textColor }}
     >
       <div className="mb-6 shrink-0">
         <div className="mb-3 flex items-start justify-between gap-3">
           <div
-            className="flex h-12 w-12 items-center justify-center rounded-2xl"
-            style={{ backgroundColor: withAlpha(textColor, 0.15) }}
+            className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-white"
+            style={{ color: accentColor }}
           >
-            <Store size={24} />
+            {activeStore?.logo_url
+              // eslint-disable-next-line @next/next/no-img-element -- logo de cada agencia en su propio almacenamiento
+              ? <img src={activeStore.logo_url} alt="" className="h-full w-full object-contain p-1" />
+              : <Store size={24} />}
           </div>
 
           <Link
             href="/admin/account"
             aria-label="Abrir mi perfil"
             title={profile.fullName || profile.email || "Mi perfil"}
-            className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl border transition hover:scale-[1.03]"
-            style={{
-              borderColor: withAlpha(textColor, 0.28),
-              backgroundColor: withAlpha(textColor, 0.12),
-              color: textColor,
-            }}
+            className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-white transition hover:scale-[1.03]"
+            style={{ color: accentColor }}
           >
             {profile.avatarUrl ? (
               <img src={profile.avatarUrl} alt="Mi perfil" className="h-full w-full object-cover" />
@@ -79,7 +83,7 @@ export default function StoreAdminNav() {
         </div>
 
         <h1 className="line-clamp-2 text-xl font-black">{storeName}</h1>
-        <p className="text-sm font-semibold" style={{ color: withAlpha(textColor, 0.7) }}>
+        <p className="text-sm font-semibold" style={{ color: mutedColor }}>
           Administración de tienda
         </p>
       </div>
@@ -87,12 +91,7 @@ export default function StoreAdminNav() {
       {isSuperAdmin && (
         <Link
           href="/admin/saas"
-          className="mb-4 flex items-center justify-center gap-2 rounded-2xl border px-4 py-3 font-bold shadow-lg transition hover:opacity-80"
-          style={{
-            borderColor: withAlpha(textColor, 0.3),
-            backgroundColor: withAlpha(textColor, 0.1),
-            color: textColor,
-          }}
+          className="mb-4 flex items-center justify-center gap-2 rounded-2xl border border-slate-300 bg-white px-4 py-3 font-bold text-slate-800 transition hover:bg-slate-50"
         >
           <Rocket size={18} />
           Volver al SaaS
@@ -101,8 +100,8 @@ export default function StoreAdminNav() {
 
       {visiblePaths.has("/admin/products") && <Link
         href="/admin/products/new"
-        className="mb-7 flex items-center justify-center gap-2 rounded-2xl bg-white px-4 py-3 font-bold shadow-lg transition hover:opacity-90"
-        style={{ color: accentColor }}
+        className="mb-7 flex items-center justify-center gap-2 rounded-2xl px-4 py-3 font-bold shadow-sm transition hover:opacity-90"
+        style={{ backgroundColor: accentOnTint, color: getContrastTextColor(accentOnTint) }}
       >
         <Plus size={18} />
         Agregar producto
@@ -111,7 +110,7 @@ export default function StoreAdminNav() {
       <nav
         data-admin-scroll
         className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain pr-2 pb-4 [scrollbar-width:thin]"
-        style={{ scrollbarColor: `${withAlpha(textColor, 0.28)} transparent` }}
+        style={{ scrollbarColor: `${withAlpha(textColor, 0.25)} transparent` }}
       >
         <AdminNavAccordion key={`${activeStore?.id}:${pathname}`} sections={sections} pathname={pathname}>
         {sections.map((section) => (
@@ -127,7 +126,7 @@ export default function StoreAdminNav() {
                     key={link.href}
                     href={link.href}
                     className={`flex items-center gap-3 rounded-2xl px-4 py-3 text-sm font-bold transition ${
-                      active ? "bg-white shadow-lg" : "hover:opacity-80"
+                      active ? "bg-white shadow-sm ring-1 ring-slate-200" : ""
                     }`}
                     style={
                       active
@@ -135,7 +134,7 @@ export default function StoreAdminNav() {
                         : { color: textColor, backgroundColor: "transparent" }
                     }
                     onMouseEnter={(e) => {
-                      if (!active) e.currentTarget.style.backgroundColor = withAlpha(textColor, 0.1);
+                      if (!active) e.currentTarget.style.backgroundColor = hoverBg;
                     }}
                     onMouseLeave={(e) => {
                       if (!active) e.currentTarget.style.backgroundColor = "transparent";
@@ -158,11 +157,11 @@ export default function StoreAdminNav() {
         </AdminNavAccordion>
       </nav>
 
-      <div className="shrink-0 border-t pt-4" style={{ borderColor: withAlpha(textColor, 0.2) }}>
+      <div className="shrink-0 border-t border-slate-200 pt-4">
         <Link
           href="/admin/account"
           className={`flex items-center gap-3 rounded-2xl px-4 py-3 font-semibold transition hover:opacity-80 ${
-            pathname.startsWith("/admin/account") ? "bg-white shadow-lg" : ""
+            pathname.startsWith("/admin/account") ? "bg-white shadow-sm ring-1 ring-slate-200" : ""
           }`}
           style={pathname.startsWith("/admin/account") ? { color: accentColor } : { color: textColor }}
         >
@@ -174,7 +173,7 @@ export default function StoreAdminNav() {
       </div>
 
       <div className="mt-3 shrink-0">
-        <LogoutButton />
+        <LogoutButton className="text-slate-700 hover:bg-white" />
       </div>
     </aside>
   );
