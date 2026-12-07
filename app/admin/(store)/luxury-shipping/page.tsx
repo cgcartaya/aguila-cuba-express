@@ -6,6 +6,7 @@ import { useStore } from '@/hooks/useStore';
 import { supabase } from '@/lib/supabase';
 import { entrySchema, shippingStatus, type ShippingEntry } from '@/lib/luxury/shipping';
 import { LUXURY_SLUG } from '@/lib/travel/types';
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 const languages = { es: 'Español', en: 'Inglés', fr: 'Francés' } as const;
 const fields = {
@@ -85,8 +86,8 @@ function CatalogEditor({ storeId }: { storeId: string }) {
   }
 
   return <section className="space-y-4">
-    <h1 className="text-2xl font-bold">Tarifas y promociones de Luxury</h1>
-    <p>Las fechas son inclusivas y se interpretan en la hora de Florida (America/New_York). Selecciona días de la semana para limitar la publicación.</p>
+    <AdminPageHeader className="!mb-0" eyebrow="Envíos" title="Tarifas y promociones"
+      description="Las fechas son inclusivas y se interpretan en la hora de Florida (America/New_York). Selecciona días de la semana para limitar la publicación." />
     {loading && <p>Cargando catálogo…</p>}
     {status && <p role="status">{status}</p>}
     <fieldset disabled={loading || saving} className="space-y-3">

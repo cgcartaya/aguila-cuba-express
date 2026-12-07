@@ -61,6 +61,7 @@ import type {
   ShippingServiceType,
   ShippingSettings,
 } from "@/lib/shipping/types";
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 export default function ShippingSettingsPage() {
   const {
@@ -872,15 +873,7 @@ function AgencyShippingSettings({ activeStore, canManageProviders }: {
   return (
     <main className="min-h-screen bg-slate-50 p-4 pb-24 md:p-6">
       <div className="mx-auto max-w-7xl">
-        <header className="mb-6">
-          <p className="text-sm font-black text-blue-700">Operaciones</p>
-          <h1 className="text-3xl font-black text-[#061b3a]">
-            Ajustes de envíos
-          </h1>
-          <p className="mt-1 text-sm font-semibold text-slate-500">
-            Configura destinos, servicios, tarifas y fees de {activeStore.name}.
-          </p>
-        </header>
+        <AdminPageHeader eyebrow="Envíos" title="Ajustes de envíos" description="Configura destinos, servicios, tarifas y fees." />
 
         <nav aria-label="Secciones de ajustes de envíos" className="mb-5 flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-2">
           {settingsSections.map(([key, label]) => (

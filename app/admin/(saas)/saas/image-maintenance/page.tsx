@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 
 import { supabase } from "@/lib/supabase";
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 type ImageKind = "product" | "combo" | "banner" | "logo" | "generic";
 
@@ -194,18 +195,7 @@ export default function ImageMaintenancePage() {
   return (
     <main className="min-h-screen bg-slate-50 p-4 pb-24 md:p-6">
       <div className="mx-auto max-w-6xl">
-        <section className="rounded-3xl bg-gradient-to-r from-[#061b3a] to-[#174ea6] p-6 text-white shadow-lg md:p-8">
-          <p className="text-sm font-bold text-blue-200">
-            Mantenimiento Super Admin
-          </p>
-          <h1 className="mt-1 text-3xl font-black md:text-4xl">
-            Optimizar imágenes antiguas
-          </h1>
-          <p className="mt-2 max-w-3xl text-sm text-blue-100 md:text-base">
-            Convierte imágenes existentes a WebP, reduce sus dimensiones y
-            actualiza automáticamente las URLs guardadas en Supabase.
-          </p>
-        </section>
+        <AdminPageHeader className="!mb-0" eyebrow="Mantenimiento" title="Optimizar imágenes antiguas" description="Convierte imágenes existentes a WebP, reduce sus dimensiones y actualiza automáticamente las URLs guardadas en Supabase." />
 
         <section className="mt-6 grid gap-4 md:grid-cols-4">
           <Metric

@@ -8,6 +8,7 @@ import { luxuryFolioServices } from "@/lib/luxury/folio-services";
 import LuxuryOutflowFields, {
   emptyOutflow, financeButton, financeCents, financeField, financeMoney, financePanel,
 } from "@/components/admin/shipping/LuxuryOutflowFields";
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 type MoneyReport = {
   discounts?: number; rounding?: number; giftCosts?: number; giftExtraCosts?: number; supplierNotes?: number;
@@ -45,7 +46,7 @@ export default function FolioFinancesPage() {
 }
 
 const expensePageSize = 20;
-function FinanceReport({ storeId, agencyName, wf }: { storeId: string; agencyName: string; wf: boolean }) {
+function FinanceReport({ storeId, wf }: { storeId: string; agencyName?: string; wf: boolean }) {
   const [filters, setFilters] = useState({ from: "", until: "" });
   const [range, setRange] = useState(filters);
   const [shippingProviders, setShippingProviders] = useState<ShippingProviderReport[]>([]);
@@ -93,13 +94,11 @@ function FinanceReport({ storeId, agencyName, wf }: { storeId: string; agencyNam
   }, [storeId, wf, range, expensePage, version]);
 
   return <main className="mx-auto max-w-6xl space-y-4 p-4 pb-24 sm:p-6">
-    <header>
-      <h1 className="text-3xl font-black text-[#061b3a]">Finanzas de {agencyName}</h1>
-      <p className="text-sm text-slate-600">Facturación por emisión. Cobros, pagos a proveedores y gastos por fecha del movimiento.</p>
-      {!wf && <Link href="/admin/facturacion/finanzas/liquidaciones" className="mt-2 inline-flex min-h-10 items-center rounded-lg bg-[#061b3a] px-4 py-2 font-bold text-white">
+    <AdminPageHeader className="!mb-0" eyebrow="Facturación" title="Finanzas"
+      description="Facturación por emisión. Cobros, pagos a proveedores y gastos por fecha del movimiento."
+      actions={!wf ? <Link href="/admin/facturacion/finanzas/liquidaciones" className="inline-flex min-h-10 items-center rounded-xl bg-[#061b3a] px-4 py-2 text-sm font-bold text-white">
         Liquidar proveedor por viaje
-      </Link>}
-    </header>
+      </Link> : undefined} />
     <form className={financePanel + " flex flex-wrap items-end gap-3"} onSubmit={event => {
       event.preventDefault(); setExpensePage(0); setRange({ ...filters });
     }}>

@@ -8,6 +8,7 @@ import type { AccessStore } from "@/lib/admin/access";
 import { packageTrackingUrl } from "@/lib/shipping/package-label";
 import { carrierModes, type CarrierDetails, type CarrierDocumentRecord, type CarrierPiece, type CarrierWorkspace } from "@/lib/shipping/carrier-documents";
 import CarrierDocumentPrint from "./CarrierDocumentPrint";
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 const field = "mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2";
 const button = "rounded-xl border bg-white px-4 py-2 text-sm font-bold text-blue-900";
@@ -117,9 +118,9 @@ export default function CarrierDocumentsWorkspace({ store, shipmentId }: { store
       }
     `}</style>
     <div className="carrier-no-print mx-auto max-w-5xl space-y-4">
-      <Link href={`/admin/shipping/${encodeURIComponent(shipmentId)}/invoice`} className="text-sm font-bold text-blue-800">Volver a la factura</Link>
-      <h1 className="text-2xl font-bold">Documentos del transportista</h1>
-      {data?.tracking && <p className="text-sm text-slate-700">Envío {data.tracking}</p>}
+      <AdminPageHeader className="!mb-0" eyebrow="Envíos" title="Documentos del transportista"
+        breadcrumbs={[{ label: "Envíos", href: "/admin/shipping/shipments" }, { label: "Factura", href: `/admin/shipping/${encodeURIComponent(shipmentId)}/invoice` }, { label: "Documentos" }]}
+        description={data?.tracking ? `Envío ${data.tracking}` : undefined} />
       {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm font-semibold text-rose-800">{error}</p>}
       {!data && !error && <p role="status">Cargando documentos…</p>}
       {data && !data.can_issue && <p className="text-sm">El envío necesita un número de paquete para generar documentos.</p>}

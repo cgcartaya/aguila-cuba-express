@@ -23,6 +23,7 @@ import { money, today, type Invoice } from "@/lib/saas-billing/model";
 import EconomyModuleToggle from "./EconomyModuleToggle";
 import ClientShowcaseToggle from "./ClientShowcaseToggle";
 import BillingDialog from "./BillingDialog";
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 export type Lifecycle = { store_id: string; state: "suspended" | "archived" };
 const modules = [
   ["has_landing", "Landing", Globe],
@@ -346,21 +347,8 @@ export default function StoreManagement() {
   return (
     <main className="min-h-screen bg-[#f5f7fb] px-4 py-7 text-slate-700 md:px-8">
       <div className="mx-auto max-w-[1450px] space-y-6">
-        <header className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <p className="mb-1 text-xs font-bold uppercase tracking-[.18em] text-indigo-500">
-              Administración SaaS
-            </p>
-            <h1 className="text-2xl font-extrabold tracking-tight text-[#0B1F4D] md:text-3xl">
-              Gestión de tiendas
-            </h1>
-            <p className="mt-2 text-sm text-slate-500">
-              Administra tus clientes, suscripciones, módulos y facturación
-              desde un solo lugar.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Link
+        <AdminPageHeader className="!mb-0" eyebrow="Administración SaaS" title="Gestión de tiendas" description="Administra tus clientes, suscripciones, módulos y facturación desde un solo lugar." actions={<>
+<Link
               href="/admin/stores/billing"
               className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold"
             >
@@ -374,8 +362,7 @@ export default function StoreManagement() {
               <Plus size={17} />
               Nueva tienda
             </Link>
-          </div>
-        </header>
+</>} />
         {error && (
           <p role="alert" className="rounded-xl bg-red-50 p-4 text-red-700">
             {error}{" "}

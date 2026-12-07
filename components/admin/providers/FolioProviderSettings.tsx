@@ -9,6 +9,7 @@ import {
   buttonClass, iconClass, inputClass, panelClass, primaryClass,
   ProviderName, providerPrice, StatusBadge, UseBadges, type ProviderDisplay,
 } from "./provider-ui";
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 export default function FolioProviderSettings({ storeId, providers, onClose, onDetails }: {
   storeId: string;
@@ -80,13 +81,9 @@ export default function FolioProviderSettings({ storeId, providers, onClose, onD
   }
 
   return <section className="space-y-5">
-    <header className="flex flex-wrap items-center justify-between gap-4">
-      <div>
-        <h1 className="text-3xl font-bold tracking-tight text-slate-950 md:text-4xl">Proveedores por servicio</h1>
-        <p className="mt-1 text-sm text-slate-600">Asigna los proveedores que participan en cada servicio de Folios.</p>
-      </div>
-      <button type="button" className={buttonClass} disabled={busy} onClick={onClose}><ArrowLeft size={17} aria-hidden="true" /> Volver al directorio</button>
-    </header>
+    <AdminPageHeader className="!mb-0" eyebrow="Proveedores" title="Proveedores por servicio"
+      description="Asigna los proveedores que participan en cada servicio de Folios."
+      actions={<button type="button" className={buttonClass} disabled={busy} onClick={onClose}><ArrowLeft size={17} aria-hidden="true" /> Volver al directorio</button>} />
     {loadError && <p role="alert" className="text-red-800">No se pudo cargar la configuración de proveedores por servicio.</p>}
     {!settings && !loadError && <p role="status">Cargando proveedores por servicio…</p>}
     {settings && !settings.canManage && <p>Tu usuario no tiene permiso para gestionar proveedores por servicio.</p>}

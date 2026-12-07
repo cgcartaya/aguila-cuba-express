@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 type Option = { id: string; name: string; active: boolean };
 
@@ -47,7 +48,8 @@ export default function FolioPaymentCatalog({ storeId }: { storeId: string }) {
   }
 
   return <main className="mx-auto max-w-4xl space-y-5 p-5">
-    <h1 className="text-3xl font-black text-slate-950">Formas de pago</h1>
+    <AdminPageHeader className="!mb-0" eyebrow="Facturación" title="Formas de pago"
+      description="Las formas de pago que se pueden elegir al cobrar una factura." />
     <form className="flex flex-wrap items-end gap-3 rounded-2xl border bg-white p-4" onSubmit={event => { event.preventDefault(); void save(); }}>
       <label className="flex-1 text-sm font-bold">Forma de pago
         <input required maxLength={100} className="mt-1 block w-full rounded-xl border p-2.5" value={name} onChange={event => setName(event.target.value)} />

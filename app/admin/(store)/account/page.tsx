@@ -15,6 +15,7 @@ import {
 
 import { supabase } from "@/lib/supabase";
 import { optimizeImageFile } from "@/lib/images/optimizeImage";
+import AdminPageHeader, { adminHeaderButton } from "@/components/admin/ui/AdminPageHeader";
 
 export default function AdminAccountPage() {
   const [userId, setUserId] = useState("");
@@ -126,25 +127,9 @@ export default function AdminAccountPage() {
 
   return (
     <main className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 lg:py-10">
-      <section className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-        <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="text-xs font-black uppercase tracking-[0.18em] text-blue-700">Cuenta</p>
-            <h1 className="mt-1 text-2xl font-black text-[#061b3a] sm:text-3xl">Mi perfil</h1>
-            <p className="mt-2 max-w-2xl text-sm font-medium leading-6 text-slate-500">
-              Administra la información de la persona que tiene esta sesión iniciada.
-            </p>
-          </div>
-
-          <Link
-            href="/admin/account/password"
-            className="inline-flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-black text-[#061b3a] shadow-sm transition hover:bg-slate-50"
-          >
-            <KeyRound size={18} />
-            Cambiar contraseña
-          </Link>
-        </div>
-      </section>
+      <AdminPageHeader className="!mb-0" eyebrow="Cuenta" title="Mi perfil"
+        description="Administra la información de la persona que tiene esta sesión iniciada."
+        actions={<Link href="/admin/account/password" className={adminHeaderButton}><KeyRound size={18} />Cambiar contraseña</Link>} />
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[320px_minmax(0,1fr)]">
         <section className="h-fit rounded-[2rem] border border-slate-200 bg-white p-6 text-center shadow-sm">

@@ -16,8 +16,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Save, ArrowLeft } from "lucide-react";
-import Link from "next/link";
+import { Save } from "lucide-react";
 
 import ProductSelector from "./ProductSelector";
 import ComboPriceCalculator from "./ComboPriceCalculator";
@@ -36,6 +35,7 @@ import type {
   ComboProduct,
   SelectedComboProduct,
 } from "./types";
+import AdminPageHeader, { adminHeaderPrimaryButton } from "@/components/admin/ui/AdminPageHeader";
 
 type ComboFormProps = {
   products: ComboProduct[];
@@ -237,41 +237,13 @@ export default function ComboForm({
     <main className="min-h-screen bg-slate-50 px-4 py-6 text-[#061b3a]">
       <div className="mx-auto max-w-7xl">
         {/* HEADER */}
-        <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-          <div>
-            <Link
-              href="/admin/combos"
-              className="mb-3 inline-flex items-center gap-2 text-sm font-black text-slate-500"
-            >
-              <ArrowLeft size={17} />
-              Volver a combos
-            </Link>
-
-            <h1 className="text-3xl font-black">
-              {mode === "edit" ? "Editar combo" : "Crear nuevo combo"}
-            </h1>
-
-            <p className="mt-1 text-sm font-semibold text-slate-500">
-              {mode === "edit"
-                ? "Actualiza la información, productos e imagen del combo."
-                : "Selecciona productos existentes y define un precio final."}
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleSubmit}
-            disabled={loading}
-            className="inline-flex items-center justify-center gap-2 rounded-2xl bg-red-600 px-5 py-3 text-sm font-black text-white shadow-sm transition hover:bg-red-700 disabled:opacity-60"
-          >
+        <AdminPageHeader eyebrow="Combos" title={mode === "edit" ? "Editar combo" : "Crear nuevo combo"}
+          breadcrumbs={[{ label: "Combos", href: "/admin/combos" }, { label: mode === "edit" ? "Editar" : "Nuevo" }]}
+          description={mode === "edit" ? "Actualiza la información, productos e imagen del combo." : "Selecciona productos existentes y define un precio final."}
+          actions={<button type="button" onClick={handleSubmit} disabled={loading} className={adminHeaderPrimaryButton}>
             <Save size={18} />
-            {loading
-              ? "Guardando..."
-              : mode === "edit"
-              ? "Actualizar combo"
-              : "Guardar combo"}
-          </button>
-        </div>
+            {loading ? "Guardando..." : mode === "edit" ? "Actualizar combo" : "Guardar combo"}
+          </button>} />
 
         <div className="grid gap-6 lg:grid-cols-3">
           {/* COLUMNA IZQUIERDA */}

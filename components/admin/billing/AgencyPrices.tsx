@@ -6,6 +6,7 @@ import BillingGate from "@/components/admin/shipping/BillingGate";
 import type { AccessStore } from "@/lib/admin/access";
 import { supabase } from "@/lib/supabase";
 import { toast } from "@/lib/ui/toast";
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 // Precios para agencias (agencias hijas), en tres capas:
 //   1. Precio base que la madre cobra a todas sus agencias (PriceListDialog).
@@ -342,11 +343,8 @@ function MyAgencyPrices({ store }: { store: AccessStore }) {
   const deliveries = items.filter(item => item.type === "charge" && item.unit === "recipient");
   const perInvoice = items.filter(item => item.type === "charge" && item.unit !== "recipient");
   return <main className="mx-auto max-w-5xl space-y-5 p-4 pb-24 sm:p-6">
-    <header>
-      <p className="text-xs font-black uppercase tracking-[0.18em] text-sky-700">Facturación</p>
-      <h1 className="flex items-center gap-2 text-2xl font-black text-slate-950"><Tags size={24} aria-hidden="true" />Precios de mi agencia principal</h1>
-      {data?.linked && <p className="text-sm text-slate-500">Lo que te cobra {data.parentName} y tu precio de venta. La diferencia es tu ganancia.</p>}
-    </header>
+    <AdminPageHeader className="!mb-0" eyebrow="Facturación" icon={Tags} title="Precios de mi agencia principal"
+      description={data?.linked ? `Lo que te cobra ${data.parentName} y tu precio de venta. La diferencia es tu ganancia.` : undefined} />
     <Alert text={error} />
     {!data ? !error && <p className="text-sm text-slate-500">Cargando precios…</p>
       : !data.linked ? <p className="text-sm text-slate-600">Esta agencia no está vinculada a una agencia principal.</p>

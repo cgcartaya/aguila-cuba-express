@@ -12,6 +12,7 @@ import { useStore } from "@/hooks/useStore";
 import { createShippingStaff, getShippingStaff, getShippingStaffAnalytics, setShippingStaffStatus, updateShippingStaff } from "@/lib/services/shipping-staff";
 import type { StaffAnalyticsShipment, StaffAnalyticsTrip, StaffStatus, StaffUser, StaffUserInput } from "@/lib/shipping/staff-types";
 import { STAFF_ROLE_LABELS } from "@/lib/shipping/staff-types";
+import AdminPageHeader, { adminHeaderPrimaryButton } from "@/components/admin/ui/AdminPageHeader";
 
 export default function ShippingStaffPage() {
   const { isSuperAdmin, store: accessStore, loading: accessLoading } = useAdminAccess();
@@ -83,12 +84,9 @@ export default function ShippingStaffPage() {
   return (
     <main className="min-h-screen bg-[#f5f7fb] p-4 pb-28 md:p-6 xl:p-8">
       <div className="mx-auto max-w-[1500px] space-y-6">
-        <header className="overflow-hidden rounded-[2rem] bg-gradient-to-br from-[#061b3a] via-[#0a2d63] to-[#1554a6] p-6 text-white shadow-xl md:p-8">
-          <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-            <div><div className="mb-3 inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 text-xs font-black"><Users size={15}/> Módulo de personal</div><h1 className="text-3xl font-black md:text-4xl">Personal de envíos</h1><p className="mt-2 max-w-2xl text-sm font-medium text-blue-100/80 md:text-base">Gestiona repartidores, operadores y accesos de {activeStore?.name || "la empresa"}.</p></div>
-            <button onClick={()=>{setEditing(null);setModalOpen(true)}} disabled={!activeStore?.id} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 font-black text-[#061b3a] shadow-lg disabled:opacity-50"><Plus size={19}/> Nuevo usuario</button>
-          </div>
-        </header>
+        <AdminPageHeader className="!mb-0" eyebrow="Envíos" icon={Users} title="Personal de envíos"
+          description="Gestiona repartidores, operadores y accesos."
+          actions={<button onClick={()=>{setEditing(null);setModalOpen(true)}} disabled={!activeStore?.id} className={adminHeaderPrimaryButton}><Plus size={19}/> Nuevo usuario</button>} />
 
         {activeStore && <DeliveryPortalLink store={activeStore}/>}
 

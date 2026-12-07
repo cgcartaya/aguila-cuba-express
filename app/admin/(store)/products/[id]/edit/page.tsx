@@ -30,6 +30,7 @@ import { useAdminAccess } from "@/hooks/useAdminAccess";
 import { useStore } from "@/hooks/useStore";
 
 import type { Category } from "@/components/admin/settings/types";
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 export default function EditProductPage() {
   const router = useRouter();
@@ -305,15 +306,8 @@ export default function EditProductPage() {
           Volver a productos
         </Link>
 
-        <div className="mb-6">
-          <h1 className="text-3xl font-black text-gray-900">
-            Editar producto
-          </h1>
-
-          <p className="mt-2 text-sm font-semibold text-gray-500">
-            Actualiza la información, imágenes y estado del producto.
-          </p>
-        </div>
+        <AdminPageHeader eyebrow="Productos" title="Editar producto" breadcrumbs={[{ label: "Productos", href: returnTo }, { label: "Editar" }]}
+          description="Actualiza la información, imágenes y estado del producto." />
 
         <section className="rounded-3xl bg-white p-5 shadow-sm md:p-6">
           <div className="mb-5">

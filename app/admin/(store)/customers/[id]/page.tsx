@@ -47,6 +47,7 @@ import type {
   ShippingMunicipality,
   ShippingProvince,
 } from "@/lib/shipping/types";
+import AdminPageHeader, { adminHeaderPrimaryButton } from "@/components/admin/ui/AdminPageHeader";
 
 function money(value?: number) {
   return `$${Number(value || 0).toFixed(2)}`;
@@ -353,34 +354,20 @@ export default function ShippingCustomerDetailPage({
           </Link>}
         </div>
 
-        <header className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-[#061b3a] via-[#0b3d7c] to-[#0878c9] p-5 text-white shadow-xl sm:p-7 lg:p-9">
-          <div className="absolute -right-20 -top-20 h-72 w-72 rounded-full bg-cyan-300/10 blur-2xl" />
-          <div className="relative flex flex-col gap-7 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex min-w-0 items-center gap-4 sm:gap-5">
-              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-3xl bg-white/15 ring-1 ring-white/20 sm:h-20 sm:w-20">
-                <UserRound size={34} />
-              </div>
-              <div className="min-w-0">
-                <p className="text-sm font-black text-blue-200">{customerCode(customer)}</p>
-                <h1 className="mt-1 truncate text-2xl font-black sm:text-4xl">{customer.name}</h1>
-                <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-sm font-semibold text-blue-100">
-                  <span className="inline-flex items-center gap-2"><Phone size={15} />{customer.phone}</span>
-                  {customer.identity_document && <span className="font-bold">ID: {customer.identity_document}</span>}
-                  {customer.birth_date && <span className="inline-flex items-center gap-2"><CalendarDays size={15} />{customer.birth_date}</span>}
-                </div>
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-3 sm:flex-row">
-              <a href={`https://wa.me/${customer.normalized_phone}`} target="_blank" rel="noreferrer" className="inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-5 py-3 text-sm font-black text-white shadow-lg">
-                <MessageCircle size={18} /> WhatsApp
-              </a>
-              <button type="button" onClick={openNewRecipient} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-black text-[#061b3a] shadow-lg">
-                <Plus size={18} /> Nuevo destinatario
-              </button>
-            </div>
-          </div>
-        </header>
+        <AdminPageHeader className="!mb-0" eyebrow={customerCode(customer)} icon={UserRound} title={customer.name}
+          description={<span className="flex flex-wrap gap-x-4 gap-y-1">
+            <span className="inline-flex items-center gap-2"><Phone size={15} aria-hidden="true" />{customer.phone}</span>
+            {customer.identity_document && <span className="font-bold">ID: {customer.identity_document}</span>}
+            {customer.birth_date && <span className="inline-flex items-center gap-2"><CalendarDays size={15} aria-hidden="true" />{customer.birth_date}</span>}
+          </span>}
+          actions={<>
+            <a href={`https://wa.me/${customer.normalized_phone}`} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white">
+              <MessageCircle size={18} /> WhatsApp
+            </a>
+            <button type="button" onClick={openNewRecipient} className={adminHeaderPrimaryButton}>
+              <Plus size={18} /> Nuevo destinatario
+            </button>
+          </>} />
 
         {message && <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-800">{message}</div>}
 

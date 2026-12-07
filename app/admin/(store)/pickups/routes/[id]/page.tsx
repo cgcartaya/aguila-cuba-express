@@ -2,7 +2,6 @@
 
 import { use, useEffect, useMemo, useState } from "react";
 import { LUXURY_PICKUP_STORE_SLUG, splitPickupArea } from "@/lib/pickups/luxury-coverage";
-import Link from "next/link";
 import { ArrowDown, ArrowUp, CheckCircle2, ExternalLink, Loader2, MapPin, MessageCircle, Navigation, Pencil, PlayCircle, Plus, Save, Search, Trash2, X } from "lucide-react";
 import { useStore } from "@/hooks/useStore";
 import { useAdminAccess } from "@/hooks/useAdminAccess";
@@ -33,6 +32,7 @@ import {
   type PickupRouteStatus,
   type PickupRouteStopStatus,
 } from "@/lib/pickups/types";
+import AdminPageHeader, { AdminHeaderStat, AdminHeaderStats, adminHeaderButton, adminHeaderPrimaryButton } from "@/components/admin/ui/AdminPageHeader";
 
 export default function PickupRouteDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -270,11 +270,12 @@ export default function PickupRouteDetailPage({ params }: { params: Promise<{ id
   if (!route) return <div className="rounded-[2rem] border bg-white p-12 text-center font-black">Ruta no encontrada.</div>;
 
   return <div className="space-y-5 pb-[calc(8rem+env(safe-area-inset-bottom))] lg:pb-6">
-    <header className="overflow-hidden rounded-[2rem] bg-[#071d43] p-6 text-white sm:p-8">
-      <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end"><div><Link href="/admin/pickups/routes" className="text-sm font-black text-blue-200">← Volver a rutas</Link><div className="mt-3 flex flex-wrap items-center gap-3"><h1 className="text-3xl font-black sm:text-4xl">{route.name}</h1><span className="rounded-full bg-white/10 px-3 py-1 text-xs font-black uppercase tracking-wider text-blue-100">{PICKUP_ROUTE_STATUS_LABELS[route.status]}</span></div><p className="mt-2 text-blue-100/75">{route.route_date} · {cities.length} ciudades · {route.stops?.length || 0} recogidas de clientes</p></div><div className="flex flex-wrap gap-3"><select aria-label="Estado de la ruta" disabled={saving} value={route.status} onChange={(e) => changeRouteStatus(e.target.value as PickupRouteStatus)} className="rounded-2xl bg-white px-4 py-3 font-black text-[#071d43]">{Object.entries(PICKUP_ROUTE_STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>{route.status === "published" && <button onClick={() => changeRouteStatus("in_progress")} className="inline-flex items-center gap-2 rounded-2xl bg-emerald-500 px-5 py-3 font-black"><PlayCircle size={18} /> Iniciar recorrido</button>}<button onClick={saveInfo} disabled={saving || ["completed", "cancelled"].includes(route.status)} className="inline-flex items-center gap-2 rounded-2xl bg-red-600 px-5 py-3 font-black"><Save size={18} /> Guardar</button></div></div>
-      <div className={`mt-5 grid grid-cols-2 gap-3 ${route.stops?.length ? "sm:grid-cols-5" : "sm:grid-cols-2"}`}><Metric label="Ciudades del recorrido" value={cities.length} /><Metric label="Recogidas asignadas" value={route.stops?.length || 0} />{Boolean(route.stops?.length) && <><Metric label="Recogidas" value={completedStops} /><Metric label="En proceso" value={activeStops} /><Metric label="Fallidas" value={failedStops} /></>}</div>
-      {Boolean(route.stops?.length) && <div className="mt-4 h-2 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-emerald-400 transition-all" style={{ width: `${progress}%` }} /></div>}
-    </header>
+    <AdminPageHeader className="!mb-0" eyebrow="Recogidas" title={route.name}
+      breadcrumbs={[{ label: "Rutas", href: "/admin/pickups/routes" }, { label: route.name }]}
+      description={<>{PICKUP_ROUTE_STATUS_LABELS[route.status]} · {route.route_date} · {cities.length} ciudades · {route.stops?.length || 0} recogidas de clientes</>}
+      actions={<><select aria-label="Estado de la ruta" disabled={saving} value={route.status} onChange={(e) => changeRouteStatus(e.target.value as PickupRouteStatus)} className={adminHeaderButton}>{Object.entries(PICKUP_ROUTE_STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>{route.status === "published" && <button onClick={() => changeRouteStatus("in_progress")} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white"><PlayCircle size={18} /> Iniciar recorrido</button>}<button onClick={saveInfo} disabled={saving || ["completed", "cancelled"].includes(route.status)} className={adminHeaderPrimaryButton}><Save size={18} /> Guardar</button></>}
+      stats={<div className="space-y-3"><AdminHeaderStats><AdminHeaderStat label="Ciudades del recorrido" value={cities.length} /><AdminHeaderStat label="Recogidas asignadas" value={route.stops?.length || 0} />{Boolean(route.stops?.length) && <><AdminHeaderStat label="Recogidas" value={completedStops} tone="success" /><AdminHeaderStat label="En proceso" value={activeStops} /><AdminHeaderStat label="Fallidas" value={failedStops} tone="warning" /></>}</AdminHeaderStats>
+      {Boolean(route.stops?.length) && <div className="h-2 overflow-hidden rounded-full bg-white"><div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${progress}%` }} /></div>}</div>} />
 
     {error && <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 font-bold text-red-700">{error}</div>}
 
@@ -397,7 +398,7 @@ export default function PickupRouteDetailPage({ params }: { params: Promise<{ id
   </div>;
 }
 
-function Metric({ label, value }: { label: string; value: string | number }) { return <div className="rounded-2xl border border-white/10 bg-white/[.07] p-4"><p className="text-xs font-black uppercase tracking-wider text-blue-200">{label}</p><p className="mt-1 text-2xl font-black">{value}</p></div>; }
+
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) { return <label className="block"><span className="mb-2 block text-sm font-black">{label}</span>{children}</label>; }
 

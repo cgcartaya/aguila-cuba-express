@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
-import { ArrowLeft, Check, CheckCircle2, Globe2, Loader2, MapPin, Save, Search } from "lucide-react";
+import { Check, CheckCircle2, Globe2, Loader2, MapPin, Save, Search } from "lucide-react";
 import { useStore } from "@/hooks/useStore";
 import { useAdminAccess } from "@/hooks/useAdminAccess";
 import { getPickupServiceSettings, upsertPickupServiceSettings } from "@/lib/services/pickups";
@@ -10,6 +9,7 @@ import { invalidatePublicConfig } from "@/lib/cache/invalidate-public-config";
 import { getCityOptions, getCountryName, getCountryOptions, getStateName, getStateOptions } from "@/lib/geo/location-catalog";
 import type { PickupServiceSettings } from "@/lib/pickups/types";
 import { LUXURY_PICKUP_CITIES, LUXURY_PICKUP_STORE_SLUG, LUXURY_PICKUP_ZIPS } from "@/lib/pickups/luxury-coverage";
+import AdminPageHeader, { adminHeaderPrimaryButton } from "@/components/admin/ui/AdminPageHeader";
 
 const defaults: Partial<PickupServiceSettings> = {
   is_enabled: true,
@@ -139,10 +139,10 @@ export default function PickupSettingsPage() {
   if (accessLoading || storeLoading || loading) return <div className="rounded-[2rem] border bg-white p-12 text-center font-bold text-slate-500"><Loader2 className="mx-auto mb-3 animate-spin" />Cargando configuración...</div>;
 
   return <div className="space-y-6">
-    <header className="overflow-hidden rounded-[2rem] bg-gradient-to-br from-[#061b3a] via-[#0a3474] to-[#1174c4] p-6 text-white shadow-xl sm:p-8">
-      <Link href="/admin/pickups" className="inline-flex items-center gap-2 text-sm font-black text-blue-100"><ArrowLeft size={17}/> Volver a solicitudes</Link>
-      <div className="mt-5 flex flex-col justify-between gap-5 lg:flex-row lg:items-end"><div><p className="text-xs font-black uppercase tracking-[.18em] text-blue-200">Cobertura automática</p><h1 className="mt-2 text-3xl font-black sm:text-4xl">País, estado y ciudades</h1><p className="mt-3 max-w-2xl font-semibold text-blue-100/75">Elige la ubicación del negocio y Perla cargará automáticamente las ciudades disponibles.</p></div><button onClick={save} disabled={saving} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 font-black text-[#061b3a] disabled:opacity-60">{saving?<Loader2 className="animate-spin" size={18}/>:<Save size={18}/>} Guardar cambios</button></div>
-    </header>
+    <AdminPageHeader className="!mb-0" eyebrow="Recogidas" title="País, estado y ciudades"
+      breadcrumbs={[{ label: "Recogidas", href: "/admin/pickups" }, { label: "Cobertura" }]}
+      description="Elige la ubicación del negocio y Perla cargará automáticamente las ciudades disponibles."
+      actions={<button onClick={save} disabled={saving} className={adminHeaderPrimaryButton}>{saving?<Loader2 className="animate-spin" size={18}/>:<Save size={18}/>} Guardar cambios</button>} />
     {message&&<div className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 font-bold text-emerald-800"><CheckCircle2 size={20}/>{message}</div>}
     {error&&<div className="rounded-2xl border border-red-200 bg-red-50 p-4 font-bold text-red-700">{error}</div>}
 

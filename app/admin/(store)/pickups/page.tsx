@@ -32,6 +32,7 @@ import { useAdminAccess } from "@/hooks/useAdminAccess";
 import { openWhatsAppMessage, type WhatsAppApp } from "@/lib/utils/whatsapp";
 import ManualPickupStopModal from "@/components/pickups/ManualPickupStopModal";
 import type { PickupRequest } from "@/lib/pickups/types";
+import AdminPageHeader, { adminHeaderButton, adminHeaderPrimaryButton } from "@/components/admin/ui/AdminPageHeader";
 
 type Zone = {
   id: string;
@@ -386,39 +387,12 @@ export default function PickupsAdminPage() {
 
   return (
     <div className={s.page}>
-      <header className={s.header}>
-        <div>
-          <p className={s.breadcrumb}>
-            Operaciones <span>/</span> Recogidas
-          </p>
-          <h1>Demanda de recogidas</h1>
-          <p className={s.subtitle}>
-            Organiza solicitudes y prepara tu próxima ruta.
-          </p>
-        </div>
-        <div className={s.headerActions}>
-          <Link href="/admin/pickups/routes" className={s.secondary}>
-            <Route size={18} />
-            Ver rutas
-          </Link>
-          <button
-            type="button"
-            onClick={() => setManualOpen(true)}
-            className={s.primary}
-          >
-            <Plus size={19} />
-            Nueva solicitud
-          </button>
-          <button
-            type="button"
-            aria-label="Actualizar solicitudes"
-            onClick={() => void load()}
-            className={s.iconButton}
-          >
-            <RefreshCw size={19} />
-          </button>
-        </div>
-      </header>
+      <AdminPageHeader eyebrow="Recogidas" title="Demanda de recogidas" description="Organiza solicitudes y prepara tu próxima ruta."
+        actions={<>
+          <Link href="/admin/pickups/routes" className={adminHeaderButton}><Route size={18} />Ver rutas</Link>
+          <button type="button" onClick={() => setManualOpen(true)} className={adminHeaderPrimaryButton}><Plus size={19} />Nueva solicitud</button>
+          <button type="button" aria-label="Actualizar solicitudes" onClick={() => void load()} className={adminHeaderButton}><RefreshCw size={19} /></button>
+        </>} />
       <nav className={s.tabs} aria-label="Estado de solicitudes">
         <ViewButton
           active={view === "pending"}

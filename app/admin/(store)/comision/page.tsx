@@ -21,6 +21,7 @@ import {
   type PendingPlatformFee,
   type PlatformFeeSettlement,
 } from "@/lib/services/platform-fee-settlements";
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 function formatDate(value: string) {
   return new Date(value).toLocaleDateString("es", {
@@ -74,26 +75,16 @@ export default function ComisionPage() {
   if (!activeStore?.platform_fee_enabled) {
     return (
       <div className="p-6">
-        <h1 className="text-2xl font-black text-[#061b3a]">
-          Comisión de plataforma
-        </h1>
-        <p className="mt-3 text-slate-500">
-          Esta tienda no tiene una comisión de plataforma activa por ahora.
-        </p>
+        <AdminPageHeader eyebrow="Mi cuenta" title="Comisión de plataforma"
+          description="Esta tienda no tiene una comisión de plataforma activa por ahora." />
       </div>
     );
   }
 
   return (
     <div className="p-6">
-      <h1 className="text-2xl font-black text-[#061b3a]">
-        Comisión de plataforma
-      </h1>
-      <p className="mt-1 text-sm text-slate-500">
-        Este es el monto acumulado que corresponde a la plataforma sobre
-        tus ventas. No se descuenta de tus ventas automáticamente — es un
-        saldo a transferir aparte.
-      </p>
+      <AdminPageHeader className="!mb-0" eyebrow="Mi cuenta" title="Comisión de plataforma"
+        description="Este es el monto acumulado que corresponde a la plataforma sobre tus ventas. No se descuenta de tus ventas automáticamente — es un saldo a transferir aparte." />
 
       <div className="mt-6 rounded-2xl border-2 border-slate-200 bg-white p-6 shadow-sm">
         <div className="flex items-center gap-3">

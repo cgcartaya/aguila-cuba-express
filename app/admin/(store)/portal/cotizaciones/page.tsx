@@ -5,6 +5,7 @@ import { CalendarDays, Filter, Loader2, MessageCircle, Search, TrendingUp, Users
 import { supabase } from "@/lib/supabase";
 import { useAdminAccess } from "@/hooks/useAdminAccess";
 import { useStore } from "@/hooks/useStore";
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 const statuses = [
   ["new", "Nueva"],
@@ -76,7 +77,8 @@ export default function QuotesPage() {
   if (loading) return <div className="flex min-h-[400px] items-center justify-center"><Loader2 className="animate-spin text-blue-700" size={36} /></div>;
 
   return <main className="mx-auto max-w-[1450px] space-y-7 pb-12">
-    <header className="rounded-[2rem] bg-gradient-to-br from-[#071d43] via-[#0b3473] to-[#0d62b8] p-7 text-white shadow-xl sm:p-9"><p className="text-xs font-black uppercase tracking-[.16em] text-blue-200">CRM comercial</p><h1 className="mt-3 text-3xl font-black sm:text-4xl">Cotizaciones de {store?.name || "la empresa"}</h1><p className="mt-2 max-w-3xl font-medium text-blue-100">Gestiona los contactos recibidos desde la landing, da seguimiento por WhatsApp y controla su avance comercial.</p></header>
+    <AdminPageHeader className="!mb-0" eyebrow="CRM comercial" title="Cotizaciones"
+        description="Gestiona los contactos recibidos desde la landing, da seguimiento por WhatsApp y controla su avance comercial." />
 
     {message && <div className="rounded-2xl border border-red-200 bg-red-50 p-4 font-bold text-red-700">{message}</div>}
 

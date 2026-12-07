@@ -6,6 +6,7 @@ import BillingGate from "@/components/admin/shipping/BillingGate";
 import type { AccessStore } from "@/lib/admin/access";
 import { supabase } from "@/lib/supabase";
 import { toast } from "@/lib/ui/toast";
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 // Estado de cuenta entre la agencia principal y una agencia hija.
 //   Cargos: la parte de la principal de cada factura de la hija. Abonos: pagos que registra la principal.
@@ -179,11 +180,8 @@ export default function MyParentStatementPage() {
 
 function ChildStatement({ store }: { store: AccessStore }) {
   return <main className="mx-auto max-w-5xl space-y-5 p-4 pb-24 sm:p-6">
-    <header className="print:hidden">
-      <p className="text-xs font-black uppercase tracking-[0.18em] text-sky-700">Facturación</p>
-      <h1 className="flex items-center gap-2 text-2xl font-black text-slate-950"><Receipt size={24} aria-hidden="true" />Cuenta con mi agencia principal</h1>
-      <p className="text-sm text-slate-500">Lo que le toca a tu agencia principal de tus facturas, los pagos que te ha registrado y tu saldo.</p>
-    </header>
+    <AdminPageHeader className="!mb-0 print:hidden" eyebrow="Facturación" icon={Receipt} title="Cuenta con mi agencia principal"
+      description="Lo que le toca a tu agencia principal de tus facturas, los pagos que te ha registrado y tu saldo." />
     <AgencyStatementView childId={store.id} />
   </main>;
 }

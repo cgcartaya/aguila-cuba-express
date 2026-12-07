@@ -10,6 +10,7 @@ import type { Folio } from "@/components/admin/shipping/LuxuryInvoicePreview";
 import type { AccessStore } from "@/lib/admin/access";
 import type { FolioPackage } from "@/lib/billing/package-labels";
 import { supabase } from "@/lib/supabase";
+import AdminPageHeader, { AdminHeaderStat, AdminHeaderStats } from "@/components/admin/ui/AdminPageHeader";
 
 // Agencias hijas: la tienda madre ve (solo lectura) las facturas de sus hijas, su parte de
 // cada factura y pasa los bultos a su proveedor (SolvedCargo) con la extensión.
@@ -140,14 +141,15 @@ function ChildAgencies({ parent }: { parent: AccessStore }) {
   </div>;
 
   return <main className="mx-auto max-w-7xl space-y-5 p-4 pb-24 sm:p-6">
-    <header className="flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <p className="text-xs font-black uppercase tracking-[0.18em] text-sky-700">Facturación</p>
-        <h1 className="flex items-center gap-2 text-3xl font-black text-slate-950"><Network size={24} aria-hidden="true" />Agencias hijas</h1>
-        <p className="text-sm text-slate-500">Facturas, bultos y saldos de tus agencias.</p>
-      </div>
-      <button type="button" className={button} onClick={() => setPriceList(true)}><Tags size={16} aria-hidden="true" />Precios para agencias</button>
-    </header>
+    <AdminPageHeader className="!mb-0" eyebrow="Facturación" icon={Network} title="Agencias hijas"
+      description="Facturas, bultos y saldos de tus agencias."
+      actions={<button type="button" className={button} onClick={() => setPriceList(true)}><Tags size={16} aria-hidden="true" />Precios para agencias</button>}
+      stats={<AdminHeaderStats>
+        <AdminHeaderStat label="Facturas del período" value={agencies ? String(totals.folios) : "—"} />
+        <AdminHeaderStat label="Facturado por las agencias" value={agencies ? money(totals.totalCents) : "—"} />
+        <AdminHeaderStat label={`Parte de ${parent.name}`} value={agencies ? money(totals.parentCents) : "—"} tone="success" />
+        <AdminHeaderStat label="Bultos por pasar a SolvedCargo" value={agencies ? String(totals.pending) : "—"} tone="warning" />
+      </AdminHeaderStats>} />
     <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
       <label className="text-xs font-bold text-slate-600">Desde<input type="date" className={input} value={from} onChange={e => { setFrom(e.target.value); setPage(0); }} /></label>
       <label className="text-xs font-bold text-slate-600">Hasta<input type="date" className={input} value={until} onChange={e => { setUntil(e.target.value); setPage(0); }} /></label>
@@ -155,13 +157,6 @@ function ChildAgencies({ parent }: { parent: AccessStore }) {
     </div>
 
     {error && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{error}</p>}
-
-    <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Totales">
-      <Stat label="Facturas del período" value={agencies ? String(totals.folios) : "—"} />
-      <Stat label="Facturado por las agencias" value={agencies ? money(totals.totalCents) : "—"} />
-      <Stat label={`Parte de ${parent.name}`} value={agencies ? money(totals.parentCents) : "—"} tone="emerald" />
-      <Stat label="Bultos por pasar a SolvedCargo" value={agencies ? String(totals.pending) : "—"} tone="amber" />
-    </section>
 
     <ChildPackages parentId={parent.id} childId={agencyFilter} from={from} until={until} reload={reload}
       agencyName={agencies?.find(item => item.storeId === agencyFilter)?.name} />
@@ -376,18 +371,6 @@ function ChildPackages({ parentId, childId, from, until, reload, agencyName }: {
       </div>
     </details>}
   </section>;
-}
-
-function Stat({ label, value, tone = "neutral" }: { label: string; value: string; tone?: "neutral" | "emerald" | "amber" }) {
-  const colors = {
-    neutral: "border-slate-200 bg-white text-slate-950",
-    emerald: "border-emerald-200 bg-emerald-50 text-emerald-900",
-    amber: "border-amber-200 bg-amber-50 text-amber-900",
-  };
-  return <div className={`rounded-2xl border p-4 shadow-sm ${colors[tone]}`}>
-    <p className="text-xs font-bold">{label}</p>
-    <p className="mt-1 text-2xl font-black tabular-nums">{value}</p>
-  </div>;
 }
 
 function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {

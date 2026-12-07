@@ -30,6 +30,7 @@ import {
 
 import { useAdminAccess } from "@/hooks/useAdminAccess";
 import { useStore } from "@/hooks/useStore";
+import AdminPageHeader, { AdminHeaderStat, AdminHeaderStats } from "@/components/admin/ui/AdminPageHeader";
 
 type TrashProductImage = {
   image_url: string;
@@ -182,23 +183,13 @@ export default function TrashPage() {
         </Link>
 
         <div className="mb-6 rounded-3xl bg-white p-5 shadow-sm md:p-6">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-            <div>
-              <p className="text-sm font-bold text-red-600">Administración</p>
-              <h1 className="text-3xl font-black text-[#061b3a]">
-                Papelera
-              </h1>
-              <p className="mt-1 text-sm font-semibold text-slate-500">
-                Productos eliminados de {activeStore?.name || "la tienda activa"}.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              <StatPill label="Eliminados" value={products.length} />
-              <StatPill label="Stock" value={totalStock} />
-              <StatPill label="Filtrados" value={filteredProducts.length} />
-            </div>
-          </div>
+          <AdminPageHeader className="!mb-0" eyebrow="Administración" title="Papelera"
+            description="Productos eliminados de la tienda."
+            stats={<AdminHeaderStats>
+              <AdminHeaderStat label="Eliminados" value={products.length} />
+              <AdminHeaderStat label="Stock" value={totalStock} />
+              <AdminHeaderStat label="Filtrados" value={filteredProducts.length} />
+            </AdminHeaderStats>} />
 
           <div className="relative mt-5">
             <Search className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
@@ -341,14 +332,6 @@ export default function TrashPage() {
   );
 }
 
-function StatPill({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="rounded-2xl bg-slate-50 px-4 py-3 text-center">
-      <p className="text-xl font-black text-[#061b3a]">{value}</p>
-      <p className="text-xs font-bold text-slate-500">{label}</p>
-    </div>
-  );
-}
 
 function EmptyTrash() {
   return (

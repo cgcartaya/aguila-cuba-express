@@ -11,6 +11,7 @@ import type { AccessStore } from "@/lib/admin/access";
 import type { AdminSection } from "@/lib/admin/nav-config";
 import { getStoreTheme } from "@/lib/admin/theme";
 import { supabase } from "@/lib/supabase";
+import AdminPageHeader, { adminHeaderButton, adminHeaderPrimaryButton } from "@/components/admin/ui/AdminPageHeader";
 
 // Panel general: lo que pide atención hoy y el pulso del negocio, según los módulos activos de la
 // agencia. Datos de get_store_home (una sola consulta). Sin permiso de dinero no hay importes.
@@ -132,21 +133,15 @@ export default function StoreHomeDashboard({ store, sections }: { store: AccessS
   const countLabel = kpis.source === "billing" ? "Facturas" : kpis.source === "shipping" ? "Envíos" : "Órdenes";
 
   return <div className="space-y-6">
-    <header className="flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <p className="text-sm font-semibold capitalize text-slate-500">
-          {new Date(home.today + "T12:00:00").toLocaleDateString("es", { weekday: "long", day: "numeric", month: "long" })}</p>
-        <h1 className="text-2xl font-black text-[#061b3a] sm:text-3xl">{greeting()}, {home.storeName}</h1>
-        {money && kpis.source && <p className="mt-1 text-sm text-slate-600">Hoy llevas {usd(todayCents)} en {todayLine[0]}.
-          {items.length ? ` Tienes ${items.length} ${items.length === 1 ? "asunto" : "asuntos"} por atender.` : " Todo al día."}</p>}
-      </div>
-      {quick.length > 0 && <div className="flex flex-wrap gap-2">
+    <AdminPageHeader className="!mb-0" eyebrow={new Date(home.today + "T12:00:00").toLocaleDateString("es", { weekday: "long", day: "numeric", month: "long" })}
+      title={`${greeting()}, ${home.storeName}`}
+      description={money && kpis.source ? <>Hoy llevas {usd(todayCents)} en {todayLine[0]}.
+        {items.length ? ` Tienes ${items.length} ${items.length === 1 ? "asunto" : "asuntos"} por atender.` : " Todo al día."}</> : undefined}
+      actions={quick.length > 0 ? <>
         {quick.map(({ href, label, icon: Icon }, index) => <Link key={href} href={href}
-          className={"inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-bold transition " + (index === 0 ? "shadow-sm hover:opacity-90" : "border border-slate-300 bg-white text-slate-700 hover:bg-slate-50")}
-          style={index === 0 ? { backgroundColor: theme.primary, color: theme.textOnPrimary } : undefined}>
+          className={index === 0 ? adminHeaderPrimaryButton : adminHeaderButton}>
           <Icon size={17} aria-hidden="true" />{label}</Link>)}
-      </div>}
-    </header>
+      </> : undefined} />
 
     <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5" aria-labelledby="attention-heading">
       <div className="mb-2 flex items-center justify-between gap-3">

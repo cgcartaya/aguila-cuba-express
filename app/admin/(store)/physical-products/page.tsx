@@ -6,6 +6,7 @@ import { useAdminAccess } from "@/hooks/useAdminAccess";
 import LuxuryPhysicalInventory from "@/components/admin/shipping/LuxuryPhysicalInventory";
 import { useStore } from "@/hooks/useStore";
 import { listPhysicalProducts, savePhysicalProduct, type PhysicalStoreProduct } from "@/lib/services/physical-store-products";
+import AdminPageHeader, { adminHeaderPrimaryButton } from "@/components/admin/ui/AdminPageHeader";
 
 const statuses = {
   available: { label: "Disponible", style: "bg-emerald-100 text-emerald-800" },
@@ -97,15 +98,10 @@ function PhysicalCatalog({ storeId, isLuxury, isXpress, canManage }: { storeId: 
   ];
 
   return <main className="space-y-5 rounded-2xl bg-slate-50 p-4 text-slate-950 sm:p-6">
-    <header className="flex flex-wrap items-end justify-between gap-4">
-      <div className="space-y-1">
-        <p className="text-sm text-slate-500">Tienda / <span className="font-semibold text-slate-800">Inventario</span></p>
-        <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Productos tienda física</h1>
-        <p className="text-sm text-slate-600">{isLuxury ? "Existencias y movimientos de los productos de la tienda física." : isXpress ? "Productos que se pueden añadir a los envíos de Xpress." : "Catálogo de Hialeah para paquetes con viaje."}</p>
-      </div>
-      <button type="button" className="inline-flex items-center gap-2 rounded-xl bg-red-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-red-800 disabled:opacity-50"
-        disabled={loading || saving} onClick={() => { setInventoryId(null); setEditing("new"); }}><Plus size={18} aria-hidden="true" />Agregar producto</button>
-    </header>
+    <AdminPageHeader className="!mb-0" eyebrow="Inventario" title="Productos tienda física"
+      description={isLuxury ? "Existencias y movimientos de los productos de la tienda física." : isXpress ? "Productos que se pueden añadir a los envíos de Xpress." : "Catálogo de Hialeah para paquetes con viaje."}
+      actions={<button type="button" className={adminHeaderPrimaryButton}
+        disabled={loading || saving} onClick={() => { setInventoryId(null); setEditing("new"); }}><Plus size={18} aria-hidden="true" />Agregar producto</button>} />
     {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-red-800">{error}</p>}
     <dl className="grid gap-3 sm:grid-cols-3">
       {stats.map(({ label, count, icon: Icon }) => <div key={label} className="flex items-center gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">

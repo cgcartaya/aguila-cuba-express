@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 
 import { supabase } from "@/lib/supabase";
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 const MIN_PASSWORD_LENGTH = 8;
 
@@ -120,25 +121,8 @@ export default function ChangePasswordPage() {
 
   return (
     <main className="mx-auto w-full max-w-4xl px-4 py-6 sm:px-6 lg:py-10">
-      <section className="mb-6 rounded-[2rem] border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-        <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
-          <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-3xl bg-blue-50 text-blue-700">
-            <KeyRound size={30} />
-          </div>
-
-          <div>
-            <p className="text-xs font-black uppercase tracking-[0.18em] text-blue-700">
-              Seguridad de la cuenta
-            </p>
-            <h1 className="mt-1 text-2xl font-black text-[#061b3a] sm:text-3xl">
-              Cambiar mi contraseña
-            </h1>
-            <p className="mt-2 max-w-2xl text-sm font-medium leading-6 text-slate-500">
-              Esta opción cambia únicamente la contraseña del usuario que tiene la sesión abierta.
-            </p>
-          </div>
-        </div>
-      </section>
+      <AdminPageHeader eyebrow="Seguridad de la cuenta" icon={KeyRound} title="Cambiar mi contraseña"
+        description="Esta opción cambia únicamente la contraseña del usuario que tiene la sesión abierta." />
 
       <div className="grid gap-6 lg:grid-cols-[1fr_280px]">
         <form

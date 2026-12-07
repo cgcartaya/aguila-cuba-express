@@ -55,6 +55,7 @@ import {
   getEconomyModuleStatus,
   setEconomyModuleStatus,
 } from "@/lib/services/economy"
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 async function loadStoreOrderFixedFee(storeId: string): Promise<number | null> {
   const { data } = await supabase.auth.getSession()
@@ -602,35 +603,13 @@ export default function EditStorePage() {
         </div>
 
         <section className="overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-[0_18px_60px_rgba(15,23,42,0.06)]">
-          <header className="border-b border-slate-100 px-5 py-5 md:px-7 md:py-6">
-            <div className="flex flex-col gap-5 xl:flex-row xl:items-center xl:justify-between">
-              <div>
-                <div className="flex flex-wrap items-center gap-3">
-                  <h1 className="text-2xl font-black tracking-tight text-[#0f1f3d] md:text-3xl">Configuración de la tienda</h1>
-                  <span className={`rounded-full px-3 py-1 text-xs font-black ${form.is_active ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>
-                    {form.is_active ? "Activa" : "Inactiva"}
-                  </span>
-                </div>
-                <p className="mt-1 text-sm font-medium text-slate-500">Controla los módulos, marca, dominios y configuración comercial de esta tienda.</p>
-              </div>
-
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                <div className="flex min-w-0 items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-3 sm:min-w-[310px]">
-                  <div className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-xl bg-indigo-50 text-indigo-600">
-                    {form.logo_url ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={form.logo_url} alt="" className="h-full w-full object-cover" />
-                    ) : (
-                      <Store className="h-5 w-5" />
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-black text-slate-800">{form.name || "Tienda"}</p>
-                    <p className="truncate text-xs font-semibold text-slate-400">{publicUrl.replace("https://", "")}</p>
-                  </div>
-                </div>
-
-                <button
+          <AdminPageHeader className="!mb-0 !rounded-none !border-0 !border-b" eyebrow="Tiendas" title="Configuración de la tienda" storeName={form.name || "Tienda"}
+            description="Controla los módulos, marca, dominios y configuración comercial de esta tienda."
+            actions={<>
+              <span className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-black ${form.is_active ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>
+                {form.is_active ? "Activa" : "Inactiva"}
+              </span>
+              <button
                   type="submit"
                   disabled={saving}
                   className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-indigo-600 to-blue-600 px-6 text-sm font-black text-white shadow-[0_10px_30px_rgba(79,70,229,0.22)] transition hover:-translate-y-0.5 hover:shadow-[0_14px_35px_rgba(79,70,229,0.28)] disabled:cursor-not-allowed disabled:opacity-60"
@@ -638,9 +617,7 @@ export default function EditStorePage() {
                   {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : saved ? <Check className="h-4 w-4" /> : <Save className="h-4 w-4" />}
                   {saving ? "Guardando..." : saved ? "Guardado" : "Guardar cambios"}
                 </button>
-              </div>
-            </div>
-          </header>
+            </>} />
 
           <div className="grid xl:grid-cols-[270px_minmax(0,1fr)]">
             <aside className="border-b border-slate-100 bg-slate-50/40 p-4 xl:border-b-0 xl:border-r xl:p-5">

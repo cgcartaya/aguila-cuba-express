@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabase";
 import { useAdminAccess } from "@/hooks/useAdminAccess";
 import { useStore } from "@/hooks/useStore";
 import { invalidatePublicConfig } from "@/lib/cache/invalidate-public-config";
+import AdminPageHeader, { adminHeaderPrimaryButton } from "@/components/admin/ui/AdminPageHeader";
 
 export default function PublicQuoteSettingsPage() {
   const access = useAdminAccess();
@@ -71,16 +72,9 @@ export default function PublicQuoteSettingsPage() {
 
   return (
     <main className="mx-auto max-w-[1400px] space-y-7 pb-12 text-slate-900">
-      <header className="overflow-hidden rounded-[2rem] bg-gradient-to-br from-[#071d43] via-[#0b3473] to-[#0d62b8] p-7 text-white shadow-xl sm:p-9">
-        <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-2 text-xs font-black uppercase tracking-[.16em]"><Calculator size={15} /> Portal comercial</div>
-            <h1 className="mt-4 text-3xl font-black sm:text-4xl">Cotizador público</h1>
-            <p className="mt-2 max-w-3xl text-base font-medium text-blue-100">Aquí controlas cómo se presenta el cotizador. Los precios, destinos, métodos y tiempos se administran únicamente en Ajustes de envíos.</p>
-          </div>
-          <a href="/cotizar" target="_blank" rel="noreferrer" className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 font-black text-[#071d43] shadow-lg"><ExternalLink size={18} /> Probar como cliente</a>
-        </div>
-      </header>
+      <AdminPageHeader className="!mb-0" eyebrow="Portal comercial" icon={Calculator} title="Cotizador público"
+        description="Aquí controlas cómo se presenta el cotizador. Los precios, destinos, métodos y tiempos se administran únicamente en Ajustes de envíos."
+        actions={<a href="/cotizar" target="_blank" rel="noreferrer" className={adminHeaderPrimaryButton}><ExternalLink size={18} /> Probar como cliente</a>} />
 
       {message && <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-4 font-bold text-emerald-800">{message}</div>}
 

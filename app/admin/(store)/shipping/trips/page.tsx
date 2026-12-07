@@ -9,6 +9,7 @@ import { useStore } from "@/hooks/useStore";
 import { supabase } from "@/lib/supabase";
 import { getShippingTripsWithStats, moveShippingTripToTrash, setDefaultShippingTrip } from "@/lib/services/shipping-trips";
 import { getShippingTripStatusLabel, type ShippingTripWithStats } from "@/lib/shipping/types";
+import AdminPageHeader, { adminHeaderButton, adminHeaderPrimaryButton } from "@/components/admin/ui/AdminPageHeader";
 
 type TripSummaryGroup = { category: "box" | "general" | "durable" | "electronics"; label: string | null; transport: string; pieces: number; weightLb: number; missingWeight: number };
 type TripSummary = { pieces: number; weightLb: number; groups: TripSummaryGroup[] };
@@ -126,19 +127,12 @@ export default function ShippingTripsPage() {
   return (
     <main className="min-h-screen bg-[#f5f7fb] p-4 pb-28 md:p-7">
       <div className="mx-auto max-w-[1500px]">
-        <header className="mb-6 overflow-hidden rounded-[2rem] bg-gradient-to-br from-[#061b3a] via-[#0a2d63] to-[#1554a6] p-6 text-white shadow-xl md:p-8">
-          <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
-            <div>
-              <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 text-xs font-black uppercase tracking-wider text-blue-100"><Route size={15} /> Operación por viajes</div>
-              <h1 className="mt-4 text-3xl font-black md:text-4xl">Viajes de envíos</h1>
-              <p className="mt-2 max-w-2xl text-blue-100/80">Cada viaje conserva su lista de paquetes, estados, cobros y estadísticas.</p>
-            </div>
-            <div className="flex flex-wrap gap-3">
-              <Link href="/admin/shipping/trips/trash" className="inline-flex items-center justify-center gap-2 rounded-2xl border border-white/20 bg-white/10 px-5 py-3 font-black text-white"><Archive size={18}/> Papelera</Link>
-              {canManage && <Link href="/admin/shipping/trips/new" className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 font-black text-[#061b3a] shadow-lg"><Plus size={19} /> Crear viaje</Link>}
-            </div>
-          </div>
-        </header>
+        <AdminPageHeader eyebrow="Envíos" icon={Route} title="Viajes de envíos"
+          description="Cada viaje conserva su lista de paquetes, estados, cobros y estadísticas."
+          actions={<>
+            <Link href="/admin/shipping/trips/trash" className={adminHeaderButton}><Archive size={18}/> Papelera</Link>
+            {canManage && <Link href="/admin/shipping/trips/new" className={adminHeaderPrimaryButton}><Plus size={19} /> Crear viaje</Link>}
+          </>} />
 
         {error && <div className="mb-5 rounded-2xl border border-rose-200 bg-rose-50 p-4 font-bold text-rose-700">{error}</div>}
 

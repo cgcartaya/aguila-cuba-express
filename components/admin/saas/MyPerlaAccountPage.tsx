@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useAdminAccess } from "@/hooks/useAdminAccess";
 import { useStore } from "@/hooks/useStore";
 import { supabase } from "@/lib/supabase";
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 // "Mi cuenta con Perla": lo que la agencia lleva acumulado con la plataforma este mes, sus
 // facturas de Perla (con PDF) y el historial de comisiones. Solo lectura: el corte de mes y el
@@ -85,10 +86,8 @@ export default function MyPerlaAccountPage() {
   const invoices = byType("invoice");
   const shipments = byType("shipment");
   return <main className="mx-auto max-w-5xl space-y-6 p-4 pb-24 sm:p-6">
-    <header>
-      <h1 className="flex items-center gap-2 text-2xl font-black text-[#061b3a]"><Wallet size={24} aria-hidden="true" />Mi cuenta con Perla</h1>
-      <p className="mt-1 text-sm text-slate-500">Lo que llevas acumulado con la plataforma, tus facturas de Perla y su historial. El cierre de cada mes lo hace Perla.</p>
-    </header>
+    <AdminPageHeader className="!mb-0" eyebrow="Mi cuenta" icon={Wallet} title="Mi cuenta con Perla"
+      description="Lo que llevas acumulado con la plataforma, tus facturas de Perla y su historial. El cierre de cada mes lo hace Perla." />
     {error && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{error}</p>}
     {account && <>
       <section className="grid gap-4 md:grid-cols-3" aria-label="Resumen">

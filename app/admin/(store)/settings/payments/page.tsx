@@ -9,6 +9,7 @@ import SquarePaymentSettings from "@/components/admin/SquarePaymentSettings";
 import { supabase } from "@/lib/supabase";
 import { useAdminAccess } from "@/hooks/useAdminAccess";
 import { useStore } from "@/hooks/useStore";
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 export default function StripeConnectSettingsPage() {
   const { loading: accessLoading, isSuperAdmin, store: accessStore } = useAdminAccess();
@@ -150,13 +151,8 @@ export default function StripeConnectSettingsPage() {
           Volver a ajustes
         </Link>
 
-        <h1 className="mt-4 flex items-center gap-2 text-2xl font-black text-[#061b3a]">
-          <WalletCards />
-          Plataformas de pago
-        </h1>
-        <p className="mt-1 text-sm text-slate-500">
-          Configura las pasarelas de cobro de la tienda.
-        </p>
+        <AdminPageHeader className="mt-4" eyebrow="Ajustes" icon={WalletCards} title="Plataformas de pago"
+          description="Configura las pasarelas de cobro de la tienda." />
 
         {activeStore?.id && <CloverPaymentSettings key={activeStore.id} storeId={activeStore.id} />}
         {activeStore?.id && <SquarePaymentSettings key={activeStore.id} storeId={activeStore.id} />}

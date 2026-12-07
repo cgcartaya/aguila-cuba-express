@@ -9,6 +9,7 @@ import { ArrowLeft, CircleDollarSign, Loader2, Percent, Repeat, Sparkles, Users 
 
 import { fetchRevenueOverview } from "@/lib/saas-insights/client";
 import { monthLabel, usd, type RevenueOverview } from "@/lib/saas-insights/types";
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 const card = "rounded-[24px] border border-slate-200/80 bg-white shadow-[0_8px_30px_rgba(15,23,42,0.04)]";
 
@@ -120,18 +121,11 @@ export default function SaasMetricsPage() {
   return (
     <main className="min-h-screen bg-[#f6f8fc] px-4 py-5 md:px-6 xl:px-8">
       <div className="mx-auto max-w-[1500px] space-y-5">
-        <section className={`${card} flex flex-col gap-5 p-6 lg:flex-row lg:items-center lg:justify-between`}>
-          <div>
-            <p className="text-xs font-black uppercase tracking-[0.18em] text-blue-600">Analítica SaaS</p>
-            <h1 className="mt-2 text-3xl font-black tracking-tight text-[#071a3d] md:text-4xl">Tendencias de la plataforma</h1>
-            <p className="mt-2 max-w-2xl text-sm font-semibold text-slate-500">
-              Cómo evoluciona tu ingreso mes a mes y de dónde viene. Mismas cifras que Facturación.
-            </p>
-          </div>
-          <Link href="/admin/saas" className="inline-flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-black text-slate-600 transition hover:bg-slate-50">
+        <AdminPageHeader className="!mb-0" eyebrow="Analítica SaaS" title="Tendencias de la plataforma" description="Cómo evoluciona tu ingreso mes a mes y de dónde viene. Mismas cifras que Facturación." actions={<>
+<Link href="/admin/saas" className="inline-flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-black text-slate-600 transition hover:bg-slate-50">
             <ArrowLeft size={16} /> Volver al dashboard
           </Link>
-        </section>
+</>} />
 
         {error && <p role="alert" className="rounded-2xl bg-rose-50 p-4 text-sm font-semibold text-rose-700">{error}</p>}
 

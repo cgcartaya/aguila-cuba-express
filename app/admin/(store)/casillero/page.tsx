@@ -8,6 +8,7 @@ import { useStore } from "@/hooks/useStore";
 import { getCurrentAdminAccessCached } from "@/lib/admin/access-service";
 import { getStorePublicBaseUrl } from "@/lib/saas/store-metadata";
 import { supabase } from "@/lib/supabase";
+import AdminPageHeader, { adminHeaderButton } from "@/components/admin/ui/AdminPageHeader";
 
 type LockerResult = {
   locker: { code: string; customer_name: string; phone: string; email: string; destination: string; destination_country: string | null; verified_at: string | null };
@@ -131,8 +132,8 @@ function LockerOffice({ store }: { store: Store }) {
 
   return <main className="mx-auto grid max-w-6xl gap-5 px-4 py-6 sm:p-8">
     <header className="flex flex-wrap items-center justify-between gap-4">
-      <div><p className="text-sm text-slate-600">{store?.name || "Casillero virtual"} · Administración</p><h1 className="text-3xl font-bold tracking-tight">Casilleros abiertos</h1>
-        {accessUrl && <a className="mt-2 inline-block text-sm font-semibold underline" href={accessUrl}>Abrir portal de clientes</a>}</div>
+      <AdminPageHeader className="!mb-0 flex-1" eyebrow="Casillero virtual" title="Casilleros abiertos"
+        actions={accessUrl ? <a className={adminHeaderButton} href={accessUrl}>Abrir portal de clientes</a> : undefined} />
       {list?.canSearchIdentification && <LockerDialog label="+ Crear casillero" title="Crear casillero manualmente">
       <form className="grid gap-3 sm:grid-cols-2" onSubmit={createLocker}>
         <label>Nombre completo <input className={field} name="customer_name" maxLength={120} required /></label>
