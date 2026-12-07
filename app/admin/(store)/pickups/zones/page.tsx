@@ -25,6 +25,7 @@ import {
 } from "@/lib/services/pickups";
 import type { PickupZone } from "@/lib/pickups/types";
 import { LUXURY_PICKUP_CITIES, LUXURY_PICKUP_STORE_SLUG } from "@/lib/pickups/luxury-coverage";
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 const DAY_LABELS = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
 const COLORS = ["#ef4444", "#2563eb", "#16a34a", "#f59e0b", "#7c3aed", "#0f766e"];
@@ -253,11 +254,8 @@ export default function PickupZonesPage() {
 
   return (
     <div className="space-y-6">
-      <header className="rounded-[2rem] bg-[#071d43] p-7 text-white">
-        <p className="text-xs font-black uppercase tracking-[.18em] text-blue-200">Organización territorial · V8</p>
-        <h1 className="mt-2 text-3xl font-black">Zonas y cobertura</h1>
-        <p className="mt-2 max-w-3xl text-blue-100/80">Selecciona varias ciudades, usa presets o pega listas completas. Ya no tienes que agregarlas una por una.</p>
-      </header>
+      <AdminPageHeader className="!mb-0" eyebrow="Recogidas" title="Zonas y cobertura"
+        description="Selecciona varias ciudades, usa presets o pega listas completas. Ya no tienes que agregarlas una por una." />
 
       <section className="rounded-[1.6rem] border bg-white p-4 shadow-sm">
         <div className="flex flex-col gap-3 sm:flex-row">

@@ -2,7 +2,6 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import { AlertCircle, Bike, Box, Eye, Info, Languages, Loader2, Save, ShoppingBag, Sparkles, UtensilsCrossed } from "lucide-react";
 
 import MenuItemImageUploader from "./MenuItemImageUploader";
@@ -10,6 +9,7 @@ import ModifierTemplatePicker from "./ModifierTemplatePicker";
 import OptionGroupsEditor from "./OptionGroupsEditor";
 import { saveMenuItem } from "@/lib/services/menu";
 import type { MenuItemFormData } from "@/lib/menu/types";
+import AdminPageHeader, { adminHeaderButton } from "@/components/admin/ui/AdminPageHeader";
 
 type Category = { id: string; name: string };
 type Props = { storeId: string; categories: Category[]; initialData: MenuItemFormData };
@@ -70,19 +70,10 @@ export default function MenuItemForm({ storeId, categories, initialData }: Props
 
   return (
     <form onSubmit={handleSubmit} className="mx-auto max-w-7xl space-y-4 pb-24 sm:space-y-5 lg:pb-28">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <nav className="mb-3 flex items-center gap-2 text-xs font-bold text-slate-500">
-            <Link href="/admin/menu" className="text-blue-600 hover:text-blue-700">Menú</Link><span>/</span><span>{isEditing ? "Editar platillo" : "Nuevo platillo"}</span>
-          </nav>
-          <h1 className="text-2xl font-black tracking-tight text-[#061b3a] sm:text-3xl">{isEditing ? "Editar platillo" : "Nuevo platillo"}</h1>
-          <p className="mt-1 text-sm font-medium text-slate-500">{isEditing ? "Actualiza la información y configuración de este platillo." : "Agrega la información y configuración del nuevo platillo."}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <button type="button" onClick={cancel} className="rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-extrabold text-slate-700 transition hover:bg-slate-50">Cancelar</button>
-          {saveButton()}
-        </div>
-      </div>
+      <AdminPageHeader className="!mb-0" eyebrow="Menú" title={isEditing ? "Editar platillo" : "Nuevo platillo"}
+        breadcrumbs={[{ label: "Menú", href: "/admin/menu" }, { label: isEditing ? "Editar platillo" : "Nuevo platillo" }]}
+        description={isEditing ? "Actualiza la información y configuración de este platillo." : "Agrega la información y configuración del nuevo platillo."}
+        actions={<><button type="button" onClick={cancel} className={adminHeaderButton}>Cancelar</button>{saveButton()}</>} />
 
       <div className="grid gap-4 lg:grid-cols-[20rem_minmax(0,1fr)] lg:gap-5">
         <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">

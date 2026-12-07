@@ -33,6 +33,7 @@ import {
   type DiscountCampaign,
   type DiscountCampaignCustomer,
 } from "@/lib/services/discounts";
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 const initialCreateForm = {
   open_to_all: true,
@@ -682,25 +683,8 @@ export default function DiscountsAdminPage() {
   return (
     <main className="min-h-screen bg-slate-50 p-4 pb-24 md:p-6">
       <div className="mx-auto max-w-7xl space-y-6">
-        <section className="rounded-[2rem] bg-gradient-to-r from-[#061b3a] to-[#2563eb] p-6 text-white shadow-xl md:p-8">
-          <div className="flex items-center gap-3">
-            <TicketPercent size={30} />
-
-            <div>
-              <p className="text-sm font-bold text-blue-100">
-                Marketing
-              </p>
-
-              <h1 className="text-3xl font-black">
-                Bonos de descuento
-              </h1>
-
-              <p className="mt-2 text-blue-100">
-                Crea promociones con un solo uso por teléfono, sin registro previo en las campañas abiertas.
-              </p>
-            </div>
-          </div>
-        </section>
+        <AdminPageHeader className="!mb-0" eyebrow="Marketing" icon={TicketPercent} title="Bonos de descuento"
+          description="Crea promociones con un solo uso por teléfono, sin registro previo en las campañas abiertas." />
 
         {feedback && (
           <div

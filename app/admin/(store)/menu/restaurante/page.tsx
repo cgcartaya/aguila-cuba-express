@@ -7,6 +7,7 @@ import { useStore } from '@/hooks/useStore';
 import { supabase } from '@/lib/supabase';
 import { optimizeImageFile } from '@/lib/images/optimizeImage';
 import { emptyRestaurantSection, RESTAURANT_NOTICE, RESTAURANT_PATH, type RestaurantSection } from '@/lib/restaurant/section';
+import AdminPageHeader, { adminHeaderButton } from "@/components/admin/ui/AdminPageHeader";
 
 export default function RestaurantSettingsPage() {
   const { store: accessStore, isSuperAdmin, loading: accessLoading } = useAdminAccess();
@@ -52,10 +53,8 @@ function RestaurantForm({ storeId }: { storeId: string }) {
   const colorPicker = (label:string, key:'accent'|'secondary_color'|'background_color', help:string) => <label className="block text-sm font-bold">{label}<span className="mt-2 flex items-center gap-3"><input aria-label={label} type="color" value={config[key]} onChange={e=>setConfig({...config,[key]:e.target.value})} className="h-12 w-14 cursor-pointer rounded-xl border border-slate-200 bg-white p-1"/><span><span className="block text-xs font-bold text-slate-700">{config[key].toUpperCase()}</span><span className="mt-0.5 block text-[11px] font-normal text-slate-500">{help}</span></span></span></label>;
   return <div className="mx-auto max-w-7xl text-[#061b3a]">
     <p className="mb-5 text-xs font-semibold text-slate-500"><Link href="/admin" className="hover:underline">Administración</Link> <span aria-hidden="true"> / </span> Restaurante <span aria-hidden="true"> / </span> Configuración</p>
-    <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
-      <div><h1 className="text-2xl font-black tracking-tight sm:text-3xl">Tu restaurante, en un solo lugar</h1><p className="mt-2 text-sm leading-relaxed text-slate-500 sm:text-base">Gestiona su identidad, menú y entregas desde Águila.</p></div>
-      {config.enabled && <Link href={RESTAURANT_PATH} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-bold"><Eye size={18}/>Vista previa</Link>}
-    </header>
+    <AdminPageHeader eyebrow="Restaurante" title="Tu restaurante, en un solo lugar" description="Gestiona su identidad, menú y entregas."
+      actions={config.enabled ? <Link href={RESTAURANT_PATH} target="_blank" rel="noopener noreferrer" className={adminHeaderButton}><Eye size={18}/>Vista previa</Link> : undefined} />
     {loading ? <p role="status" className={card}>Cargando configuración…</p> : <form onSubmit={save}>
       <fieldset disabled={saving || uploading || !version} className="min-w-0 space-y-5 disabled:opacity-70">
         <div className={`${card} flex flex-wrap items-center justify-between gap-4`}>

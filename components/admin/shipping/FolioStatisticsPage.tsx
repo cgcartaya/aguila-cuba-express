@@ -1,11 +1,11 @@
 "use client";
 
-import Image from "next/image";
 import { useEffect, useState } from "react";
 import BillingGate from "@/components/admin/shipping/BillingGate";
 import type { AccessStore } from "@/lib/admin/access";
 import { luxuryFolioServices } from "@/lib/luxury/folio-services";
 import { supabase } from "@/lib/supabase";
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 type Entry = { label: string; count: number; cents: number };
 type Statistics = {
@@ -38,7 +38,7 @@ export default function FolioStatisticsPage() {
   </BillingGate>;
 }
 
-function StatisticsReport({ storeId, agency, luxury }: { storeId: string; agency: AccessStore; luxury: boolean }) {
+function StatisticsReport({ storeId, luxury }: { storeId: string; agency?: AccessStore; luxury: boolean }) {
   const [from, setFrom] = useState("");
   const [until, setUntil] = useState("");
   const [range, setRange] = useState({ from: "", until: "" });
@@ -71,16 +71,8 @@ function StatisticsReport({ storeId, agency, luxury }: { storeId: string; agency
   }
 
   return <main className="mx-auto max-w-6xl space-y-5 p-4 pb-24 sm:p-6">
-    <header className="flex flex-wrap items-center gap-4">
-      {luxury ? <Image src="/luxury/footer-logo-transparent.webp" alt={agency.name} width={1008} height={659}
-        className="h-20 w-auto object-contain" />
-        // eslint-disable-next-line @next/next/no-img-element -- logo de la agencia en su propio dominio de almacenamiento
-        : agency.logo_url ? <img src={agency.logo_url} alt={agency.name} className="h-20 w-auto object-contain" /> : null}
-      <div>
-      <h1 className="text-3xl font-black text-[#061b3a]">Estadísticas de folios</h1>
-      <p className="mt-1 text-sm text-slate-600">Cobros registrados en Folios. El período se basa en la fecha de emisión de la factura.</p>
-      </div>
-    </header>
+    <AdminPageHeader className="!mb-0" eyebrow="Facturación" title="Estadísticas de folios"
+      description="Cobros registrados en Folios. El período se basa en la fecha de emisión de la factura." />
     <form className={panel + " flex flex-wrap items-end gap-3"} onSubmit={event => { event.preventDefault(); apply(from, until); }}>
       <label className="text-sm font-bold">Desde
         <input className="mt-1 block rounded-xl border border-slate-300 p-2.5" type="date" value={from}

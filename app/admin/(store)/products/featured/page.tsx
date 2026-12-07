@@ -12,6 +12,7 @@ import {
 } from "@/lib/services/products";
 import type { Product } from "@/components/admin/products/types";
 import ProductSectionTabs from "@/components/admin/products/ProductSectionTabs";
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 type Draft = {
   enabled: boolean;
@@ -154,15 +155,8 @@ export default function FeaturedProductsAdminPage() {
 
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <div className="flex items-center gap-3">
-            <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-red-50 text-red-600">
-              <Sparkles size={22} />
-            </span>
-            <div>
-              <h1 className="text-2xl font-black text-slate-900">Más vendidos y destacados</h1>
-              <p className="text-sm text-slate-500">Elige manualmente qué productos aparecerán en la portada.</p>
-            </div>
-          </div>
+          <AdminPageHeader className="!mb-0 flex-1" eyebrow="Productos" icon={Sparkles} title="Más vendidos y destacados"
+            description="Elige manualmente qué productos aparecerán en la portada." />
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm shadow-sm">
           <span className="font-black text-slate-900">{selectedCount}</span> seleccionados

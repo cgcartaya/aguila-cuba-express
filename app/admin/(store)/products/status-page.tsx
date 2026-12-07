@@ -11,6 +11,7 @@ import { useAdminAccess } from "@/hooks/useAdminAccess";
 import { useStore } from "@/hooks/useStore";
 import ProductCard from "@/components/admin/products/ProductCard";
 import type { Product } from "@/components/admin/products/types";
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 type Props = {
   title: string;
@@ -77,11 +78,8 @@ export default function ProductsStatusPage({
           Volver a productos
         </Link>
 
-        <div className="mb-5">
-          <p className="text-sm text-slate-500">Administración</p>
-          <h1 className="text-3xl font-bold text-slate-900">{title}</h1>
-          <p className="text-sm text-slate-500">{description}</p>
-        </div>
+        <AdminPageHeader eyebrow="Productos" title={title} description={description}
+          breadcrumbs={[{ label: "Productos", href: "/admin/products" }, { label: title }]} />
 
         <div className="mb-4 rounded-2xl bg-white p-4 shadow-sm">
           <p className="text-sm text-slate-500">Total encontrado</p>

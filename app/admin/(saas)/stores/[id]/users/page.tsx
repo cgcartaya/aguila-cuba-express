@@ -33,6 +33,7 @@ import {
   updateStoreUser,
   type StoreUserMembership,
 } from "@/lib/services/store-users";
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 type StoreInfo = {
   id: string;
@@ -183,23 +184,8 @@ export default function StoreUsersPage() {
           Volver a tiendas
         </Link>
 
-        <section className="flex flex-col gap-4 rounded-3xl bg-white p-5 shadow-sm md:flex-row md:items-center md:justify-between">
-          <div>
-            <p className="text-sm font-medium text-slate-500">
-              Gestión de accesos
-            </p>
-
-            <h1 className="text-2xl font-black text-slate-900">
-              Usuarios de {store?.name || "la tienda"}
-            </h1>
-
-            <p className="mt-1 text-sm text-slate-500">
-              Crea y administra los usuarios que pueden entrar al admin de esta
-              tienda.
-            </p>
-          </div>
-
-          <button
+        <AdminPageHeader className="!mb-0" eyebrow="Gestión de accesos" title={`Usuarios de ${store?.name || "la tienda"}`} description="Crea y administra los usuarios que pueden entrar al admin de esta tienda." actions={<>
+<button
             type="button"
             onClick={() => setShowCreateForm((current) => !current)}
             className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[#061b3a] px-4 py-3 text-sm font-black text-white shadow-sm transition hover:opacity-90"
@@ -207,7 +193,7 @@ export default function StoreUsersPage() {
             <Plus className="h-4 w-4" />
             Nuevo usuario
           </button>
-        </section>
+</>} />
 
         <section className="grid gap-4 md:grid-cols-3">
           <div className="rounded-3xl bg-white p-5 shadow-sm">

@@ -9,6 +9,7 @@ import PlatformUsageCard from '../PlatformUsageCard';
 import DriverPerformance from './DriverPerformance';
 import SevenDayActivity from './SevenDayActivity';
 import TopDestinations from './TopDestinations';
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 const usd=(n:number)=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n||0);
 const list='/admin/shipping/shipments';
 const box='rounded-2xl border border-slate-200 bg-white p-5 shadow-sm';
@@ -20,7 +21,7 @@ export default function ShippingOperationsOverview({dashboard,storeName,canCreat
  const tabs=[['unassigned','Sin repartidor',s.unassigned_total],['cuba','Recibidos en Cuba',s.received_cuba_total],['issues','Incidencias',s.issues_total]] as const;
  const target=tab==='unassigned'?list+'?assignment=unassigned':list+'?status='+(tab==='cuba'?'received_cuba':'issue');
  return <main className="min-h-screen bg-[#f5f7fb] p-4 pb-28 text-[#102b49] md:p-6 xl:p-8"><div className="mx-auto max-w-[1500px] space-y-5">
- <header className="flex flex-wrap items-center justify-between gap-4"><div><p className="text-xs font-semibold text-slate-500">Envíos / Resumen</p><h1 className="mt-2 text-2xl font-black md:text-3xl">Tu operación, de un vistazo</h1><p className="mt-1 text-sm text-slate-500">{storeName}</p></div><div className="flex flex-wrap gap-2"><Link className={link} href={list}>Ver envíos</Link>{canCreate&&<Link className={link+' !bg-[#081e3b] !text-white'} href="/admin/shipping/new"><Plus size={17}/>Nueva operación</Link>}<Link className={link} href="/admin/shipping/settings" aria-label="Ajustes de envíos"><Settings2 size={18}/></Link></div></header>
+ <AdminPageHeader className="!mb-0" eyebrow="Envíos" title="Tu operación, de un vistazo" storeName={storeName||undefined} actions={<><Link className={link} href={list}>Ver envíos</Link>{canCreate&&<Link className={link+' !bg-[#081e3b] !text-white'} href="/admin/shipping/new"><Plus size={17}/>Nueva operación</Link>}<Link className={link} href="/admin/shipping/settings" aria-label="Ajustes de envíos"><Settings2 size={18}/></Link></>}/>
  {error?<div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-5 text-rose-800">{error} No se muestran estadísticas para evitar confundir datos no disponibles con ceros.</div>:<>
  <section className="flex flex-wrap items-center gap-4 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4"><h2 className="flex items-center gap-2 font-black text-amber-900"><TriangleAlert size={22}/>Necesitan atención</h2><Link className={link} href={list+'?assignment=unassigned'}>{s.unassigned_total} sin repartidor <ArrowRight size={16}/></Link><Link className={link} href={list+'?status=received_cuba'}>{s.received_cuba_total} recibidos en Cuba <ArrowRight size={16}/></Link>{s.issues_total>0&&<Link className={link+' !text-rose-700'} href={list+'?status=issue'}>{s.issues_total} incidencias</Link>}</section>
  <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{[

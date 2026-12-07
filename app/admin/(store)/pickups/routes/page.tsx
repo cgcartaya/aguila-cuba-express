@@ -2,21 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import {
-  CalendarDays,
-  CheckCircle2,
-  Copy,
-  Eye,
-  Loader2,
-  MapPin,
-  MoreHorizontal,
-  Pencil,
-  Plus,
-  Route,
-  Trash2,
-  Truck,
-  XCircle,
-} from "lucide-react";
+import { CheckCircle2, Copy, Eye, Loader2, Plus, Route, Trash2, XCircle } from "lucide-react";
 import { useStore } from "@/hooks/useStore";
 import { useAdminAccess } from "@/hooks/useAdminAccess";
 import {
@@ -28,6 +14,7 @@ import {
   type PickupRoute,
   type PickupRouteStatus,
 } from "@/lib/pickups/types";
+import AdminPageHeader, { AdminHeaderStat, AdminHeaderStats, adminHeaderButton, adminHeaderPrimaryButton } from "@/components/admin/ui/AdminPageHeader";
 
 type Filter = "all" | PickupRouteStatus;
 
@@ -152,53 +139,18 @@ export default function PickupRoutesPage() {
 
   return (
     <div className="space-y-6">
-      <header className="rounded-[2rem] bg-[#071d43] p-6 text-white sm:p-8">
-        <div className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
-          <div>
-            <p className="text-xs font-black uppercase tracking-[.18em] text-blue-200">
-              Planificador operativo
-            </p>
-            <h1 className="mt-2 text-3xl font-black sm:text-4xl">
-              Rutas de recogida
-            </h1>
-            <p className="mt-3 max-w-2xl text-blue-100/75">
-              Edita, duplica, cancela y cierra rutas sin perder el historial de
-              las solicitudes.
-            </p>
-          </div>
-
-          <Link
-            href="/admin/pickups/routes/quick"
-            className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 font-black text-[#071d43]"
-          >
-            <Plus size={18} /> Crear ruta rápida
-          </Link>
-        </div>
-
-        <Link href="/admin/pickups/routes/new" className="mt-4 inline-block text-sm font-bold text-blue-100 underline">Planificar con solicitudes de clientes →</Link>
-        <div className="mt-7 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <Metric
-            icon={<CalendarDays size={18} />}
-            label="Próximas"
-            value={metrics.upcoming}
-          />
-          <Metric
-            icon={<MapPin size={18} />}
-            label="Publicadas"
-            value={metrics.published}
-          />
-          <Metric
-            icon={<CheckCircle2 size={18} />}
-            label="Completadas"
-            value={metrics.completed}
-          />
-          <Metric
-            icon={<Truck size={18} />}
-            label="Paradas"
-            value={metrics.stops}
-          />
-        </div>
-      </header>
+      <AdminPageHeader className="!mb-0" eyebrow="Recogidas" title="Rutas de recogida"
+        description="Edita, duplica, cancela y cierra rutas sin perder el historial de las solicitudes."
+        actions={<>
+          <Link href="/admin/pickups/routes/new" className={adminHeaderButton}>Planificar con solicitudes</Link>
+          <Link href="/admin/pickups/routes/quick" className={adminHeaderPrimaryButton}><Plus size={18} /> Crear ruta rápida</Link>
+        </>}
+        stats={<AdminHeaderStats>
+          <AdminHeaderStat label="Próximas" value={metrics.upcoming} />
+          <AdminHeaderStat label="Publicadas" value={metrics.published} />
+          <AdminHeaderStat label="Completadas" value={metrics.completed} tone="success" />
+          <AdminHeaderStat label="Paradas" value={metrics.stops} />
+        </AdminHeaderStats>} />
 
       <section className="rounded-[1.5rem] border border-slate-200 bg-white p-3 shadow-sm">
         <div className="flex flex-wrap gap-2">
@@ -376,25 +328,6 @@ export default function PickupRoutesPage() {
   );
 }
 
-function Metric({
-  icon,
-  label,
-  value,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: number;
-}) {
-  return (
-    <div className="rounded-2xl border border-white/10 bg-white/10 p-4">
-      <div className="flex items-center gap-2 text-blue-200">
-        {icon}
-        <span className="text-xs font-black uppercase">{label}</span>
-      </div>
-      <p className="mt-2 text-3xl font-black">{value}</p>
-    </div>
-  );
-}
 
 function Info({ label, value }: { label: string; value: string }) {
   return (

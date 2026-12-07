@@ -18,6 +18,7 @@ import {
 import { getStores } from "@/lib/services/stores"
 import MarkPaidButton from "@/components/admin/saas/MarkPaidButton"
 import LiveOpsDashboard from "@/components/admin/saas/live/LiveOpsDashboard"
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 function cleanPhone(phone?: string | null) {
   return (phone || "").replace(/\D/g, "")
@@ -92,19 +93,8 @@ export default async function AdminSaasDashboardPage() {
   return (
     <main className="min-h-screen bg-[#f6f8fc] px-4 py-5 md:px-6 xl:px-8">
       <div className="mx-auto max-w-[1500px] space-y-5">
-        <section className="flex flex-col gap-4 rounded-[28px] border border-slate-200/80 bg-white p-6 shadow-[0_10px_35px_rgba(15,23,42,0.04)] lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <p className="text-sm font-bold text-slate-400">Bienvenido, Super Admin</p>
-            <h1 className="mt-1 text-3xl font-black tracking-tight text-[#071a3d] md:text-4xl">
-              Centro de operaciones
-            </h1>
-            <p className="mt-2 text-sm font-semibold text-slate-500">
-              Lo que está pasando ahora en todas tus tiendas: envíos, órdenes, recogidas, folios y cobros.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            <Link
+        <AdminPageHeader className="!mb-0" eyebrow="Panel general" title="Centro de operaciones" description="Lo que está pasando ahora en todas tus tiendas: envíos, órdenes, recogidas, folios y cobros." actions={<>
+<Link
               href="/admin/saas/metrics"
               className="inline-flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-black text-slate-600 transition hover:bg-slate-50"
             >
@@ -118,8 +108,7 @@ export default async function AdminSaasDashboardPage() {
               Ver tiendas
               <ArrowRight size={16} />
             </Link>
-          </div>
-        </section>
+</>} />
 
         <LiveOpsDashboard />
 

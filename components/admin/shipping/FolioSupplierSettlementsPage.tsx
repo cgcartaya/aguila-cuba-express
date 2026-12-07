@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "@/lib/ui/toast";
 import BillingGate from "@/components/admin/shipping/BillingGate";
@@ -9,6 +8,7 @@ import {
   financeButton, financeCents, financeField, financeMoney, financePanel,
 } from "@/components/admin/shipping/LuxuryOutflowFields";
 import { supabase } from "@/lib/supabase";
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 // Liquidación de proveedores por viaje: reproduce la factura del proveedor
 // (aérea miscelánea, aérea duradero, aérea teléfonos y marítima) a partir de los
@@ -59,7 +59,7 @@ export default function FolioSupplierSettlementsPage() {
   </BillingGate>;
 }
 
-function Settlements({ storeId, agencyName }: { storeId: string; agencyName: string }) {
+function Settlements({ storeId }: { storeId: string; agencyName?: string }) {
   const [trips, setTrips] = useState<Trip[]>([]);
   const [providers, setProviders] = useState<Provider[]>([]);
   const [tariffs, setTariffs] = useState<Tariff[]>([]);
@@ -131,13 +131,9 @@ function Settlements({ storeId, agencyName }: { storeId: string; agencyName: str
   const statement = statementState && statementState.key === statementKey ? statementState.data : null;
 
   return <main className="mx-auto max-w-6xl space-y-4 p-4 pb-24 sm:p-6">
-    <header className="space-y-1">
-      <Link href="/admin/facturacion/finanzas" className="text-sm font-bold text-blue-800">← Finanzas</Link>
-      <h1 className="text-3xl font-black text-[#061b3a]">Liquidación de proveedores por viaje</h1>
-      <p className="text-sm text-slate-600">
-        {agencyName}: el resumen se arma con los folios del viaje y las tarifas del proveedor, para compararlo con su factura y pagar de una vez.
-      </p>
-    </header>
+    <AdminPageHeader className="!mb-0" eyebrow="Facturación" title="Liquidación de proveedores por viaje"
+      breadcrumbs={[{ label: "Finanzas", href: "/admin/facturacion/finanzas" }, { label: "Liquidaciones" }]}
+      description="El resumen se arma con los folios del viaje y las tarifas del proveedor, para compararlo con su factura y pagar de una vez." />
     {loading ? <p role="status">Cargando viajes y proveedores…</p> : <section className={financePanel + " grid gap-3 sm:grid-cols-2"}>
       <label className="text-sm font-bold">Viaje
         <select className={financeField} value={tripId} onChange={event => setTripId(event.target.value)}>

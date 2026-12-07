@@ -10,6 +10,7 @@ import type { CarrierProfile } from "@/lib/shipping/carrier-documents";
 import FolioProviderSettings from "./FolioProviderSettings";
 import ProviderShippingRates from "./ProviderShippingRates";
 import { supabase } from "@/lib/supabase";
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 const fields = [
   { key: "name", label: "Nombre comercial", required: true, maxLength: 160 },
@@ -269,7 +270,6 @@ export default function ProviderDirectory({ storeId, modules, initialUse }: {
     { label: "Sin configurar", value: providers?.filter(item => item.base_price_amount === null).length, icon: CircleAlert, color: "bg-amber-50 text-amber-900", selected: priceFilter === "missing", select: () => { setPriceFilter(priceFilter === "missing" ? "all" : "missing"); setStatus("all"); } },
   ];
   const fieldLabelClass = "grid min-w-0 gap-1 text-sm font-medium text-slate-800";
-  const headingClass = "text-3xl font-bold tracking-tight text-slate-950 md:text-4xl";
   const isEditing = view === "edit";
   const alert = error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>;
 
@@ -281,17 +281,14 @@ export default function ProviderDirectory({ storeId, modules, initialUse }: {
           onDetails={id => { const item = providers.find(candidate => candidate.id === id); if (item) openProvider(item, "details"); }} />
       </div>}
     {(isEditing || view === "details") && <form onSubmit={save} key={`${view}:${provider?.id ?? "new"}`} className="space-y-5">
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className={headingClass}>{isEditing ? provider ? "Editar proveedor" : "Nuevo proveedor" : "Ficha del proveedor"}</h1>
-          <p className="mt-1 text-sm text-slate-600">Información comercial, condiciones operativas y usos del proveedor.</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
+      <AdminPageHeader className="!mb-0" eyebrow="Proveedores"
+        title={isEditing ? provider ? "Editar proveedor" : "Nuevo proveedor" : "Ficha del proveedor"}
+        description="Información comercial, condiciones operativas y usos del proveedor."
+        actions={<>
           <button type="button" className={buttonClass} disabled={saving} onClick={closeProvider}>{isEditing ? "Cancelar" : "Volver"}</button>
           {isEditing ? <button type="submit" disabled={saving} className={primaryClass}><Save size={17} aria-hidden="true" />{saving ? "Guardando…" : "Guardar cambios"}</button>
             : provider && <button type="button" className={primaryClass} disabled={saving} onClick={() => openProvider(provider, "edit")}><Pencil size={17} aria-hidden="true" /> Editar proveedor</button>}
-        </div>
-      </header>
+        </>} />
       {alert}
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(255px,28%)]">
         <div className="grid min-w-0 gap-4">
@@ -413,14 +410,13 @@ export default function ProviderDirectory({ storeId, modules, initialUse }: {
     {view === "details" && modules.shipping && provider?.use_shipping &&
       <ProviderShippingRates key={provider.id} storeId={storeId} providerId={provider.id} editable={provider.is_active} />}
     {view === "directory" && <div className="space-y-5">
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <div><h1 className={headingClass}>Proveedores</h1><p className="mt-1 text-sm text-slate-600">Administra el directorio, los usos y las condiciones de cada proveedor.</p></div>
-        {providers && <div className="flex flex-wrap gap-2">
+      <AdminPageHeader className="!mb-0" eyebrow="Proveedores" title="Proveedores"
+        description="Administra el directorio, los usos y las condiciones de cada proveedor."
+        actions={providers ? <>
           {modules.folios && <button type="button" className={buttonClass} disabled={saving} onClick={() => setView("assignment")}><Layers size={17} aria-hidden="true" /> Por servicio</button>}
           <button type="button" className={buttonClass} disabled={!ordered?.length} onClick={() => exportProviders(ordered ?? [])}><Download size={17} aria-hidden="true" /> Exportar</button>
           <button type="button" className={primaryClass} disabled={saving} onClick={() => openProvider("new", "edit")}><Plus size={18} aria-hidden="true" /> Nuevo proveedor</button>
-        </div>}
-      </header>
+        </> : undefined} />
       {alert}
       {!providers && !error && <p role="status">Cargando proveedores…</p>}
       {providers && <>

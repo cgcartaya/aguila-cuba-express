@@ -8,6 +8,7 @@ import {
   uploadStoreFavicon,
   uploadStoreLogo,
 } from "@/lib/services/stores";
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 export default function NewStorePage() {
   const router = useRouter();
@@ -110,9 +111,7 @@ export default function NewStorePage() {
 
   return (
     <main className="mx-auto max-w-3xl p-6">
-      <h1 className="mb-6 text-3xl font-bold text-slate-900">
-        Nueva Tienda
-      </h1>
+      <AdminPageHeader eyebrow="Tiendas" title="Nueva tienda" breadcrumbs={[{ label: "Tiendas", href: "/admin/stores" }, { label: "Nueva tienda" }]} />
 
       <form
         onSubmit={handleSubmit}

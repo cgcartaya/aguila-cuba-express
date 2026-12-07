@@ -28,6 +28,7 @@ import CustomerRecipientPicker, { type CustomerSelection } from "./CustomerRecip
 import type { ShippingRecipient } from "@/lib/shipping/customer-types";
 import LuxuryFolioRecipientSelect, { type FolioRecipient } from "./LuxuryFolioRecipientSelect";
 import type { ShippingRate, ShippingServiceType, ShippingTrip } from "@/lib/shipping/types";
+import AdminPageHeader, { adminHeaderButton } from "@/components/admin/ui/AdminPageHeader";
 
 type Props = Omit<ComponentProps<typeof CustomerRecipientPicker>, "onApply"> & {
   wf?: boolean;
@@ -897,15 +898,13 @@ export default function LuxuryInvoicePreview({
   }
 
   return <div className="space-y-5">
-    <header className="flex flex-wrap items-center justify-between gap-3 print:hidden">
-      <h1 className="text-3xl font-black text-[#061b3a]">{history && !saved ? "Facturas con folio" : wf ? "Facturación" : "Facturas con folio"}</h1>
-      <div className="flex flex-wrap gap-2">
-      {(saved || history) && <button type="button" className={history && !saved ? "rounded-xl bg-amber-800 px-4 py-2.5 font-bold text-white hover:bg-amber-900" : button} onClick={() => { setSaved(null); setHistory(null); setError(""); }}>
+    <AdminPageHeader className="!mb-0 print:hidden" eyebrow="Facturación" title={history && !saved ? "Facturas con folio" : wf ? "Facturación" : "Facturas con folio"}
+      actions={<>
+      {(saved || history) && <button type="button" className={history && !saved ? "inline-flex min-h-11 items-center rounded-xl bg-amber-800 px-4 text-sm font-bold text-white hover:bg-amber-900" : adminHeaderButton} onClick={() => { setSaved(null); setHistory(null); setError(""); }}>
         <span className="inline-flex items-center gap-2"><Plus size={18} aria-hidden="true" />{editing || lines.length ? "Volver a la factura en curso" : "Nueva factura"}</span>
       </button>}
-      {(!history || saved) && <button type="button" className={button} disabled={saving || loadingHistory} onClick={() => void loadHistory(history ? page : 0, appliedFilters)}>Historial de folios</button>}
-      </div>
-    </header>
+      {(!history || saved) && <button type="button" className={adminHeaderButton} disabled={saving || loadingHistory} onClick={() => void loadHistory(history ? page : 0, appliedFilters)}>Historial de folios</button>}
+      </>} />
     {wf && !saved && !history && !editing && <label className="flex items-center gap-2 text-sm font-bold print:hidden">
       <input type="checkbox" checked={testMode} disabled={saving} onChange={event => {
         request.current = null;

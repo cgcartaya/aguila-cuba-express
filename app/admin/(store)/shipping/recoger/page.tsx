@@ -34,6 +34,7 @@ import type {
   ShippingSettings,
   ShippingTrip,
 } from "@/lib/shipping/types";
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 type Step = "form" | "payment" | "done";
 
@@ -231,12 +232,8 @@ export default function PickupShipmentPage() {
 
         {step === "form" && (
           <>
-            <div className="mb-6">
-              <h1 className="text-3xl font-black text-[#061b3a]">Nuevo envío en recogida</h1>
-              <p className="mt-2 font-semibold text-slate-500">
-                Busca al cliente, completa el envío y cobra al instante — todo en esta pantalla.
-              </p>
-            </div>
+            <AdminPageHeader eyebrow="Recogida en casa" title="Nuevo envío en recogida"
+              description="Busca al cliente, completa el envío y cobra al instante — todo en esta pantalla." />
 
             <ShipmentForm
               storeSlug={activeStore?.slug}

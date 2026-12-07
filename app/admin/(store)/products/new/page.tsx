@@ -19,6 +19,7 @@ import { useAdminAccess } from "@/hooks/useAdminAccess"
 import { useStore } from "@/hooks/useStore"
 
 import type { Category } from "@/components/admin/settings/types"
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 export default function NewProductPage() {
   const router = useRouter()
@@ -214,15 +215,8 @@ export default function NewProductPage() {
           Volver a productos
         </Link>
 
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold text-gray-900">
-            Agregar producto
-          </h1>
-
-          <p className="mt-2 text-gray-500">
-            Crea primero el producto. Luego podrás subir varias imágenes.
-          </p>
-        </div>
+        <AdminPageHeader eyebrow="Productos" title="Agregar producto" breadcrumbs={[{ label: "Productos", href: "/admin/products" }, { label: "Nuevo" }]}
+          description="Crea primero el producto. Luego podrás subir varias imágenes." />
 
         <div className="rounded-3xl bg-white p-6 shadow-sm">
           <div className="grid gap-5 md:grid-cols-2">

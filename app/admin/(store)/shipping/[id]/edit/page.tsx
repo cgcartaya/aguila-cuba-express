@@ -31,6 +31,7 @@ import type {
   ShippingServiceType,
   ShippingSettings,
 } from "@/lib/shipping/types";
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 export default function EditShipmentPage({
   params,
@@ -193,15 +194,7 @@ export default function EditShipmentPage({
           </div>
         ) : (
           <>
-            <div className="mb-6">
-              <p className="text-sm font-black text-blue-700">Operaciones</p>
-              <h1 className="text-3xl font-black text-[#061b3a]">
-                Editar envío
-              </h1>
-              <p className="text-sm font-semibold text-slate-500">
-                {shipment.tracking_code}
-              </p>
-            </div>
+            <AdminPageHeader eyebrow="Envíos" title="Editar envío" description={shipment.tracking_code} />
 
             {shipment.billing_folio_id ? <div className="rounded-3xl border border-amber-200 bg-amber-50 p-6 text-amber-950">
               <p className="font-black">Este envío se creó desde un folio de Facturación.</p>

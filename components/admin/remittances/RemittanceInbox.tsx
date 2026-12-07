@@ -3,6 +3,7 @@
 import ManualWhatsappNotice from "@/components/admin/remittances/ManualWhatsappNotice";
 import Link from "next/link";
 import { ArrowDownLeft, ArrowUpRight, CheckCircle2, ChevronLeft, ChevronRight, CircleDollarSign, Clock3, FileText, Inbox, Loader2, MapPin, RefreshCw, Search, ShieldCheck, WalletCards, XCircle } from "lucide-react";
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 export type RemittanceFilter = RemittanceStatus | "all";
 export type RemittanceStatus = "pending" | "paid" | "cancelled";
@@ -105,11 +106,10 @@ export default function RemittanceInbox(props: Props) {
   const totals = orders.reduce((sum, order) => ({ amount: sum.amount + Number(order.amount), commission: sum.commission + Number(order.commission), total: sum.total + Number(order.total) }), { amount: 0, commission: 0, total: 0 });
   return <main className="min-h-screen min-w-0 bg-[#f5f7fb] p-4 pb-28 text-slate-900 sm:p-6 sm:pb-28 lg:p-8">
     <div className="mx-auto max-w-6xl space-y-5">
-      <nav aria-label="Ruta de navegación" className="flex items-center gap-2 text-xs font-medium text-slate-400"><Link href="/admin/shipping" className="hover:text-blue-700">Envíos</Link><ChevronRight size={13} /><span className="text-slate-600">Órdenes de remesas</span></nav>
-      <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div><p className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-blue-700">{props.storeName || "Operaciones"} · Solicitudes online</p><h1 className="mt-2 text-2xl font-extrabold tracking-tight text-[#122b4a] sm:text-3xl">Órdenes de remesas</h1><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">De la solicitud al envío de dinero, con cada paso en su lugar.</p></div>
-        <Link href="/admin/shipping/shipments?content=money" className={`${button} shrink-0 border border-slate-200 bg-white text-slate-700 hover:bg-slate-50`}><WalletCards size={16} />Envíos de dinero<ArrowUpRight size={14} /></Link>
-      </header>
+      <AdminPageHeader className="!mb-0" eyebrow="Envíos" title="Órdenes de remesas"
+        breadcrumbs={[{ label: "Envíos", href: "/admin/shipping" }, { label: "Órdenes de remesas" }]}
+        description="De la solicitud al envío de dinero, con cada paso en su lugar."
+        actions={<Link href="/admin/shipping/shipments?content=money" className={`${button} shrink-0 border border-slate-200 bg-white text-slate-700 hover:bg-slate-50`}><WalletCards size={16} />Envíos de dinero<ArrowUpRight size={14} /></Link>} />
       <section aria-label="Cómo se procesa una remesa" className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 sm:grid-cols-3 sm:gap-6 sm:px-6">
         {[
           { title: "Solicitud recibida", text: "El cliente deja sus datos y el monto.", icon: Inbox },

@@ -32,6 +32,7 @@ import type {
   ShippingSettings,
   ShippingTrip,
 } from "@/lib/shipping/types";
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 function formatDate(value?: string | null) {
   if (!value) return "Salida sin definir";
@@ -204,7 +205,7 @@ export default function NewShipmentPage() {
       <Link href={backHref} className="inline-flex items-center gap-2 rounded-2xl border bg-white px-4 py-2.5 text-sm font-black"><ArrowLeft size={18} /> Volver</Link>
       <Link href="/admin/shipping/settings" className="inline-flex items-center gap-2 rounded-2xl border bg-white px-4 py-2.5 text-sm font-black"><Settings size={18} /> Ajustes de envíos</Link>
     </div>
-    <div className="mb-6"><p className="text-sm font-black text-blue-700">Operaciones</p><h1 className="text-3xl font-black text-[#061b3a]">Crear nuevo envío</h1></div>
+    <AdminPageHeader eyebrow="Envíos" title="Crear nuevo envío" />
     <section className="mb-6 rounded-[2rem] border bg-white p-5 shadow-sm">
       <h2 className="text-xl font-black">¿Qué deseas registrar?</h2>
       <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{([

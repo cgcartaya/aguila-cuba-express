@@ -14,6 +14,7 @@ import {
   AlertTriangle,
   XCircle,
 } from "lucide-react";
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 type ImportProduct = {
   row: number;
@@ -366,14 +367,8 @@ export default function ImportProductsPage() {
         </Link>
 
         <div className="rounded-3xl bg-white p-6 shadow-sm">
-          <h1 className="text-3xl font-black text-gray-900">
-            Importar productos
-          </h1>
-
-          <p className="mt-2 text-gray-500">
-            Sube un Excel con columnas: sku, name, category, description, price,
-            stock, image_url, tag, is_active. La descripción es opcional.
-          </p>
+          <AdminPageHeader className="!mb-0" eyebrow="Productos" title="Importar productos"
+            description="Sube un Excel con columnas: sku, name, category, description, price, stock, image_url, tag, is_active. La descripción es opcional." />
 
           <div className="mt-4 rounded-2xl bg-slate-100 px-4 py-3 text-sm font-bold text-slate-700">
             Tienda activa: {activeStore?.name || "Sin tienda seleccionada"}

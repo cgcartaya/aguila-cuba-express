@@ -7,6 +7,7 @@ import BillingGate from "@/components/admin/shipping/BillingGate";
 import type { AccessStore } from "@/lib/admin/access";
 import { supabase } from "@/lib/supabase";
 import { toast } from "@/lib/ui/toast";
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 // Facturación → Cargos automáticos. Se añaden solos en cada factura nueva:
 //   * Delivery por destinatario: una vez por cada destinatario en Cuba con envíos. Se usa el del
@@ -139,11 +140,8 @@ function AutoCharges({ store }: { store: AccessStore }) {
   };
 
   return <main className="mx-auto max-w-5xl space-y-5 p-4 pb-24 sm:p-6">
-    <header>
-      <p className="text-xs font-black uppercase tracking-[0.18em] text-sky-700">Facturación</p>
-      <h1 className="flex items-center gap-2 text-2xl font-black text-slate-950"><Zap size={24} aria-hidden="true" />Cargos automáticos</h1>
-      <p className="text-sm text-slate-500">Se añaden solos en cada factura nueva; quien factura no tiene que acordarse de ponerlos.</p>
-    </header>
+    <AdminPageHeader className="!mb-0" eyebrow="Facturación" icon={Zap} title="Cargos automáticos"
+      description="Se añaden solos en cada factura nueva; quien factura no tiene que acordarse de ponerlos." />
     {error && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{error}</p>}
     {!config ? !error && <p className="text-sm text-slate-500">Cargando…</p> : <>
       {section("recipient")}

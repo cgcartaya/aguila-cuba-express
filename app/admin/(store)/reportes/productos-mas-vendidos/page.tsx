@@ -20,6 +20,7 @@ import { useAdminAccess } from "@/hooks/useAdminAccess";
 import { useStore } from "@/hooks/useStore";
 import { supabase } from "@/lib/supabase";
 import { downloadCsv } from "@/lib/utils/csv";
+import AdminPageHeader, { adminHeaderButton, adminHeaderPrimaryButton } from "@/components/admin/ui/AdminPageHeader";
 
 type SortMode = "quantity" | "revenue";
 type Period = "30" | "90" | "all";
@@ -144,15 +145,12 @@ export default function TopSellingProductsPage() {
   return (
     <main className="min-h-screen bg-[#f4f7fb] p-4 pb-24 md:p-7">
       <div className="mx-auto max-w-[1500px]">
-        <section className="overflow-hidden rounded-[2rem] bg-gradient-to-br from-[#061b3a] via-[#083d82] to-[#1769e8] px-6 py-7 text-white shadow-xl shadow-blue-950/15 md:px-8">
-          <div className="flex flex-col gap-6 xl:flex-row xl:items-center xl:justify-between">
-            <div><div className="mb-3 inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 text-xs font-black uppercase tracking-[0.16em] text-blue-100"><BarChart3 size={15} />Reporte comercial</div><h1 className="text-3xl font-black tracking-tight md:text-4xl">Productos más vendidos</h1><p className="mt-2 max-w-2xl text-sm font-semibold text-blue-100">Rendimiento de {activeStore?.name || "la tienda activa"}. Solo incluye productos de órdenes activas.</p></div>
-            <div className="flex flex-wrap gap-3">
-              <label className="flex items-center gap-2 rounded-2xl border border-white/20 bg-white/10 px-4 py-3 text-sm font-bold backdrop-blur"><CalendarDays size={18} /><select value={period} onChange={(event) => setPeriod(event.target.value as Period)} className="bg-transparent outline-none [&>option]:text-slate-900"><option value="30">Últimos 30 días</option><option value="90">Últimos 90 días</option><option value="all">Todo el historial</option></select></label>
-              <button type="button" onClick={handleExportCsv} disabled={!products.length} className="inline-flex items-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-black text-[#083d82] shadow-lg transition hover:-translate-y-0.5 disabled:opacity-50"><Download size={18} />Exportar CSV</button>
-            </div>
-          </div>
-        </section>
+        <AdminPageHeader className="!mb-0" eyebrow="Reporte comercial" icon={BarChart3} title="Productos más vendidos"
+          description="Solo incluye productos de órdenes activas."
+          actions={<>
+            <label className={adminHeaderButton}><CalendarDays size={18} /><span className="sr-only">Período</span><select value={period} onChange={(event) => setPeriod(event.target.value as Period)} className="bg-transparent outline-none"><option value="30">Últimos 30 días</option><option value="90">Últimos 90 días</option><option value="all">Todo el historial</option></select></label>
+            <button type="button" onClick={handleExportCsv} disabled={!products.length} className={adminHeaderPrimaryButton}><Download size={18} />Exportar CSV</button>
+          </>} />
 
         {loading || accessLoading || storeLoading ? <div className="mt-6 flex min-h-72 items-center justify-center rounded-3xl bg-white"><Loader2 className="animate-spin text-blue-700" size={34} /></div> : errorMessage ? <div className="mt-6 rounded-3xl bg-white p-10 text-center font-bold text-rose-600">{errorMessage}</div> : !products.length ? <div className="mt-6 rounded-3xl bg-white p-12 text-center shadow-sm"><PackageOpen className="mx-auto text-slate-300" size={48} /><h2 className="mt-3 text-xl font-black text-slate-800">Todavía no hay ventas en este período</h2><p className="mt-1 text-sm font-semibold text-slate-500">Cambia el período o espera a que se registren nuevas órdenes.</p></div> : <>
           <section className="relative z-10 -mt-1 grid gap-4 pt-5 sm:grid-cols-2 xl:grid-cols-4">

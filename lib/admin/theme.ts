@@ -71,6 +71,32 @@ export function getSafeAccentOnWhite(hex?: string | null, fallback: string = FAL
   return luminance > 0.78 ? shade(normalized, -45) : normalized;
 }
 
+/** Relación de contraste WCAG entre dos colores (1 a 21). */
+export function contrastRatio(a: string, b: string): number {
+  const la = relativeLuminance(hexToRgb(normalizeHex(a)));
+  const lb = relativeLuminance(hexToRgb(normalizeHex(b)));
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+/** Mezcla `hex` con blanco: amount 0 = blanco, 1 = el color tal cual. */
+export function tint(hex: string, amount: number): string {
+  const { r, g, b } = hexToRgb(normalizeHex(hex));
+  const mix = (c: number) => Math.round(255 + (c - 255) * amount);
+  return `#${[mix(r), mix(g), mix(b)].map((c) => c.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/**
+ * El color de marca oscurecido lo justo para leerse como texto (AA, 4.5:1) sobre `background`.
+ * Un dorado o un morado claro quedan en su misma familia, solo más profundos.
+ */
+export function getReadableAccent(hex?: string | null, background = "#FFFFFF", minimum = 4.5): string {
+  let color = normalizeHex(hex);
+  for (let step = 0; step < 20 && contrastRatio(color, background) < minimum; step += 1) {
+    color = shade(color, -5);
+  }
+  return color;
+}
+
 export type StoreThemeInput = {
   primary_color?: string | null;
   secondary_color?: string | null;

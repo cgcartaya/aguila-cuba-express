@@ -19,6 +19,7 @@ type Employee = { user_id: string; profiles: { full_name: string; active: boolea
 type Dashboard = { store: { name: string; color: string | null; slug: string }; requests: Entry[]; total: number; supervisor: boolean; employees: Employee[]; catalog: (CatalogEntry & { published_at: string | null })[]; counts: Record<string, number> };
 type History = { revision: number; event: string; previous_state: State | null; next_state: State | null; created_at: string; actor_id: string | null };
 import CatalogEditor from "./CatalogEditor";
+import AdminPageHeader, { adminHeaderPrimaryButton } from "@/components/admin/ui/AdminPageHeader";
 
 const field = "rounded border border-slate-300 bg-white px-3 py-2 text-slate-900";
 const button = "rounded bg-slate-900 px-3 py-2 text-white disabled:opacity-50";
@@ -111,11 +112,9 @@ export default function ProceduresAdmin({ config = false }: { config?: boolean }
   const update = (data: object) => entry && mutate({ ...data, id: entry.id, revision: entry.revision }, entry.id);
 
   return <div className="mx-auto grid w-full min-w-0 max-w-7xl gap-5 p-4 text-slate-900" style={{ fontFamily: "var(--font-manrope, Arial, sans-serif)" }}>
-    <header className="flex flex-wrap items-center justify-between gap-3">
-      <div><h1 className="text-2xl font-bold tracking-tight">{config ? "Configuración de trámites" : "Solicitudes de trámites"}</h1>
-      <p className="mt-2 text-sm text-slate-500">Gestiona y da seguimiento a todas las solicitudes de trámites de tus clientes.</p></div>
-      {!config && dashboard && <button className={`${button} flex items-center gap-2 rounded-xl shadow-sm`} style={brandStyle} onClick={() => setManual(!manual)}><Plus size={18} />Nueva solicitud</button>}
-    </header>
+    <AdminPageHeader className="!mb-0" eyebrow="Trámites" title={config ? "Configuración de trámites" : "Solicitudes de trámites"}
+      description="Gestiona y da seguimiento a todas las solicitudes de trámites de tus clientes."
+      actions={!config && dashboard ? <button className={adminHeaderPrimaryButton} onClick={() => setManual(!manual)}><Plus size={18} />Nueva solicitud</button> : undefined} />
     {error && <p role="alert" className="rounded bg-red-50 p-3 text-red-900">{error}</p>}
     {notice && <p role="status" className="rounded bg-green-50 p-3">{notice}</p>}
     {!dashboard && !error && <p>Cargando solicitudes…</p>}

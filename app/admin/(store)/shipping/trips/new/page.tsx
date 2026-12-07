@@ -9,6 +9,7 @@ import { useAdminAccess } from "@/hooks/useAdminAccess";
 import { useStore } from "@/hooks/useStore";
 import { createShippingTrip } from "@/lib/services/shipping-trips";
 import type { ShippingTripInput } from "@/lib/shipping/types";
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 const initial: ShippingTripInput = { name: "", origin: "Miami", destination: "Cienfuegos", departure_date: "", estimated_arrival_date: "", driver_name: "", vehicle: "", transport_mode: "ground", manifest_notes: "", is_default: false };
 
@@ -37,7 +38,8 @@ export default function NewShippingTripPage() {
   return <main className="min-h-screen bg-[#f5f7fb] p-4 pb-28 md:p-7"><div className="mx-auto max-w-4xl">
     <Link href="/admin/shipping/trips" className="mb-5 inline-flex items-center gap-2 font-black text-slate-600"><ArrowLeft size={18}/> Volver a viajes</Link>
     <form onSubmit={submit} className="overflow-hidden rounded-[2rem] bg-white shadow-xl">
-      <header className="bg-gradient-to-br from-[#061b3a] to-[#1554a6] p-6 text-white md:p-8"><div className="flex items-center gap-3"><Route size={30}/><div><h1 className="text-3xl font-black">Crear nuevo viaje</h1><p className="mt-1 text-blue-100/80">Puedes mantener varios viajes abiertos al mismo tiempo y decidir cuál será el predeterminado.</p></div></div></header>
+      <AdminPageHeader className="!mb-0 !rounded-none !border-0 !border-b" eyebrow="Viajes" icon={Route} title="Crear nuevo viaje"
+          description="Puedes mantener varios viajes abiertos al mismo tiempo y decidir cuál será el predeterminado." />
       <div className="grid gap-5 p-6 md:grid-cols-2 md:p-8">
         <Input label="Nombre del viaje" value={form.name} onChange={(v)=>field("name",v)} placeholder="Ej. Viaje agosto 2026" required />
         <Select label="Tipo de transporte" value={form.transport_mode} onChange={(v)=>field("transport_mode",v as ShippingTripInput["transport_mode"])} options={[['ground','Terrestre'],['air','Aéreo'],['sea','Marítimo'],['mixed','Mixto'],['other','Otro']]} />

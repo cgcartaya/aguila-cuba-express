@@ -33,6 +33,7 @@ import BillingDialog from "./BillingDialog";
 import BillingInsights from "./BillingInsights";
 import { monthLabel } from "@/lib/saas-insights/types";
 import type { Lifecycle } from "./StoreManagement";
+import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 const input =
   "mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-sm outline-none focus:border-indigo-400";
 const button =
@@ -477,20 +478,8 @@ export default function SubscriptionBilling() {
             Ficha del cliente
           </Link>
         )}
-        <header className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-widest text-indigo-500">
-              Cuentas de clientes
-            </p>
-            <h1 className="mt-1 text-3xl font-extrabold text-[#0B1F4D]">
-              Facturación SaaS
-            </h1>
-            <p className="mt-2 text-sm text-slate-500">
-              Facturas de suscripción y comisiones de Perla Marketplace.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <button
+        <AdminPageHeader className="!mb-0" eyebrow="Cuentas de clientes" title="Facturación SaaS" description="Facturas de suscripción y comisiones de Perla Marketplace." actions={<>
+<button
               className={button}
               onClick={() => setView({ kind: "settings" })}
             >
@@ -511,8 +500,7 @@ export default function SubscriptionBilling() {
               <Plus size={16} />
               Emitir factura
             </button>
-          </div>
-        </header>
+</>} />
         {error && (
           <p
             role="alert"
