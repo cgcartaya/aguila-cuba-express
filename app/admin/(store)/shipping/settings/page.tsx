@@ -905,7 +905,7 @@ function AgencyShippingSettings({ activeStore, canManageProviders }: {
         </nav>
 
         {section === "customs" && (activeStore.slug === "wf-cago"
-          ? <WfZasCustomsCatalog /> : <CustomsCatalog storeId={activeStore.id} />)}
+          ? <WfZasCustomsCatalog storeId={activeStore.id} canEdit /> : <CustomsCatalog storeId={activeStore.id} />)}
 
         {message && (
           <div role={isError ? "alert" : "status"}
