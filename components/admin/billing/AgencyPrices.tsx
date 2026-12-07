@@ -99,6 +99,9 @@ export function PriceListDialog({ parent, onClose }: { parent: AccessStore; onCl
     for (const item of charges) {
       const cents = toCents(item.price);
       if (!item.label.trim()) return setError("Cada cargo necesita un nombre.");
+      // El cliente ve este nombre en su factura: dos cargos no pueden llamarse igual.
+      if (charges.some(other => other !== item && other.label.trim().toLowerCase() === item.label.trim().toLowerCase()))
+        return setError(`Hay dos cargos llamados "${item.label.trim()}". Ponle a cada uno un nombre distinto (p. ej. "Delivery Isla de la Juventud").`);
       if (cents === null || Number.isNaN(cents)) return setError(`Revisa el precio de ${item.label}.`);
       chargeItems.push({ code: item.code || null, label: item.label.trim(), unit: item.unit, cents, active: item.active,
         municipalityName: item.unit === "recipient" ? item.municipalityName || null : null });
