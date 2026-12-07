@@ -395,7 +395,7 @@ export default function ShipmentForm(props: Props) {
           recipient_name: selection.recipient_name || current.recipient_name,
           recipient_phone: selection.recipient_phone || current.recipient_phone,
           recipient_phone_alt: selection.recipient_id && selection.recipient_id !== current.recipient_id
-            ? "" : current.recipient_phone_alt,
+            ? selection.recipient_phone_alt || "" : current.recipient_phone_alt,
           recipient_address:
             selection.recipient_address || current.recipient_address,
           recipient_identity_card:

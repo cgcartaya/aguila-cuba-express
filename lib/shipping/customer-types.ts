@@ -39,6 +39,8 @@ export type ShippingRecipient = {
   name: string;
   phone: string;
   normalized_phone: string;
+  /** Teléfono alternativo del destinatario (opcional). */
+  phone_alt?: string | null;
   address: string;
   identity_card: string | null;
 

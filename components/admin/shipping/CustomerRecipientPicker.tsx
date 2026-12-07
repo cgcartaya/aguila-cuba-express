@@ -19,7 +19,8 @@ import {
 } from "lucide-react";
 
 import { FolioCustomerEditor } from "./FolioContactEditors";
-import ContactPartsFields, { useContactParts } from "./ContactPartsFields";
+import { supabase } from "@/lib/supabase";
+import ContactPartsFields, { useContactParts, withAddressFrom, withNameFrom } from "./ContactPartsFields";
 import {
   findShippingCustomerDuplicate,
   getShippingCustomerWithRecipients,
@@ -45,6 +46,8 @@ export type CustomerSelection = {
   sender_phone: string;
   recipient_name: string;
   recipient_phone: string;
+  /** Teléfono alternativo guardado en el destinatario (vacío si no tiene). */
+  recipient_phone_alt?: string;
   recipient_address: string;
   recipient_identity_card: string;
   country_id: string | null;
@@ -109,6 +112,7 @@ export default function CustomerRecipientPicker({
   const [recipientSearch, setRecipientSearch] = useState("");
   const [recipientName, setRecipientName] = useState("");
   const [recipientPhone, setRecipientPhone] = useState("");
+  const [recipientPhoneAlt, setRecipientPhoneAlt] = useState("");
   const [recipientAddress, setRecipientAddress] = useState("");
   const [identityCard, setIdentityCard] = useState("");
   const [countryId, setCountryId] = useState("");
@@ -340,6 +344,7 @@ export default function CustomerRecipientPicker({
       sender_phone: selectedCustomer.phone,
       recipient_name: recipient.name,
       recipient_phone: recipient.phone,
+      recipient_phone_alt: recipient.phone_alt || "",
       recipient_address: recipient.address,
       recipient_identity_card: recipient.identity_card || "",
       country_id: recipient.country_id,
@@ -386,15 +391,22 @@ export default function CustomerRecipientPicker({
       setEditorError(error?.message || "No se pudo guardar el destinatario.");
       return;
     }
+    let savedRecipient = data;
+    if (digits(recipientPhoneAlt)) {
+      const alt = await supabase.from("shipping_recipients").update({ phone_alt: digits(recipientPhoneAlt) })
+        .eq("store_id", storeId).eq("id", data.id).select("*").maybeSingle();
+      if (alt.data) savedRecipient = alt.data as typeof data;
+    }
     const recipientPartsError = await newRecipientParts.save(data.id, { name: recipientName, address: recipientAddress,
       province: visibleProvinces.find((x) => x.id === provinceId)?.name,
       municipality: visibleMunicipalities.find((x) => x.id === municipalityId)?.name });
     newRecipientParts.setParts({ name: {}, address: {} });
     setLoading(false);
 
-    setRecipients((current) => [...current, data]);
+    setRecipients((current) => [...current, savedRecipient]);
     setRecipientName("");
     setRecipientPhone("");
+    setRecipientPhoneAlt("");
     setRecipientAddress("");
     setIdentityCard("");
     setRelationship("");
@@ -572,7 +584,7 @@ export default function CustomerRecipientPicker({
           <EditorCard title="Registrar nuevo cliente" onClose={() => setCreatingCustomer(false)}>
             <div className="grid gap-4 md:grid-cols-2">
               <Field label="ID del cliente (opcional)"><input value={customerIdentity} maxLength={50} pattern="[A-Za-z0-9]*" onChange={(e) => setCustomerIdentity(e.target.value.replace(/[^A-Za-z0-9]/g, "").toUpperCase())} placeholder="Ej. AB123456" className={inputClass} /></Field>
-              <Field label="Nombre completo"><input value={customerName} onChange={(e) => setCustomerName(e.target.value)} className={inputClass} /></Field>
+              <Field label="Nombre completo"><input value={customerName} onChange={(e) => { setCustomerName(e.target.value); newCustomerParts.setParts(withNameFrom(newCustomerParts.parts, e.target.value)); }} className={inputClass} /></Field>
               <Field label="Teléfono"><input value={customerPhone} onChange={(e) => setCustomerPhone(digits(e.target.value))} className={inputClass} inputMode="numeric" /></Field>
               <ContactPartsFields className="md:col-span-2" defaultOpen withAddress={false} value={newCustomerParts.parts} onChange={newCustomerParts.setParts} current={{ name: customerName }}
                 onComposed={({ name }) => { if (name) setCustomerName(name); }} />
@@ -591,8 +603,9 @@ export default function CustomerRecipientPicker({
         {creatingRecipient && customer && (
           <EditorCard title={`Nuevo destinatario para ${customer.name}`} onClose={() => setCreatingRecipient(false)}>
             <div className="grid gap-4 md:grid-cols-2">
-              <Field label="Nombre completo"><input value={recipientName} onChange={(e) => setRecipientName(e.target.value)} className={inputClass} /></Field>
+              <Field label="Nombre completo"><input value={recipientName} onChange={(e) => { setRecipientName(e.target.value); newRecipientParts.setParts(withNameFrom(newRecipientParts.parts, e.target.value)); }} className={inputClass} /></Field>
               <Field label="Teléfono"><input value={recipientPhone} onChange={(e) => setRecipientPhone(digits(e.target.value))} className={inputClass} inputMode="numeric" /></Field>
+              <Field label="Teléfono alternativo (opcional)"><input value={recipientPhoneAlt} onChange={(e) => setRecipientPhoneAlt(digits(e.target.value))} className={inputClass} inputMode="numeric" /></Field>
               <ContactPartsFields className="md:col-span-2" defaultOpen withAddress value={newRecipientParts.parts} onChange={newRecipientParts.setParts}
                 current={{ name: recipientName, address: recipientAddress,
                   province: visibleProvinces.find((x) => x.id === provinceId)?.name,
@@ -604,7 +617,7 @@ export default function CustomerRecipientPicker({
               <Field label="Provincia"><select value={provinceId} onChange={(e) => { setProvinceId(e.target.value); setMunicipalityId(""); setLocationId(""); }} className={inputClass}><option value="">Seleccionar</option>{visibleProvinces.filter((x) => x.is_active).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
               <Field label="Municipio"><select value={municipalityId} onChange={(e) => { setMunicipalityId(e.target.value); setLocationId(""); }} className={inputClass}><option value="">Seleccionar</option>{visibleMunicipalities.filter((x) => x.is_active).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
               <Field label="Lugar"><select value={locationId} onChange={(e) => setLocationId(e.target.value)} className={inputClass}><option value="">Seleccionar</option>{visibleLocations.filter((x) => x.is_active).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
-              <div className="md:col-span-2"><Field label="Dirección completa"><textarea value={recipientAddress} onChange={(e) => setRecipientAddress(e.target.value)} className={`${inputClass} min-h-24`} /></Field></div>
+              <div className="md:col-span-2"><Field label="Dirección completa"><textarea value={recipientAddress} onChange={(e) => { setRecipientAddress(e.target.value); newRecipientParts.setParts(withAddressFrom(newRecipientParts.parts, e.target.value, { province: visibleProvinces.find((x) => x.id === provinceId)?.name, municipality: visibleMunicipalities.find((x) => x.id === municipalityId)?.name })); }} className={`${inputClass} min-h-24`} /></Field></div>
             </div>
             {editorError && <p role="alert" className="text-sm font-bold text-red-700">{editorError}</p>}
             <button type="button" onClick={() => void createRecipient()} disabled={loading} className={primaryButton}><Plus size={17} /> Guardar y usar destinatario</button>

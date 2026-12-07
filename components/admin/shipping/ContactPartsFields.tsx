@@ -31,6 +31,16 @@ export function composeAddress(parts: AddressParts) {
   return composeAddressParts(parts);
 }
 
+/** Escribir el nombre completo arriba reparte el nombre en sus partes (así no se escribe dos veces). */
+export function withNameFrom(parts: ContactParts, name: string): ContactParts {
+  return { ...parts, name: splitFullName(name) };
+}
+
+/** Escribir la dirección completa reparte calle, número, entre calles, reparto… en sus partes. */
+export function withAddressFrom(parts: ContactParts, address: string, place?: { province?: string | null; municipality?: string | null }): ContactParts {
+  return { ...parts, address: parseCubanAddress(address, place ?? {}) };
+}
+
 export function hasParts(parts: ContactParts) {
   return Object.values(parts.name).some(value => clean(value)) || Object.values(parts.address).some(value => clean(value));
 }
@@ -139,7 +149,7 @@ export default function ContactPartsFields({ value, onChange, onComposed, withAd
           <input className={inputClass} value={value.address[key] ?? ""} onChange={event => setAddress(key, event.target.value)} /></label>)}
       </div>}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-slate-500">Al llenarlos se completan solos el nombre completo{withAddress ? " y la dirección" : ""}. No repitas la palabra de la etiqueta (en &quot;Entre calle&quot; va solo &quot;4&quot;). Si los dejas vacíos, se separan solos al guardar.</p>
+        <p className="text-xs text-slate-500">Se llenan solos al escribir el nombre completo{withAddress ? " y la dirección" : ""}, y al revés: si corriges una parte, se actualiza el completo. No repitas la palabra de la etiqueta (en &quot;Entre calle&quot; va solo &quot;4&quot;).</p>
         {canFill && <button type="button" onClick={fillFromCurrent}
           className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-100">
           Llenar desde lo que ya está escrito</button>}
