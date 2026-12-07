@@ -42,6 +42,7 @@ import {
   deleteShippingConfigItem,
   deleteShippingRate,
   updateAllRatesMinimumWeight,
+  updateServiceRatePerLb,
   getShippingConfiguration,
   renameShippingServiceType,
   setShippingConfigItemActive,
@@ -719,6 +720,20 @@ function AgencyShippingSettings({ activeStore, canManageProviders }: {
     await runAction(
       () => updateAllRatesMinimumWeight(activeStore.id, minimumWeightLb),
       `Peso mínimo actualizado a ${minimumWeightLb} lb en ${rates.length} tarifa(s).`,
+    );
+  }
+
+  async function bulkUpdateServicePrice(serviceId: string, transportMode: string, ratePerLb: number, count: number) {
+    if (!activeStore?.id) return false;
+    const service = serviceTypes.find((item) => item.id === serviceId);
+    const method = transportLabels[transportMode as keyof typeof transportLabels] || transportMode;
+    const confirmed = window.confirm(
+      `¿Cambiar el precio de "${service?.name || "Modalidad"}" (${method}) a $${ratePerLb.toFixed(2)}/lb en sus ${count} destino(s)?\n\nEl cargo de entrega de cada destino no cambia. Se aplica a los pedidos nuevos desde ahora; los pedidos ya hechos conservan su precio.`,
+    );
+    if (!confirmed) return false;
+    return runAction(
+      () => updateServiceRatePerLb(activeStore.id, serviceId, transportMode, ratePerLb),
+      `Precio de ${service?.name || "la modalidad"} actualizado a $${ratePerLb.toFixed(2)}/lb en ${count} destino(s).`,
     );
   }
 
@@ -2312,6 +2327,8 @@ function AgencyShippingSettings({ activeStore, canManageProviders }: {
                 }}
                 onDelete={(rate) => void removeRate(rate)}
                 onBulkUpdateMinimumWeight={() => void bulkUpdateMinimumWeight()}
+                onBulkUpdateServicePrice={bulkUpdateServicePrice}
+                saving={saving}
               />
             )}
           </SettingsCard>
@@ -2979,6 +2996,8 @@ function CollapsibleRateList({
   onEdit,
   onDelete,
   onBulkUpdateMinimumWeight,
+  onBulkUpdateServicePrice,
+  saving,
 }: {
   rates: ShippingRate[];
   countries: ShippingCountry[];
@@ -2990,8 +3009,28 @@ function CollapsibleRateList({
   onEdit: (rate: ShippingRate) => void;
   onDelete: (rate: ShippingRate) => void;
   onBulkUpdateMinimumWeight: () => void;
+  onBulkUpdateServicePrice: (serviceId: string, transportMode: string, ratePerLb: number, count: number) => Promise<boolean>;
+  saving: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [priceGroupKey, setPriceGroupKey] = useState("");
+  const [newPrice, setNewPrice] = useState("");
+  // Una opción por modalidad por libra y método de envío, con sus precios actuales.
+  const priceGroups = Array.from(rates.reduce((groups, rate) => {
+    const service = serviceTypes.find((item) => item.id === rate.service_type_id);
+    if (!service || service.billing_mode === "fixed" || rate.luxury_offer_lb != null) return groups;
+    const key = `${service.id}|${rate.transport_mode}`;
+    const group = groups.get(key) || { key, service, mode: rate.transport_mode, count: 0, prices: new Set<number>() };
+    group.count += 1;
+    group.prices.add(Number(rate.rate_per_lb || 0));
+    return groups.set(key, group);
+  }, new Map<string, { key: string; service: ShippingServiceType; mode: ShippingRate["transport_mode"]; count: number; prices: Set<number> }>()).values())
+    .sort((a, b) => a.service.name.localeCompare(b.service.name, "es"));
+  const priceGroup = priceGroups.find((group) => group.key === priceGroupKey);
+  const priceLabel = (group: (typeof priceGroups)[number]) => {
+    const prices = [...group.prices].sort((a, b) => a - b).map((price) => `$${price.toFixed(2)}`);
+    return prices.length > 3 ? `${prices[0]} a ${prices[prices.length - 1]}` : prices.join(", ");
+  };
   const [search, setSearch] = useState("");
   const rateRows = rates.map(rate => {
     const service = serviceTypes.find(item => item.id === rate.service_type_id);
@@ -3044,9 +3083,43 @@ function CollapsibleRateList({
         </Field>
         <details className="text-sm">
           <summary className="cursor-pointer font-bold text-slate-700">Acciones masivas</summary>
-          <button type="button" onClick={onBulkUpdateMinimumWeight} className="mt-2 rounded-xl border px-3 py-2 font-bold">
-            Aplicar peso mínimo a todas
-          </button>
+          <div className="mt-2 space-y-3">
+            <form className="space-y-2 rounded-2xl border border-slate-200 p-3" onSubmit={async (event) => {
+              event.preventDefault();
+              const price = Number(newPrice.replace(",", "."));
+              if (!priceGroup || !Number.isFinite(price) || price < 0) return;
+              if (await onBulkUpdateServicePrice(priceGroup.service.id, priceGroup.mode, price, priceGroup.count)) {
+                setNewPrice("");
+              }
+            }}>
+              <p className="font-bold text-slate-900">Cambiar precio por libra de una modalidad</p>
+              <p className="text-xs text-slate-500">Cambia el precio en todos sus destinos a la vez. No toca el cargo de entrega de cada municipio.</p>
+              <div className="flex flex-wrap items-end gap-2">
+                <Field label="Modalidad">
+                  <select required value={priceGroupKey} onChange={(event) => setPriceGroupKey(event.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2">
+                    <option value="">Selecciona…</option>
+                    {priceGroups.map((group) => (
+                      <option key={group.key} value={group.key}>
+                        {group.service.name} · {transportLabels[group.mode]} · ahora {priceLabel(group)}/lb
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Nuevo precio por libra (USD)">
+                  <input required type="number" min="0" step="0.01" inputMode="decimal" value={newPrice}
+                    onChange={(event) => setNewPrice(event.target.value)}
+                    className="w-32 rounded-xl border border-slate-300 px-3 py-2" />
+                </Field>
+                <button disabled={saving || !priceGroup || newPrice === ""} className="rounded-xl bg-blue-700 px-3 py-2 font-bold text-white disabled:opacity-50">
+                  Aplicar a {priceGroup ? `${priceGroup.count} destino(s)` : "todos"}
+                </button>
+              </div>
+            </form>
+            <button type="button" onClick={onBulkUpdateMinimumWeight} className="rounded-xl border px-3 py-2 font-bold">
+              Aplicar peso mínimo a todas
+            </button>
+          </div>
         </details>
       </div>
 

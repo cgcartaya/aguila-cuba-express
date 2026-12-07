@@ -359,6 +359,26 @@ export async function updateAllRatesMinimumWeight(
     .select("id");
 }
 
+/**
+ * Cambia el precio por libra de una modalidad en TODOS sus destinos de un
+ * método de envío (país, provincias, municipios y lugares). No toca el cargo
+ * fijo de entrega de cada destino ni las demás condiciones de la tarifa.
+ */
+export async function updateServiceRatePerLb(
+  storeId: string,
+  serviceTypeId: string,
+  transportMode: string,
+  ratePerLb: number,
+) {
+  return supabase
+    .from("shipping_rates")
+    .update({ rate_per_lb: ratePerLb, updated_at: new Date().toISOString() })
+    .eq("store_id", storeId)
+    .eq("service_type_id", serviceTypeId)
+    .eq("transport_mode", transportMode)
+    .select("id");
+}
+
 export async function upsertShippingRatesBulk(input: {
   store_id: string;
   scope_type: "country" | "province" | "municipality" | "location";

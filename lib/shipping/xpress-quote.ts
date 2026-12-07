@@ -14,6 +14,8 @@ export type XpressRate = {
   label: string;
   mode: string;
   unitPrice: number | null;
+  /** Precio base del país: por libra, o por unidad si es de precio fijo. */
+  basePrice: number;
   destinations: XpressDestination[];
 };
 
