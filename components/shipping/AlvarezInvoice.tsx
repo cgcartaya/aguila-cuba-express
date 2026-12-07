@@ -2,6 +2,7 @@ import { packagePieceReference } from "@/lib/shipping/package-pieces";
 import { packageNumber } from "@/lib/shipping/package-label";
 import { deliveryLabel, remittanceItemKey } from "@/lib/shipping/remittance-delivery";
 import type { Shipment, ShipmentItem } from "@/lib/shipping/types";
+import CustomsConcept from "@/components/shipping/CustomsConcept";
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const amount = (value?: number | null) => usd.format(Number(value || 0));
@@ -118,7 +119,7 @@ export default function AlvarezInvoice({ shipment, items, name, date, website, l
       <tbody>
         {rows.map((item, index) => <tr key={item.id ?? index}>
           <td>{item.item_type === "MONEY" ? 1 : item.quantity} {item.item_type !== "MONEY" && item.unit}</td>
-          <td>{item.description}</td>
+          <td><CustomsConcept description={item.description} /></td>
           <td className="number">{amount(item.item_type === "MONEY" ? item.total : item.unit_price)}</td>
           <td className="number">{amount(item.total)}</td>
         </tr>)}

@@ -30,6 +30,7 @@ import LuxuryFolioRecipientSelect, { type FolioRecipient } from "./LuxuryFolioRe
 import type { ShippingRate, ShippingServiceType, ShippingTrip } from "@/lib/shipping/types";
 import AdminPageHeader, { adminHeaderButton } from "@/components/admin/ui/AdminPageHeader";
 import { customsLineDescription } from "@/lib/billing/packaging";
+import CustomsConcept from "@/components/shipping/CustomsConcept";
 
 type Props = Omit<ComponentProps<typeof CustomerRecipientPicker>, "onApply"> & {
   wf?: boolean;
@@ -1671,7 +1672,7 @@ function CompactInvoice({ invoice }: { invoice: Folio }) {
       <tbody>
         {invoice.lines.map((line, index) => <tr key={index} className="border-b border-slate-200">
           <td className="break-words p-2">
-            {line.description}
+            <CustomsConcept description={line.description} />
             {line.serviceOn && <p className="text-xs">{line.kind === "shipment" ? "Entrega estimada" : serviceDateLabels(line.kind)[0]} · {folioPaymentDate(line.serviceOn)}
               {line.serviceEnd && ` · ${serviceDateLabels(line.kind)[1]} · ${folioPaymentDate(line.serviceEnd)}`}</p>}
             <LinePriceDetail line={line} fullCard={false} />
