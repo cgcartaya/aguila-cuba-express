@@ -32,6 +32,7 @@ import {
   ChartNoAxesCombined,
   RadioTower,
   CircleDollarSign,
+  PackageOpen,
 } from "lucide-react";
 
 import { billingHref, canManageBilling, canUseBilling } from "@/lib/admin/wf-billing";
@@ -154,6 +155,7 @@ export const adminNavSections: AdminSection[] = [
       { href: billingHref + "/cuenta-principal", label: "Cuenta con mi agencia principal", icon: Receipt },
       { href: "/admin/physical-products", label: "Tienda física", icon: Package, storeSlugs: ["wf-cago"] },
       { href: billingHref + "/finanzas", label: "Finanzas", icon: CircleDollarSign },
+      { href: billingHref + "/bultos", label: "Bultos", icon: PackageOpen },
       { href: billingHref + "/estadisticas", label: "Estadísticas", icon: ChartNoAxesCombined },
       { href: billingHref + "/proveedores", label: "Proveedores", icon: Users },
       { href: billingHref + "/formas-de-pago", label: "Formas de pago", icon: CircleDollarSign },
