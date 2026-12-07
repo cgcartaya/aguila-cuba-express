@@ -4,7 +4,7 @@ const nextConfig: NextConfig = {
   compress: true,
   poweredByHeader: false,
   outputFileTracingIncludes: {
-    "/api/luxury/facturas/*": ["./public/luxury/footer-logo-transparent.webp"],
+    "/api/luxury/facturas/*": ["./public/luxury/footer-logo-transparent.webp", "./public/wfcargo/logo.webp"],
   },
 
   images: {

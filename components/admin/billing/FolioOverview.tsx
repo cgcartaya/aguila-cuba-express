@@ -1,12 +1,13 @@
 "use client";
 
+import Image from "next/image";
 import AnimatedNumber from "@/components/ui/AnimatedNumber";
 import { ArrowLeft, FileText, MapPin, MessageCircle, Phone, Tag } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { supabase } from "@/lib/supabase";
 import { createPackageLabelsPdf, type FolioPackage } from "@/lib/billing/package-labels";
 import {
-  folioLineDetails, folioMoney, folioPaymentDate, folioRecipientContact, folioRecipientGeography, folioTotals,
+  folioIssuerContact, folioLineDetails, folioMoney, folioPaymentDate, folioRecipientContact, folioRecipientGeography, folioTotals,
   type FolioDocument,
 } from "@/lib/luxury/folio-document";
 import type { Folio } from "@/components/admin/shipping/LuxuryInvoicePreview";
@@ -31,8 +32,8 @@ function status(invoice: Folio) {
 
 
 /** Vista del folio guardado al estilo "factura de un vistazo". */
-export default function FolioOverview({ storeId, invoice, agencyName, publicOrigin, onBack, aside, children }: {
-  storeId: string; invoice: Folio; agencyName: string; publicOrigin: string | null;
+export default function FolioOverview({ storeId, invoice, agencyName, publicOrigin, providerEnabled, onBack, aside, children }: {
+  storeId: string; invoice: Folio; agencyName: string; publicOrigin: string | null; providerEnabled: boolean;
   onBack: () => void; aside: ReactNode; children?: ReactNode;
 }) {
   const [packages, setPackages] = useState<FolioPackage[]>([]);
@@ -42,6 +43,7 @@ export default function FolioOverview({ storeId, invoice, agencyName, publicOrig
   const [busy, setBusy] = useState<"" | "pdf" | "whatsapp">("");
   const [token, setToken] = useState("");
   const document = invoice as unknown as FolioDocument;
+  const { issuer } = invoice;
   const editable = !invoice.cancelled_at;
   const shipmentsKey = invoice.lines.map(line => `${line.kind}:${line.units}:${line.recipientId ?? ""}`).join("|");
 
@@ -138,13 +140,16 @@ export default function FolioOverview({ storeId, invoice, agencyName, publicOrig
     <header className="flex flex-wrap items-start justify-between gap-3">
       <div className="flex items-start gap-3">
         <button type="button" onClick={onBack} aria-label="Volver" className="mt-1 rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"><ArrowLeft size={20} /></button>
-        <div>
+        {issuer?.logoUrl && <Image src={issuer.logoUrl} alt={issuer.name} unoptimized width={64} height={48}
+          className="h-12 w-16 object-contain" />}
+        <div style={issuer ? { borderLeft: `3px solid ${issuer.secondary}`, paddingLeft: 12 } : undefined}>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="font-mono text-2xl font-black text-slate-950">#{String(invoice.folio).padStart(6, "0")}</h1>
+            <h1 className="font-mono text-2xl font-black text-slate-950" style={{ color: issuer?.primary }}>#{String(invoice.folio).padStart(6, "0")}</h1>
             <span className={"rounded-full px-2.5 py-0.5 text-xs font-bold ring-1 " + state.tone}>{state.label}</span>
           </div>
-          <p className="text-sm text-slate-500">{folioPaymentDate(invoice.issued_on)} · {agencyName || "Facturación"}
+          <p className="text-sm text-slate-500">{folioPaymentDate(invoice.issued_on)} · {issuer?.name || agencyName || "Facturación"}
             {packages.length > 0 && <> · {packages.length} {packages.length === 1 ? "paquete" : "paquetes"}</>}</p>
+          {issuer && <p className="text-sm text-slate-500">{folioIssuerContact(issuer).join(" · ")}</p>}
         </div>
       </div>
     </header>
@@ -242,7 +247,7 @@ export default function FolioOverview({ storeId, invoice, agencyName, publicOrig
         </section>
 
         <FolioPackagesPanel storeId={storeId} invoice={invoice} packages={packages} loading={loading} editable={editable}
-          onPackages={setPackages} onPrint={items => void print(items)} printing={printing} />
+          providerEnabled={providerEnabled} onPackages={setPackages} onPrint={items => void print(items)} printing={printing} />
 
         {children}
       </div>

@@ -90,6 +90,7 @@ export async function getCurrentAdminAccess(): Promise<{
         name,
         slug,
         domain,
+        subdomain,
         logo_url,
         primary_color,
         secondary_color,

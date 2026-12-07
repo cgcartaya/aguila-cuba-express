@@ -2,7 +2,7 @@ import { supabase } from "@/lib/supabase";
 import { folioDocumentNumber, folioDocumentPath, folioDocumentUrl, folioMoney, type FolioDocument } from "@/lib/luxury/folio-document";
 
 export type FolioShipment = { line_key: string; shipment_id: string; tracking_code: string | null; status: string | null; recipient_name: string | null };
-type ShareInvoice = Pick<FolioDocument, "agency" | "customer_name" | "folio" | "total_cents" | "paid_cents" | "sender_contact"> & { id: string };
+type ShareInvoice = Pick<FolioDocument, "agency" | "issuer" | "customer_name" | "folio" | "total_cents" | "paid_cents" | "sender_contact"> & { id: string };
 
 /** Enlace privado (token) del PDF de la factura. */
 export async function folioDocumentToken(storeId: string, folioId: string) {
@@ -51,9 +51,9 @@ export async function folioWhatsAppUrl({ storeId, invoice, agencyName, publicOri
   token?: string; shipments?: FolioShipment[];
 }) {
   const link = token || await folioDocumentToken(storeId, invoice.id);
-  const invoiceUrl = folioDocumentUrl(link, invoice.agency);
-  const origin = publicOrigin || new URL(invoiceUrl).origin;
-  const message = folioWhatsAppMessage(invoice, agencyName || "Factura", invoiceUrl, shipments ?? await folioShipments(storeId, invoice.id), origin);
+  const invoiceUrl = folioDocumentUrl(link, invoice);
+  const origin = invoice.issuer?.origin || publicOrigin || new URL(invoiceUrl).origin;
+  const message = folioWhatsAppMessage(invoice, invoice.issuer?.name || agencyName || "Factura", invoiceUrl, shipments ?? await folioShipments(storeId, invoice.id), origin);
   const phone = whatsAppDigits(invoice.sender_contact?.phone);
   return { url: `https://wa.me/${phone}?text=${encodeURIComponent(message)}`, token: link };
 }

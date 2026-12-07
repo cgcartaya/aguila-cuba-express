@@ -25,25 +25,27 @@ const toDraft = (item: FolioPackage): Draft => ({
 const number = (value: string) => value.trim() === "" ? null : Number(value);
 const validNumber = (value: string) => value.trim() === "" || (Number.isFinite(Number(value)) && Number(value) > 0);
 
-export default function FolioPackagesPanel({ storeId, invoice, packages, loading, editable, onPackages, onPrint, printing, providerOnly = false }: {
+export default function FolioPackagesPanel({ storeId, invoice, packages, loading, editable, onPackages, onPrint, printing, providerOnly = false, providerEnabled = false }: {
   storeId: string; invoice: Folio; packages: FolioPackage[]; loading: boolean; editable: boolean;
   onPackages: (packages: FolioPackage[]) => void; onPrint?: (items: FolioPackage[]) => void; printing: boolean;
   /** Agencia madre viendo una factura de su hija: no edita bultos ni imprime, solo SolvedCargo y HAWB. */
   providerOnly?: boolean;
+  providerEnabled?: boolean;
 }) {
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const lines = packageLines(invoice as unknown as FolioDocument);
-  const extension = useSolvedCargoExtension();
+  const providerVisible = providerEnabled || providerOnly;
+  const extension = useSolvedCargoExtension(providerVisible);
   const [providerStatus, setProviderStatus] = useState<Record<string, { level: "info" | "error" | "ok"; text: string }>>({});
   const canSendToProvider = Boolean(extension) && (editable || providerOnly) && !invoice.is_test;
-  const canEditHawb = editable || providerOnly;
+  const canEditHawb = providerVisible && (editable || providerOnly);
 
   // La extensión devuelve el HAWB cuando la operadora guarda la reserva en SolvedCargo.
   const ownIds = useRef(new Set<string>());
   ownIds.current = new Set(packages.map(item => item.id));
-  useEffect(() => onSolvedCargoEvent(event => {
+  useEffect(() => canEditHawb ? onSolvedCargoEvent(event => {
     if (!ownIds.current.has(event.packageId)) return;
     if (event.type === "status") {
       setProviderStatus(current => ({ ...current, [event.packageId]: { level: event.level === "error" ? "error" : "info", text: event.message } }));
@@ -57,7 +59,7 @@ export default function FolioPackagesPanel({ storeId, invoice, packages, loading
         toast.success(`HAWB ${event.hawb} guardado en el bulto.`);
       });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [storeId]);
+  }) : undefined, [storeId, canEditHawb]);
 
   const groups = [...packages.reduce((map, item) => {
     map.set(item.lineKey, [...(map.get(item.lineKey) ?? []), item]);
@@ -116,6 +118,7 @@ export default function FolioPackagesPanel({ storeId, invoice, packages, loading
   }
 
   async function sendProvider(item: FolioPackage) {
+    if (!canSendToProvider) return;
     if (item.providerHawb && !window.confirm(`Este bulto ya tiene el HAWB ${item.providerHawb} en SolvedCargo. ¿Enviarlo otra vez?`)) return;
     setError("");
     // La madre no puede completar peso o medidas de un bulto de su hija: se envía tal cual
@@ -136,6 +139,7 @@ export default function FolioPackagesPanel({ storeId, invoice, packages, loading
   }
 
   async function editHawb(item: FolioPackage) {
+    if (!canEditHawb) return;
     const value = window.prompt("HAWB que asignó SolvedCargo a este bulto (vacío para quitarlo):", item.providerHawb ?? "");
     if (value === null) return;
     if (await call(item.id, "set_billing_folio_package_provider_hawb", { p_store: storeId, p_id: item.id, p_hawb: value }))
@@ -159,7 +163,7 @@ export default function FolioPackagesPanel({ storeId, invoice, packages, loading
     }
   }
 
-  return <section id="folio-paquetes" className="rounded-2xl border border-slate-200 bg-white print:hidden" aria-label="Paquetes del folio">
+  return <section id="folio-paquetes" data-perla-solvedcargo-panel={providerVisible ? "" : undefined} className="rounded-2xl border border-slate-200 bg-white print:hidden" aria-label="Paquetes del folio">
     <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
       <div>
         <h2 className="flex items-center gap-2 text-lg font-black text-slate-950"><Barcode size={20} aria-hidden="true" />Paquetes
@@ -216,7 +220,8 @@ export default function FolioPackagesPanel({ storeId, invoice, packages, loading
                   const dirty = Boolean(drafts[item.id]) && JSON.stringify(drafts[item.id]) !== JSON.stringify(toDraft(item));
                   const update = (patch: Partial<Draft>) => setDrafts(current => ({ ...current, [item.id]: { ...draft, ...patch } }));
                   const feet = cubicFeet({ lengthIn: number(draft.length), widthIn: number(draft.width), heightIn: number(draft.height) });
-                  return <tr key={item.id} className="align-top transition-colors hover:bg-slate-50/70">
+                  return <tr key={item.id} data-perla-solvedcargo-package={providerVisible ? item.id : undefined}
+                    data-perla-solvedcargo-hawb={providerVisible ? item.providerHawb ?? undefined : undefined} className="align-top transition-colors hover:bg-slate-50/70">
                     <td className="px-3 py-2">
                       <p className="font-mono text-xs font-bold text-slate-900">{item.code}</p>
                       <p className="text-xs text-slate-500">Caja {item.pieceNumber} de {item.pieceCount}</p>
@@ -224,7 +229,7 @@ export default function FolioPackagesPanel({ storeId, invoice, packages, loading
                         ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700")}>
                         {item.printCount ? `Impresa ×${item.printCount}` : "Sin imprimir"}
                       </span>
-                      {(item.providerHawb || canSendToProvider) && <button type="button" disabled={!canEditHawb || busy === item.id}
+                      {providerVisible && (item.providerHawb || canSendToProvider) && <button type="button" disabled={!canEditHawb || busy === item.id}
                         onClick={() => void editHawb(item)} title="Editar el HAWB del proveedor"
                         className={"mt-1 block rounded-full px-2 py-0.5 text-left text-[11px] font-bold " + (item.providerHawb
                           ? "bg-sky-50 text-sky-700 hover:bg-sky-100" : "bg-slate-100 text-slate-500 hover:bg-slate-200")}>
@@ -260,7 +265,7 @@ export default function FolioPackagesPanel({ storeId, invoice, packages, loading
                             disabled={busy === "provider-" + item.id} onClick={() => void sendProvider(item)}
                             title="Llenar la reserva de este bulto en SolvedCargo">
                             <Send size={14} aria-hidden="true" />{busy === "provider-" + item.id ? "Enviando…" : "SolvedCargo"}</button>}
-                          {providerStatus[item.id] && <p role="status" className={"max-w-[11rem] rounded-lg px-2 py-1 text-[11px] font-semibold leading-snug " + ({
+                          {providerVisible && providerStatus[item.id] && <p role="status" className={"max-w-[11rem] rounded-lg px-2 py-1 text-[11px] font-semibold leading-snug " + ({
                             info: "bg-sky-50 text-sky-800", error: "bg-red-50 text-red-700", ok: "bg-emerald-50 text-emerald-700",
                           } as const)[providerStatus[item.id].level]}>{providerStatus[item.id].text}</p>}
                         </>}

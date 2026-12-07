@@ -1,5 +1,7 @@
 import { luxuryOrigin } from "./hosts";
 import { wfCargoOrigin } from "../saas/wfcargo-hosts";
+import { normalizeHex } from "../admin/theme";
+import { publicStoreOrigin, type BrandingStore } from "../saas/store-branding";
 import { luxuryShippingTerms } from "./folio-shipping-terms";
 
 export type FolioPrintContact = { name?: string; phone?: string | null; address?: string | null; province?: string | null; municipality?: string | null };
@@ -87,7 +89,51 @@ export type FolioDocumentLine = {
   serviceDetails?: Record<string, string>;
 };
 
+type FolioIssuerStore = BrandingStore & {
+  parent_store_id?: string | null;
+  primary_color?: string | null;
+  secondary_color?: string | null;
+};
+
+type FolioIssuerSettings = { phone?: string | null; whatsapp?: string | null; address?: string | null; city?: string | null };
+
+export function usesLegacyFolioBrand(store: FolioIssuerStore) {
+  return !store.parent_store_id && (store.slug === "wf-cago" || store.slug === "luxury-travel-point");
+}
+
+export function folioIssuer(store: FolioIssuerStore, settings?: FolioIssuerSettings | null) {
+  if (usesLegacyFolioBrand(store)) return { agency: store.slug === "wf-cago" ? "wf-cago" as const : null };
+  return {
+    agency: null,
+    issuer: {
+      name: store.name?.trim() || "Agencia de envíos",
+      logoUrl: store.logo_url?.trim() || null,
+      origin: publicStoreOrigin(store) || publicStoreOrigin({ subdomain: store.slug }),
+      primary: normalizeHex(store.primary_color, "#102743"),
+      secondary: normalizeHex(store.secondary_color, "#A57318"),
+      phone: settings?.phone?.trim() || settings?.whatsapp?.trim() || null,
+      address: [settings?.address?.trim(), settings?.city?.trim()].filter(Boolean).join(", "),
+    },
+  };
+}
+
+export type FolioBrand = {
+  name: string;
+  logoUrl: string | null;
+  origin: string | null;
+  primary: string;
+  secondary: string;
+  phone: string | null;
+  address: string;
+};
+
+export function folioIssuerContact(issuer: FolioBrand) {
+  return [issuer.origin && new URL(issuer.origin).host, issuer.phone && `Tel. ${issuer.phone}`, issuer.address]
+    .filter((line): line is string => Boolean(line));
+}
+
 export type FolioDocument = {
+  issuer?: FolioBrand;
   agency?: "wf-cago" | null;
   folio: number;
   customer_name: string;
@@ -110,8 +156,12 @@ const travelServices = new Set<string>(travelServiceKinds);
 export const luxuryFolioLogo = "/luxury/footer-logo-transparent.webp";
 export const folioDocumentPath = (token: string) => `/api/luxury/facturas/${token}`;
 export const wfFolioLogo = "/wfcargo/logo.webp";
-export const folioDocumentUrl = (token: string, agency?: FolioDocument["agency"]) =>
-  (agency === "wf-cago" ? wfCargoOrigin : luxuryOrigin) + folioDocumentPath(token);
+export const folioDocumentLogo = ({ issuer, agency }: Pick<FolioDocument, "issuer" | "agency">) =>
+  issuer ? issuer.logoUrl : agency === "wf-cago" ? wfFolioLogo : luxuryFolioLogo;
+export const folioDocumentPrefix = ({ issuer, agency }: Pick<FolioDocument, "issuer" | "agency">) =>
+  issuer ? "factura" : agency ?? "luxury";
+export const folioDocumentUrl = (token: string, { issuer, agency }: Pick<FolioDocument, "issuer" | "agency">) =>
+  (issuer ? issuer.origin || "https://perlamarketplace.com" : agency === "wf-cago" ? wfCargoOrigin : luxuryOrigin) + folioDocumentPath(token);
 export const folioDocumentNumber = (folio: number) => String(folio).padStart(6, "0");
 export const folioMoney = (cents: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
 const issueDate = new Intl.DateTimeFormat("es-US", { dateStyle: "medium", timeZone: "America/New_York" });
@@ -121,7 +171,7 @@ export const folioPaymentDate = (date?: string | null) => date ? folioIssueDate(
 export function folioDocumentInfo(invoice: FolioDocument) {
   const kinds = new Set(invoice.lines.map(line => line.kind));
   const shipping = kinds.has("shipment");
-  const luxury = invoice.agency !== "wf-cago";
+  const luxury = !invoice.issuer && invoice.agency !== "wf-cago";
   const travel = [...kinds].some(kind => travelServices.has(kind));
   const details = invoice.document_details ?? {};
   const paid = invoice.paid_cents ?? 0;

@@ -42,17 +42,18 @@ export type SolvedCargoEvent =
   | { type: "status"; packageId: string; message: string; level: "info" | "error" };
 
 /** Versión de la extensión instalada en este Chrome, o null si no está. */
-export function useSolvedCargoExtension() {
+export function useSolvedCargoExtension(enabled: boolean) {
   const [version, setVersion] = useState<string | null>(null);
   useEffect(() => {
+    if (!enabled) return;
     const read = () => setVersion(document.documentElement.dataset.perlaSolvedcargo || null);
     read();
     // La extensión puede marcar la página un instante después de cargar.
     const observer = new MutationObserver(read);
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-perla-solvedcargo"] });
     return () => observer.disconnect();
-  }, []);
-  return version;
+  }, [enabled]);
+  return enabled ? version : null;
 }
 
 export function sendToSolvedCargo(payload: SolvedCargoPayload) {
