@@ -29,6 +29,7 @@ import type { ShippingRecipient } from "@/lib/shipping/customer-types";
 import LuxuryFolioRecipientSelect, { type FolioRecipient } from "./LuxuryFolioRecipientSelect";
 import type { ShippingRate, ShippingServiceType, ShippingTrip } from "@/lib/shipping/types";
 import AdminPageHeader, { adminHeaderButton } from "@/components/admin/ui/AdminPageHeader";
+import { customsLineDescription } from "@/lib/billing/packaging";
 
 type Props = Omit<ComponentProps<typeof CustomerRecipientPicker>, "onApply"> & {
   wf?: boolean;
@@ -697,7 +698,7 @@ export default function LuxuryInvoicePreview({
       const entries: Line[] = charges.map(charge => ({
         id: crypto.randomUUID(), kind: "customs", groupId: shipment.groupId,
         recipientId: shipment.recipientId, destination: shipment.destination,
-        notes: charge.description, description: "Aduana · " + charge.description,
+        notes: charge.description, description: customsLineDescription(charge.description),
         units: 1, unit: "cargo", unitPrice: charge.amount,
       }));
       setLines(current => [...current, ...entries]);
@@ -1271,7 +1272,7 @@ export default function LuxuryInvoicePreview({
               addLines(...shipments,
               ...(folioSettings?.disabledServices?.includes("product") ? [] : productLines(destination, recipient?.id)), ...normalizeCustomsCharges(customs, { allowZero: true }).map(charge => ({
                 kind: "customs" as const, recipientId: recipient?.id, destination, notes: charge.description,
-                description: "Aduana · " + charge.description, units: 1, unit: "cargo", unitPrice: charge.amount,
+                description: customsLineDescription(charge.description), units: 1, unit: "cargo", unitPrice: charge.amount,
               })));
             } catch (cause) {
               setLineError(cause instanceof Error ? cause.message : "Revisa los cargos aduanales.");

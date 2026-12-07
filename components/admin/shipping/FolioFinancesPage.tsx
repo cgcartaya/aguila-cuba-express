@@ -34,7 +34,7 @@ const dueStatus = { overdue: "Vencido", soon: "Vence en 7 días o menos", pendin
 type Expense = { id: string; description: string; category: string; cents: number; paid_on: string; method: string; reference?: string };
 const serviceNames: Record<string, string> = {
   remittance: "Remesas", product: "Tienda física", customs: "Aduana", pickup: "Recogida",
-  delivery: "Delivery", service_fee: "Cargos por factura",
+  delivery: "Delivery", service_fee: "Cargos por factura", packaging: "Envoltura y embalaje",
   discount: "Descuentos", rounding: "Ajuste de centavos", tax: "Impuestos", surcharge: "Suplementos", other: "Otros servicios",
   ...Object.fromEntries(Object.entries(luxuryFolioServices).map(([key, service]) => [key, service.label])),
 };
