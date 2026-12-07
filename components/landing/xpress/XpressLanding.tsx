@@ -32,7 +32,7 @@ export default function XpressLanding({ rates, logoUrl, storeSlug, canonicalUrl,
       <XpressHero lockersEnabled={lockersEnabled} />
       <XpressServices rates={rates} lockersEnabled={lockersEnabled} />
       <div className={styles.wrap}>
-        <XpressSpecialServices />
+        <XpressSpecialServices rates={rates} />
         <XpressCatalog storeSlug={storeSlug} canonicalUrl={canonicalUrl} />
         <XpressShippingSupport lockersEnabled={lockersEnabled} />
         <XpressContact />

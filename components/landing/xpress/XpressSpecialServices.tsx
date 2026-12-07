@@ -1,8 +1,12 @@
 import { Package } from "lucide-react";
-import { boxes } from "./content";
+import type { XpressRate } from "@/lib/shipping/xpress-quote";
+import { boxes as fallbackBoxes } from "./content";
 import styles from "./xpress.module.css";
 
-export default function XpressSpecialServices() {
+export default function XpressSpecialServices({ rates = [] }: { rates?: XpressRate[] }) {
+  const live = rates.filter((rate) => rate.mode === "cajas" && Number.isFinite(rate.basePrice))
+    .map((rate) => ({ size: rate.label.replace(/^Caja\s+/i, ""), price: `$${Number.isInteger(rate.basePrice) ? rate.basePrice : rate.basePrice.toFixed(2)}` }));
+  const boxes = live.length ? live : fallbackBoxes;
   return (
     <section id="cajas" className={`${styles.block} ${styles.reveal}`}>
       <h2>Cajas marítimas de precio fijo</h2>

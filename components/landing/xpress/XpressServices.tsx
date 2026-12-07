@@ -5,9 +5,34 @@ import XpressQuoteInquiry from "./XpressQuoteInquiry";
 import styles from "./xpress.module.css";
 
 const transportIcons = [Truck, Plane, Container];
+
+const usd = (amount: number) => `$${Number.isInteger(amount) ? amount : amount.toFixed(2)}`;
+
+/** Precios de la landing tomados de las tarifas que la agencia configura en Ajustes → Tarifas. */
+function liveTransportRates(rates: XpressRate[]) {
+  return transportRates.map((group) => {
+    const services = rates.filter((rate) => rate.mode === group.mode && Number.isFinite(rate.basePrice));
+    if (!services.length) return group;
+    const lines = services.map((rate): [string, string] => [
+      rate.label,
+      rate.unitPrice === null ? `${usd(rate.basePrice)}/lb` : `${usd(rate.basePrice)}/unidad`,
+    ]);
+    const perPound = services.filter((rate) => rate.unitPrice === null).map((rate) => rate.basePrice);
+    const lowest = perPound.length ? Math.min(...perPound) : Math.min(...services.map((rate) => rate.basePrice));
+    const unit = perPound.length ? "/lb" : "/unidad";
+    const price = services.length > 1 ? `Desde ${usd(lowest)}${unit}` : `${usd(lowest)}${unit}`;
+    return { ...group, price, rates: lines };
+  });
+}
+
+function lowestBoxPrice(rates: XpressRate[]) {
+  const prices = rates.filter((rate) => rate.mode === "cajas").map((rate) => rate.basePrice).filter(Number.isFinite);
+  return prices.length ? `Desde ${usd(Math.min(...prices))}` : "Desde $45";
+}
 const transportImages = ["/xpress/plane.webp", xpress.hero, "/xpress/ship.webp"];
 
 export default function XpressServices({ lockersEnabled, rates }: { lockersEnabled: boolean; rates: XpressRate[] }) {
+  const groups = liveTransportRates(rates);
   return (
     <div className={styles.wrap}>
       <div className={styles.servicesLayout}>
@@ -16,8 +41,8 @@ export default function XpressServices({ lockersEnabled, rates }: { lockersEnabl
           <h2 className={styles.sectionTitle}>Nuestros servicios</h2>
           <div className={styles.serviceCards}>
             {[
-              ...transportRates.map((item, index) => ({ ...item, image: transportImages[index], href: `#${item.id}`, icon: transportIcons[index] })),
-              { id: "cajas", name: "Cajas marítimas", price: "Desde $45", image: xpress.boxesPhoto, href: "#cajas", icon: Box },
+              ...groups.map((item, index) => ({ ...item, image: transportImages[index], href: `#${item.id}`, icon: transportIcons[index] })),
+              { id: "cajas", name: "Cajas marítimas", price: lowestBoxPrice(rates), image: xpress.boxesPhoto, href: "#cajas", icon: Box },
               { id: "frutas", name: "Frutas y congelados", price: "Servicio prioritario", image: "/xpress/fresh.webp", href: "#cotizador", icon: Snowflake },
               { id: "casillero", name: "Casillero virtual", price: lockersEnabled ? "Recibe tus compras" : "Consulta disponibilidad", image: xpress.lockerPhoto, href: lockersEnabled ? "/casillero" : xpressWhatsApp("Hola, quisiera información sobre el casillero para compras de Amazon, Walmart y otras tiendas desde Estados Unidos."), icon: Warehouse },
             ].map(({ id, name, price, image, href, icon: Icon }) => (
@@ -35,7 +60,7 @@ export default function XpressServices({ lockersEnabled, rates }: { lockersEnabl
             ))}
           </div>
           <div className={styles.serviceList}>
-            {transportRates.map(({ id, name, price, time, rates }, index) => {
+            {groups.map(({ id, name, price, time, rates }, index) => {
               const Icon = transportIcons[index];
               return (
                 <details key={id} name="xpress-rates" className={styles.service}>

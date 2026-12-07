@@ -28,6 +28,7 @@ export function xpressWhatsApp(message: string) {
   return `https://wa.me/${xpress.whatsapp.slice(1)}?text=${encodeURIComponent(message)}`;
 }
 
+// Respaldo si no se pudieron cargar las tarifas reales de las cajas.
 export const boxes = [
   { size: "12×12×12", price: "$45" },
   { size: "15×15×15", price: "$65" },
@@ -36,9 +37,12 @@ export const boxes = [
   { size: "24×18×18", price: "$100" },
 ];
 
+// Textos de respaldo: la landing usa los precios reales de Ajustes → Tarifas
+// y solo muestra estos si no se pudieron cargar.
 export const transportRates = [
   {
     id: "express",
+    mode: "express",
     name: "Envíos Express a Cuba",
     price: "Desde $3.99/lb",
     time: "La Habana: 24–48 horas · Provincias: 5–7 días",
@@ -52,6 +56,7 @@ export const transportRates = [
   },
   {
     id: "aereo",
+    mode: "air",
     name: "Envíos aéreos de carga",
     price: "$2.75/lb",
     time: "Tiempo estimado: 10–15 días",
@@ -59,6 +64,7 @@ export const transportRates = [
   },
   {
     id: "maritimo",
+    mode: "sea",
     name: "Envíos marítimos por libra",
     price: "Desde $1.49/lb",
     time: "Tiempo estimado: 30–45 días",

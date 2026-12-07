@@ -63,6 +63,7 @@ export async function getXpressQuoteRates(storeId: string): Promise<XpressRate[]
       label: service.name,
       mode: service.code.startsWith("xpress-caja-") ? "cajas" : base.transport_mode,
       unitPrice: fixed ? Number(base.fixed_fee) : null,
+      basePrice: Number(fixed ? base.fixed_fee : base.rate_per_lb),
       destinations,
     }];
   });
