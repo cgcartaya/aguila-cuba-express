@@ -81,7 +81,15 @@ export default function LuxuryFolioDocumentActions({ storeId, invoice, canEdit, 
         const { createLuxuryFolioPdf } = await import("@/lib/luxury/folio-pdf");
         const logo = folioDocumentLogo(invoice);
         const png = logo ? await loadLogo(logo) : null;
-        const pdf = await createLuxuryFolioPdf(await documentInvoice(), png);
+        const documentData = await documentInvoice();
+        // Bultos del folio de prueba (el PDF público los trae del servidor).
+        const { data: pieces } = await supabase.rpc("sync_billing_folio_packages", { p_store: storeId, p_folio: invoice.id });
+        const positions = new Map(documentData.lines.map((line, index) =>
+          [(line as { financeKey?: string }).financeKey ?? `line-${index + 1}`, index + 1]));
+        const packages = ((pieces ?? []) as { lineKey: string; pieceNumber: number; pieceCount: number; code: string; contents: string | null; weightLb: number | null }[])
+          .flatMap(piece => positions.has(piece.lineKey) ? [{ line: positions.get(piece.lineKey)!, pieceNumber: piece.pieceNumber,
+            pieceCount: piece.pieceCount, code: piece.code, contents: piece.contents, weightLb: piece.weightLb }] : []);
+        const pdf = await createLuxuryFolioPdf({ ...documentData, packages }, png);
         const url = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
         const link = document.createElement("a");
         link.href = url;

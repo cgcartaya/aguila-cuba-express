@@ -150,6 +150,17 @@ export type FolioDocument = {
   payment_control?: boolean;
   payments?: { publicMethod?: string | null; receivedOn?: string | null; reference?: string | null; cents: number; kind?: "refund" | null }[];
   lines: FolioDocumentLine[];
+  /** Bultos de cada renglón de envío (line = posición del renglón, desde 1). */
+  packages?: FolioDocumentPackage[];
+};
+
+export type FolioDocumentPackage = {
+  line: number;
+  pieceNumber: number;
+  pieceCount: number;
+  code: string;
+  contents: string | null;
+  weightLb: number | string | null;
 };
 
 const travelServices = new Set<string>(travelServiceKinds);

@@ -1,5 +1,6 @@
 import { jsPDF } from "jspdf";
 import QRCode from "qrcode";
+import { customsDisplay } from "../billing/packaging";
 import { getContrastTextColor, getSafeAccentOnWhite } from "../admin/theme";
 import { contact } from "../../components/landing/luxury/content";
 import {
@@ -168,12 +169,27 @@ export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint
     font(9, true);
     const description = wf && line.kind === "shipment"
       ? line.description.replace(/\baereo\b/gi, "Aéreo") : line.description;
-    const titles = wrap(description, 315);
+    const titles = wrap(line.kind === "customs" && customsDisplay(line.description) ? "Arancel aduanal" : description, 315);
     const recipient = line.recipientId ? invoice.recipient_contacts?.[line.recipientId] : undefined;
     const recipientText = recipient?.name
       ? [recipient.name, recipient.address, recipient.phone].filter(Boolean).join(" · ")
       : line.recipientId ? line.destination : undefined;
     const extra = folioLineDetails(wf ? { ...line, destination: undefined } : line);
+    const customs = line.kind === "customs" ? customsDisplay(line.description) : null;
+    if (customs) {
+      if (customs.quantity != null) extra.unshift(`Cantidad de artículos · ${customs.quantity}`);
+      extra.unshift(`Artículo · ${customs.article}`);
+    } else if (line.kind === "customs" && (line as { packaging?: boolean }).packaging) {
+      extra.unshift("Embalaje del bulto");
+    }
+    if (line.kind === "shipment") {
+      for (const piece of (invoice.packages ?? []).filter(item => item.line === index + 1)) {
+        const weight = Number(piece.weightLb);
+        extra.push(`Bulto ${piece.pieceNumber} de ${piece.pieceCount} · ${piece.code}${weight > 0 ? ` · ${weight} lb` : ""}`);
+        const contents = (piece.contents ?? "").split("\n").map(text => text.trim()).filter(Boolean);
+        extra.push(contents.length ? `Contenido · ${contents.join(", ")}` : "Contenido · sin especificar");
+      }
+    }
     const recipientKey = recipientKeys[index];
     const lineRecipient = wf
       ? recipients.size > 1 && recipientKey ? recipients.get(recipientKey)?.name || recipients.get(recipientKey)?.address : undefined
