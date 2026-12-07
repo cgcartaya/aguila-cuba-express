@@ -26,7 +26,7 @@ export default function PackageLabelDocument({ data, qr, packingList = false }: 
   const reference = data.pieceReference || packageNumber(data.packageNumber);
   const customs = !!data.customsCharges?.length && (
     <section className="package-label-contents package-customs-charges">
-      <p className="package-caption">CARGOS ADUANALES</p>
+      <p className="package-caption">ARANCELES ADUANALES</p>
       <ul>{data.customsCharges.map((charge, index) => <li key={index}><span>{charge.description}</span><b>{charge.amount.toFixed(2)} USD</b></li>)}</ul>
     </section>
   );

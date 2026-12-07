@@ -35,6 +35,7 @@ import {
   type Shipment,
   type ShipmentItem,
 } from "@/lib/shipping/types";
+import CustomsConcept from "@/components/shipping/CustomsConcept";
 
 function currency(value: number) {
   return `$${Number(value || 0).toFixed(2)}`;
@@ -609,9 +610,9 @@ function InvoiceRow({
         </div>
 
         <div>
-          <p className="font-black text-slate-900">
-            {item.description}
-          </p>
+          <div className="font-black text-slate-900">
+            <CustomsConcept description={item.description} />
+          </div>
 
           {isMoney && moneyDiscount > 0 && (
             <p className="mt-1 text-xs font-bold text-emerald-700">
