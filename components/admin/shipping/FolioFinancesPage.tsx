@@ -16,11 +16,13 @@ type MoneyReport = {
   supplierCosts: number; supplierPaid: number; supplierDue: number; expenses: number;
   providers: { provider_id: string; provider: string; cents: number; paid: number; due: number }[];
   monthly: { month: string; billed: number; received: number; supplier_paid: number; expenses: number; gifts?: number; new_customers: number; returning_customers: number }[];
+  // Solo en agencias hijas: lo que le toca a la principal (renglones de las facturas) y su estado de cuenta.
+  parentName?: string; parentCosts?: number; parentPaid?: number; parentDue?: number;
   services: { service: string; billed: number; costs: number }[];
   expenseCategories: { category: string; count: number; cents: number }[];
 };
 type ShippingProviderReport = {
-  provider: string; billed: number; costs: number; paid: number; due: number; pending: number;
+  provider: string; billed: number; costs: number; paid: number | null; due: number | null; pending: number; parentAgency?: boolean;
 };
 type Schedule = {
   revenue: { month: string; billed: number }[];
@@ -31,6 +33,7 @@ const dueStatus = { overdue: "Vencido", soon: "Vence en 7 días o menos", pendin
 type Expense = { id: string; description: string; category: string; cents: number; paid_on: string; method: string; reference?: string };
 const serviceNames: Record<string, string> = {
   remittance: "Remesas", product: "Tienda física", customs: "Aduana", pickup: "Recogida",
+  delivery: "Delivery", service_fee: "Cargos por factura",
   discount: "Descuentos", rounding: "Ajuste de centavos", tax: "Impuestos", surcharge: "Suplementos", other: "Otros servicios",
   ...Object.fromEntries(Object.entries(luxuryFolioServices).map(([key, service]) => [key, service.label])),
 };
@@ -136,6 +139,12 @@ function FinanceReport({ storeId, agencyName, wf }: { storeId: string; agencyNam
         Obsequios: productos {financeMoney(report.giftBreakdown.product)} · envíos regalados {financeMoney(report.giftBreakdown.shipment)} (incluidos en costos de proveedores)
         · montos de envío regalados {financeMoney(report.giftBreakdown.amount)} (ya rebajados de lo facturado). Cada obsequio se cuenta una sola vez en el margen.
       </p>}
+      {report.parentName && <p className="rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-900">
+        Lo que le toca a {report.parentName} en el período: {financeMoney(report.parentCosts ?? 0)} (envíos, delivery y cargos de su lista),
+        incluido en costos de proveedores. Pagado en el período: {financeMoney(report.parentPaid ?? 0)}. Saldo a la fecha con {report.parentName}:{" "}
+        <strong>{financeMoney(report.parentDue ?? 0)}</strong>. Los pagos a {report.parentName} se registran en su{" "}
+        <Link className="font-bold underline" href="/admin/facturacion/cuenta-principal">estado de cuenta</Link>.
+      </p>}
       {!!report.supplierNotes && <p className="text-sm text-slate-600">
         Notas de crédito/débito de proveedores en el período: {financeMoney(report.supplierNotes)} (incluidas en costos y pagos a proveedores).
       </p>}
@@ -160,7 +169,8 @@ function FinanceReport({ storeId, agencyName, wf }: { storeId: string; agencyNam
         <FinanceTable title="Envíos facturados por proveedor en el período"
           headers={["Proveedor", "Facturado", "Costo registrado", "Pagado al proveedor", "Saldo registrado", "Margen bruto", "Conceptos sin costo"]}
           rows={shippingProviders.map(row => [row.provider, financeMoney(row.billed), financeMoney(row.costs),
-            financeMoney(row.paid), financeMoney(row.due), row.pending ? "Pendiente" : financeMoney(row.billed - row.costs), row.pending])} />
+            row.paid === null ? "En estado de cuenta" : financeMoney(row.paid), row.due === null ? "En estado de cuenta" : financeMoney(row.due),
+            row.pending ? "Pendiente" : financeMoney(row.billed - row.costs), row.pending])} />
         <p className="text-sm text-slate-600">Los pagos y saldos de esta tabla corresponden a los envíos facturados en el período. El margen se muestra antes de ajustes generales del folio y gastos operativos.</p>
       </>}
       <FinanceTable title="Cuentas por pagar por proveedor" headers={["Proveedor", "Costo", "Pagado", "Saldo"]}

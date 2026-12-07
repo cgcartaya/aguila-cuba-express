@@ -100,7 +100,9 @@ function AutoCharges({ store }: { store: AccessStore }) {
             ? "Una vez por cada destinatario en Cuba con envíos en la factura. Si el destinatario es de un municipio con cargo propio (p. ej. Isla de la Juventud), se cobra ese en lugar del general."
             : "Un cargo propio de tu agencia que se suma una vez a cada factura, sea cual sea el servicio (p. ej. \"Cargo por servicio\"). Es todo tuyo."}</p>
         </div>
-        {canEdit && <button type="button" className={button} onClick={() => add(scope)}><Plus size={16} aria-hidden="true" />Agregar</button>}
+        {/* En una agencia hija el delivery siempre es el de su agencia principal. */}
+        {canEdit && !(scope === "recipient" && config?.parentName) &&
+          <button type="button" className={button} onClick={() => add(scope)}><Plus size={16} aria-hidden="true" />Agregar</button>}
       </div>
       <div className="mt-3 space-y-2">
         {inherited > 0 && <p className="rounded-xl bg-sky-50 px-3 py-2 text-xs text-sky-900">{inherited === 1 ? "Hay 1 cargo" : `Hay ${inherited} cargos`} de {config?.parentName}
