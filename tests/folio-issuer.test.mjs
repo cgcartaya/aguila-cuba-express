@@ -147,6 +147,7 @@ test('the saved invoice view shows the issuing agency’s logo and contact', () 
 test('only the parent views expose SolvedCargo and child labels remain available', async () => {
   const packageLabels = load('lib/billing/package-labels.ts');
   const packages = [{ id: 'package', code: 'PKG-123', lineKey: 'line-1', providerHawb: 'WF-HIDDEN', pieceNumber: 1, pieceCount: 1 }];
+  let extensionInstalled = true;
   const Panel = load('components/admin/billing/FolioPackagesPanel.tsx', {
     '@/components/ui/Skeleton': {},
     '@/lib/ui/toast': {},
@@ -154,7 +155,7 @@ test('only the parent views expose SolvedCargo and child labels remain available
     '@/lib/billing/package-labels': packageLabels,
     '@/lib/luxury/folio-document': document,
     '@/lib/shipping/types': { getShippingStatusLabel: () => '' },
-    '@/lib/billing/solvedcargo-bridge': { useSolvedCargoExtension: enabled => enabled ? '1.6.2' : null },
+    '@/lib/billing/solvedcargo-bridge': { useSolvedCargoExtension: enabled => enabled && extensionInstalled ? '1.6.2' : null },
   }).default;
   const own = { storeId: store.id, invoice: childInvoice, packages, editable: true, loading: false, onPrint() {} };
   const child = renderToStaticMarkup(React.createElement(Panel, own));
@@ -172,6 +173,12 @@ test('only the parent views expose SolvedCargo and child labels remain available
     ...own, providerOnly: true, packages: [{ ...packages[0], providerHawb: null }],
   }));
   assert.match(pending, /Sin HAWB/);
+  extensionInstalled = false;
+  const withoutExtension = renderToStaticMarkup(React.createElement(Panel, {
+    ...own, providerOnly: true, editable: false, onPrint: undefined,
+  }));
+  assert.match(withoutExtension, /activa la extensión Perla → SolvedCargo/);
+  assert.match(withoutExtension, /<button[^>]+disabled=""[^>]+title="Llenar la reserva de este bulto en SolvedCargo"/);
   const label = await packageLabels.createPackageLabelsPdf({
     invoice: childInvoice, packages, agencyName: store.name, origin: childInvoice.issuer.origin,
   });

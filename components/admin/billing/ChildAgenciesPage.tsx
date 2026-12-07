@@ -1,6 +1,6 @@
 "use client";
 
-import { Network, Plane, Receipt, RefreshCw, Search, Settings2, Ship, Tags, X } from "lucide-react";
+import { Network, Plane, Receipt, RefreshCw, Search, Send, Settings2, Ship, Tags, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import BillingGate from "@/components/admin/shipping/BillingGate";
 import FolioPackagesPanel from "@/components/admin/billing/FolioPackagesPanel";
@@ -272,6 +272,12 @@ function ChildAgencies({ parent }: { parent: AccessStore }) {
                     </span> : <span className="whitespace-nowrap text-xs font-semibold text-slate-600">
                       {row.packages ? `${row.packagesSent} enviados` : "Sin bultos"}
                     </span>}
+                    {row.packages > 0 && <button type="button"
+                      className={button + " mx-auto mt-1 flex whitespace-nowrap"}
+                      aria-label={`SolvedCargo · Folio ${folioNumber(row.folio)} de ${row.agencyName}`}
+                      onClick={() => setOpenFolio(row.id)}>
+                      <Send size={14} aria-hidden="true" />SolvedCargo
+                    </button>}
                   </td>
                 </tr>)}
             </tbody>
@@ -436,6 +442,9 @@ function ChildFolioDialog({ parentId, parentName, folioId, onClose }: { parentId
         <div><p className="text-xs text-slate-500">Total de la agencia</p><p className="font-bold">{money(data.folio.totalCents)}</p></div>
         <div><p className="text-xs text-slate-500">Parte de {parentName}</p><p className="font-black text-emerald-700">{money(data.folio.parentCents)}</p></div>
       </section>
+      <FolioPackagesPanel storeId={data.folio.storeId} invoice={invoice} packages={packages} loading={false}
+        editable={false} providerOnly onPackages={setPackages} printing={false} />
+      <p className="text-xs text-slate-500">Los datos de la factura y de los bultos los corrige {data.agency.name}.</p>
       <section className="rounded-2xl border border-slate-200 bg-white" aria-label="Renglones">
         <table className="w-full text-left text-sm">
           <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
@@ -456,9 +465,6 @@ function ChildFolioDialog({ parentId, parentName, folioId, onClose }: { parentId
           </tbody>
         </table>
       </section>
-      <FolioPackagesPanel storeId={data.folio.storeId} invoice={invoice} packages={packages} loading={false}
-        editable={false} providerOnly onPackages={setPackages} printing={false} />
-      <p className="text-xs text-slate-500">Solo lectura: los datos de la factura y de los bultos los corrige {data.agency.name}. Desde aquí se pasan los bultos a SolvedCargo y se guarda su HAWB.</p>
     </>}
   </Dialog>;
 }

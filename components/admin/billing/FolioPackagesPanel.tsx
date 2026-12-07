@@ -39,7 +39,8 @@ export default function FolioPackagesPanel({ storeId, invoice, packages, loading
   const providerVisible = providerEnabled || providerOnly;
   const extension = useSolvedCargoExtension(providerVisible);
   const [providerStatus, setProviderStatus] = useState<Record<string, { level: "info" | "error" | "ok"; text: string }>>({});
-  const canSendToProvider = Boolean(extension) && (editable || providerOnly) && !invoice.is_test;
+  const showProviderAction = providerVisible && (editable || providerOnly) && !invoice.is_test && !invoice.cancelled_at;
+  const canSendToProvider = showProviderAction && Boolean(extension);
   const canEditHawb = providerVisible && (editable || providerOnly);
 
   // La extensión devuelve el HAWB cuando la operadora guarda la reserva en SolvedCargo.
@@ -168,13 +169,20 @@ export default function FolioPackagesPanel({ storeId, invoice, packages, loading
       <div>
         <h2 className="flex items-center gap-2 text-lg font-black text-slate-950"><Barcode size={20} aria-hidden="true" />Paquetes
           <span className="rounded-full bg-slate-100 px-2 py-0.5 text-sm text-slate-600">{packages.length}</span></h2>
-        <p className="text-sm text-slate-500">Una etiqueta 4 × 6 por caja. Reimprimir usa el mismo código.</p>
+        <p className="text-sm text-slate-500">{providerOnly
+          ? "Abre cada bulto en SolvedCargo y guarda su número HAWB."
+          : "Una etiqueta 4 × 6 por caja. Reimprimir usa el mismo código."}</p>
       </div>
       {packages.length > 0 && onPrint && <button type="button" className={smallDark}
         disabled={printing} onClick={() => onPrint(packages)}>
         <Printer size={16} aria-hidden="true" />{printing ? "Preparando…" : `Imprimir todas (${packages.length})`}
       </button>}
     </header>
+
+    {providerOnly && showProviderAction && packages.length > 0 && !extension &&
+      <p className="px-5 pt-3 text-sm font-semibold text-amber-800" role="status">
+        Para enviar bultos, activa la extensión Perla → SolvedCargo en Chrome y recarga la página.
+      </p>}
 
     {loading && !packages.length && <div role="status" aria-label="Cargando paquetes…" className="space-y-2 px-5 py-5">
       <Skeleton className="h-4 w-1/3" /><Skeleton className="h-12" /><Skeleton className="h-12" />
@@ -261,8 +269,8 @@ export default function FolioPackagesPanel({ storeId, invoice, packages, loading
                         </> : <>
                           {onPrint && <button type="button" className={small} disabled={printing} onClick={() => onPrint([item])}>
                             <Printer size={14} aria-hidden="true" />Etiqueta</button>}
-                          {canSendToProvider && <button type="button" className={small + " text-sky-700"}
-                            disabled={busy === "provider-" + item.id} onClick={() => void sendProvider(item)}
+                          {(canSendToProvider || (providerOnly && showProviderAction)) && <button type="button" className={small + " text-sky-700"}
+                            disabled={!canSendToProvider || busy === "provider-" + item.id} onClick={() => void sendProvider(item)}
                             title="Llenar la reserva de este bulto en SolvedCargo">
                             <Send size={14} aria-hidden="true" />{busy === "provider-" + item.id ? "Enviando…" : "SolvedCargo"}</button>}
                           {providerVisible && providerStatus[item.id] && <p role="status" className={"max-w-[11rem] rounded-lg px-2 py-1 text-[11px] font-semibold leading-snug " + ({
