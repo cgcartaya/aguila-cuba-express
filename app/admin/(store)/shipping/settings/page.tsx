@@ -1853,6 +1853,15 @@ function AgencyShippingSettings({ activeStore, canManageProviders }: {
             {creatingRates && (
               <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.65fr)_minmax(15rem,1fr)]">
                 <div className="min-w-0 space-y-4">
+                  {selectedRateServiceIds.length === 1 && (
+                    <ExistingServiceRates
+                      key={selectedRateServiceIds[0]}
+                      service={serviceTypes.find((service) => service.id === selectedRateServiceIds[0])}
+                      rates={rates.filter((rate) => rate.service_type_id === selectedRateServiceIds[0])}
+                      saving={saving}
+                      onApply={bulkUpdateServicePrice}
+                    />
+                  )}
                   <RateFormSection title="Destino" icon={<MapPinned size={18} />}>
                     <div className="grid items-start gap-3 sm:grid-cols-2">
                       <Field label="Cobertura">
@@ -3187,6 +3196,66 @@ function CollapsibleRateList({
         })}
       </div>
     </div>
+  );
+}
+
+/**
+ * Al abrir "Configurar tarifa" de una modalidad que ya tiene precio, muestra el
+ * precio actual y permite cambiarlo en todos sus destinos, para no confundirlo
+ * con el formulario vacío de una tarifa nueva.
+ */
+function ExistingServiceRates({ service, rates, saving, onApply }: {
+  service?: ShippingServiceType;
+  rates: ShippingRate[];
+  saving: boolean;
+  onApply: (serviceId: string, transportMode: string, ratePerLb: number, count: number) => Promise<boolean>;
+}) {
+  const [prices, setPrices] = useState<Record<string, string>>({});
+  if (!service || service.billing_mode === "fixed") return null;
+  const groups = Array.from(rates.reduce((byMode, rate) => {
+    if (rate.luxury_offer_lb != null) return byMode;
+    const group = byMode.get(rate.transport_mode) || { mode: rate.transport_mode, count: 0, prices: new Set<number>() };
+    group.count += 1;
+    group.prices.add(Number(rate.rate_per_lb || 0));
+    return byMode.set(rate.transport_mode, group);
+  }, new Map<string, { mode: ShippingRate["transport_mode"]; count: number; prices: Set<number> }>()).values());
+  if (!groups.length) return null;
+  return (
+    <section className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
+      <div>
+        <h3 className="font-black text-emerald-950">{service.name} ya tiene precio</h3>
+        <p className="text-sm text-emerald-900">
+          Para cambiar lo que se cobra, ponlo aquí y se aplica en todos sus destinos. El formulario de abajo es solo para agregar un destino nuevo.
+        </p>
+      </div>
+      {groups.map((group) => {
+        const current = [...group.prices].sort((a, b) => a - b).map((price) => `$${price.toFixed(2)}`);
+        const value = prices[group.mode] ?? "";
+        return (
+          <form key={group.mode} className="flex flex-wrap items-end gap-3 rounded-xl bg-white p-3" onSubmit={async (event) => {
+            event.preventDefault();
+            const price = Number(value.replace(",", "."));
+            if (!Number.isFinite(price) || price < 0) return;
+            if (await onApply(service.id, group.mode, price, group.count)) setPrices((all) => ({ ...all, [group.mode]: "" }));
+          }}>
+            <div className="min-w-40">
+              <p className="text-xs font-bold uppercase text-slate-500">{transportLabels[group.mode]} · {group.count} destino(s)</p>
+              <p className="text-lg font-black text-slate-950">
+                {current.length > 3 ? `${current[0]} a ${current[current.length - 1]}` : current.join(", ")} / lb
+              </p>
+            </div>
+            <Field label="Nuevo precio por libra (USD)">
+              <input required type="number" min="0" step="0.01" inputMode="decimal" value={value}
+                onChange={(event) => setPrices((all) => ({ ...all, [group.mode]: event.target.value }))}
+                className="w-32 rounded-xl border border-slate-300 px-3 py-2" />
+            </Field>
+            <button disabled={saving || value === ""} className="rounded-xl bg-emerald-700 px-4 py-2 font-bold text-white disabled:opacity-50">
+              Cambiar en todos
+            </button>
+          </form>
+        );
+      })}
+    </section>
   );
 }
 
