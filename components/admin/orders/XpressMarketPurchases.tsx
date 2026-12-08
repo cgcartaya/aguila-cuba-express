@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, CircleHelp, RefreshCw, ShoppingBasket } from "lucide-react";
+import { ChevronDown, CircleHelp, Copy, Download, RefreshCw, ShoppingBasket } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { openWhatsAppMessage } from "@/lib/utils/whatsapp";
 
@@ -129,6 +129,48 @@ export default function XpressMarketPurchases({
       totals.set(key, group);
     }
   }
+  const shoppingList = [...totals.values()].sort((a, b) => a.name.localeCompare(b.name, "es"));
+  const listDate = new Date().toLocaleDateString("es-US");
+
+  /** Texto listo para pegar en WhatsApp (negrita con *…*, una línea por fruta). */
+  function shoppingText() {
+    const pounds = shoppingList.reduce((sum, item) => sum + item.pounds, 0);
+    return [
+      `*Lista de compras Xpress* · ${listDate}`,
+      "",
+      ...shoppingList.map((item) => `• ${item.name} — ${amount(item.units)} ud. = *${amount(item.pounds)} lb*`),
+      "",
+      `Total: ${shoppingList.length} ${shoppingList.length === 1 ? "producto" : "productos"} · ${amount(pounds)} lb`,
+    ].join("\n");
+  }
+
+  async function copyList() {
+    setError("");
+    try {
+      await navigator.clipboard.writeText(shoppingText());
+      setFeedback("Lista copiada. Ábrela en WhatsApp y pégala.");
+    } catch {
+      setError("No se pudo copiar. Usa Descargar o copia la lista a mano.");
+    }
+  }
+
+  /** CSV con separador «;» y BOM para que Excel lo abra con acentos y columnas bien. */
+  function downloadList() {
+    const cell = (value: string | number) => `"${String(value).replace(/"/g, '""')}"`;
+    const rows = [
+      ["Producto", "Libras pendientes", "Unidades pendientes", "Pedidos"],
+      ...shoppingList.map((item) => [item.name, item.pounds.toFixed(2), item.units,
+        item.orders.map(({ order, pending }) => `${order.number} (${pending} ud.)`).join(", ")]),
+    ];
+    const csv = "\uFEFF" + rows.map((row) => row.map(cell).join(";")).join("\r\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `lista-compras-xpress-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+
   const refunds = orders.filter((o) => o.adjustments.some((a) => a.refund_due > 0 && !a.refunded_at));
   const current = selected?.id === selectedId ? selected : null;
   const purchaseStatus = current?.items.every((item) => item.purchased === item.quantity)
@@ -219,11 +261,17 @@ export default function XpressMarketPurchases({
             <p className="mt-1 text-sm text-slate-600">Lista para el mercado con lo que falta por comprar para los pedidos pagados de Xpress.</p>
           </div>
         </div>
-        <button className={`${button} inline-flex items-center gap-2`} type="button" disabled={busy || !loaded} onClick={() => {
-          setError("");
-          setLoaded(false);
-          setLoad((value) => value + 1);
-        }}><RefreshCw aria-hidden size={15} /> Actualizar lista</button>
+        <div className="flex flex-wrap gap-2">
+          <button className={`${button} inline-flex items-center gap-2`} type="button" disabled={busy || !loaded || totals.size === 0}
+            onClick={() => void copyList()}><Copy aria-hidden size={15} /> Copiar para WhatsApp</button>
+          <button className={`${button} inline-flex items-center gap-2`} type="button" disabled={busy || !loaded || totals.size === 0}
+            onClick={downloadList}><Download aria-hidden size={15} /> Descargar (Excel)</button>
+          <button className={`${button} inline-flex items-center gap-2`} type="button" disabled={busy || !loaded} onClick={() => {
+            setError("");
+            setLoaded(false);
+            setLoad((value) => value + 1);
+          }}><RefreshCw aria-hidden size={15} /> Actualizar lista</button>
+        </div>
       </header>
 
       <details className="group mx-4 mb-4 rounded-2xl bg-emerald-50 text-emerald-950 sm:mx-6">
@@ -241,6 +289,7 @@ export default function XpressMarketPurchases({
       </details>
 
       {!selectedId && error && <p role="alert" className="mx-4 mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-800 sm:mx-6">{error}</p>}
+      {!selectedId && feedback && <p role="status" className="mx-4 mb-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900 sm:mx-6">{feedback}</p>}
       {!loaded && <p role="status" className="px-4 pb-5 text-sm text-slate-600 sm:px-6">Cargando compras…</p>}
       {loaded && totals.size === 0 && !error && <p className="px-4 pb-5 text-sm text-slate-600 sm:px-6">No hay frutas pendientes de comprar de pedidos pagados.</p>}
       {totals.size > 0 && (
