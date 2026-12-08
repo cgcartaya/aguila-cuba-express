@@ -125,7 +125,7 @@ export default function SupermarketHeader({ cartCount }: Props) {
             onClick={() => setMenuOpen((open) => !open)}
             aria-expanded={menuOpen}
             aria-controls="supermercado-menu"
-            className="order-last flex h-10 items-center gap-2 rounded-lg px-3 text-sm font-bold md:order-none"
+            className="flex h-10 items-center gap-2 rounded-lg px-3 text-sm font-bold"
             style={{ backgroundColor: brand, color: brandText }}
           >
             {menuOpen ? <X size={18} /> : <LayoutGrid size={18} />}

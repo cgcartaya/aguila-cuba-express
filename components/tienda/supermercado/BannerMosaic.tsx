@@ -84,17 +84,17 @@ export default function BannerMosaic({ banners, fallbacks, primaryColor, seconda
           <Link
             key={slot.placement}
             href={fallback.href}
-            className={`relative flex overflow-hidden rounded-xl p-4 md:p-5 ${slot.tall ? "min-h-[150px] md:min-h-0" : "min-h-[110px] md:min-h-0"} ${slot.className}`}
+            className={`relative flex min-h-[150px] overflow-hidden rounded-xl p-3 md:min-h-0 md:p-5 ${slot.className}`}
             style={{ backgroundColor: tone.bg, color: tone.fg }}
           >
-            <div className="relative z-10 flex max-w-[60%] flex-col justify-end gap-1">
-              <p className="text-lg font-extrabold leading-tight md:text-2xl">{fallback.title}</p>
+            <div className="relative z-10 flex flex-col justify-end gap-1 md:max-w-[60%]">
+              <p className="text-base font-extrabold leading-tight md:text-2xl">{fallback.title}</p>
               <p className="text-xs font-semibold opacity-90 md:text-sm">{fallback.subtitle}</p>
             </div>
             {fallback.imageUrl && (
               <div
                 className={`absolute right-3 aspect-square overflow-hidden rounded-lg bg-white shadow-sm ${
-                  slot.tall ? "top-3 w-[42%] md:right-4 md:top-4 md:w-[48%]" : "bottom-3 top-3"
+                  slot.tall ? "top-3 w-[46%] md:right-4 md:top-4 md:w-[48%]" : "top-3 w-[46%] md:bottom-3 md:w-auto"
                 }`}
               >
                 <Image

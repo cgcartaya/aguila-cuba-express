@@ -200,7 +200,7 @@ export default function SupermarketHome({
                     className={category.image_url ? "object-cover" : "object-contain object-right p-3 opacity-90"}
                   />
                 )}
-                <span className="relative rounded-md bg-white/85 px-2 py-1 text-lg font-extrabold text-slate-900 backdrop-blur-sm md:text-2xl">
+                <span className="relative rounded-md bg-white/85 px-2 py-1 text-sm font-extrabold text-slate-900 backdrop-blur-sm md:text-2xl">
                   {category.name.trim()}
                 </span>
               </Link>
