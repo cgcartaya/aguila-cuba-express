@@ -18,8 +18,9 @@ export const XPRESS_PACKAGING_NOTICE =
 const XPRESS_MANAGEMENT_FEE = 1.50;
 const XPRESS_FRUIT_PURCHASE_FEE = 10;
 
-export function customerManagementFee(storeSlug: string | null | undefined, includesFreshFruit: boolean) {
-  if (storeSlug !== "xpress") return 0;
+/** Cargos de gestión del modelo "envío Express de frescos" (stores.checkout_fresh_express). */
+export function customerManagementFee(freshExpressEnabled: boolean | null | undefined, includesFreshFruit: boolean) {
+  if (!freshExpressEnabled) return 0;
   return XPRESS_MANAGEMENT_FEE + (includesFreshFruit ? XPRESS_FRUIT_PURCHASE_FEE : 0);
 }
 

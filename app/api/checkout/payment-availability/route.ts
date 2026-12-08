@@ -9,14 +9,14 @@ const getCachedPaymentAvailability = unstable_cache(
   async (storeId: string) => {
     const { data: store } = await supabaseAdmin
       .from("stores")
-      .select("slug, stripe_mode, stripe_account_id, stripe_charges_enabled, stripe_direct_secret_key, active_payment_provider")
+      .select("slug, storefront_order_request_mode, checkout_square_card_surcharge, stripe_mode, stripe_account_id, stripe_charges_enabled, stripe_direct_secret_key, active_payment_provider")
       .eq("id", storeId)
       .maybeSingle();
 
-    if (!store || store.slug === "lym") return { available: false };
+    if (!store || store.storefront_order_request_mode === true) return { available: false };
     if (store.active_payment_provider === "square") return {
       available: await squareCheckoutAvailable(storeId).catch(() => false),
-      ...(store.slug === "wf-cago" ? { cardSurchargeRate: 0 } : {}),
+      ...(store.checkout_square_card_surcharge === false ? { cardSurchargeRate: 0 } : {}),
     };
     if (store.active_payment_provider === "stripe") return { available: Boolean(getStoreStripeContext(store)) };
     const clover = await getCloverSettings(storeId);
@@ -24,7 +24,7 @@ const getCachedPaymentAvailability = unstable_cache(
     if (store.active_payment_provider === "clover") return { available: cloverAvailable };
     return { available: cloverAvailable || Boolean(getStoreStripeContext(store)) };
   },
-  ["payment-availability-v5"],
+  ["payment-availability-v6"],
   { revalidate: 60, tags: ["payment-availability"] },
 );
 

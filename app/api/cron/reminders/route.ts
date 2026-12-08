@@ -85,7 +85,7 @@ export async function GET(request: NextRequest) {
     const storeIds = Array.from(new Set(abandonedCarts.map((c) => c.store_id)));
     const { data: stores } = await supabaseAdmin
       .from("stores")
-      .select("id, name, slug, domain")
+      .select("id, name, slug, domain, storefront_order_request_mode")
       .in("id", storeIds);
     const storeById = new Map((stores || []).map((s) => [s.id, s]));
 
@@ -97,7 +97,7 @@ export async function GET(request: NextRequest) {
         }
 
         const store = storeById.get(cartRow.store_id);
-        if (store?.slug === "lym") continue; // Catalog requests never require an online-payment reminder.
+        if (store?.storefront_order_request_mode === true) continue; // Catalog requests never require an online-payment reminder.
         const storeName = store?.name || "la tienda";
         const baseUrl = getBaseUrl(store || {});
         const checkoutUrl = `${baseUrl}/tienda/${store?.slug || ""}/checkout`;
@@ -147,7 +147,7 @@ export async function GET(request: NextRequest) {
     const customerIds = Array.from(new Set(unpaidOrders.map((o) => o.customer_id).filter(Boolean)));
 
     const [{ data: stores }, { data: customers }] = await Promise.all([
-      supabaseAdmin.from("stores").select("id, name, slug, domain").in("id", storeIds),
+      supabaseAdmin.from("stores").select("id, name, slug, domain, storefront_order_request_mode").in("id", storeIds),
       customerIds.length > 0
         ? supabaseAdmin.from("customers").select("id, name, email").in("id", customerIds)
         : Promise.resolve({ data: [] as any[] }),
@@ -166,7 +166,7 @@ export async function GET(request: NextRequest) {
         }
 
         const store = order.store_id ? storeById.get(order.store_id) : null;
-        if (store?.slug === "lym") continue; // LYM confirms catalog requests manually, without online-payment reminders.
+        if (store?.storefront_order_request_mode === true) continue; // LYM confirms catalog requests manually, without online-payment reminders.
         const storeName = store?.name || "la tienda";
         const baseUrl = getBaseUrl(store || {});
         const publicNumber = order.order_number || order.id;

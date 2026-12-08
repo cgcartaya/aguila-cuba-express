@@ -26,7 +26,7 @@ export async function quoteCartShipping(
 ) {
   const { data: store, error: se } = await db
     .from("stores")
-    .select("id,slug,module_shipping_enabled,is_active")
+    .select("id,slug,module_shipping_enabled,is_active,checkout_fresh_express")
     .eq("id", storeId)
     .eq("is_active", true)
     .maybeSingle();
@@ -115,7 +115,7 @@ export async function quoteCartShipping(
     .maybeSingle();
   if (!service || service.billing_mode !== "per_lb")
     throw new Error("Selecciona un servicio con tarifa por peso.");
-  if (store.slug === "xpress") {
+  if (store.checkout_fresh_express === true) {
     if (!isXpressCheckoutRate(rate.transport_mode, rate.scope_type)) {
       throw new Error("Selecciona una tarifa para el destino del envío.");
     }
@@ -218,7 +218,7 @@ export async function quoteCartShipping(
       : 0;
   return {
     ...pricing,
-    ...(store.slug === "xpress" && service.code === XPRESS_FRESH_SERVICE ? {
+    ...(store.checkout_fresh_express === true && service.code === XPRESS_FRESH_SERVICE ? {
       xpress_market_rate: {
         rate_per_lb: rate.rate_per_lb,
         minimum_weight_lb: rate.minimum_weight_lb,
