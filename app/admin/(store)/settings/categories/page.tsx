@@ -667,6 +667,7 @@ export default function AdminCategoriesPage() {
                       <p>Para «Categorías que te pueden interesar» (plantilla Supermercado). 600 × 320 px. Sin foto se usa la de un producto de la categoría.</p>
                     </div>
                     <BannerImageUploader
+                      storeId={activeStore?.id}
                       label={category.image_url ? "Cambiar foto" : "Subir foto"}
                       onUploaded={(url) => handleUpdate(category.id, "image_url", url)}
                     />

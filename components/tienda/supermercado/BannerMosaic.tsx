@@ -3,7 +3,7 @@
 /* =========================================================
    MOSAICO DE BANNERS · PLANTILLA SUPERMERCADO
 
-   4 espacios: 1 y 4 altos (600×400), 2 y 3 bajos (600×190).
+   4 espacios: 1 y 4 altos (660×790, vertical), 2 y 3 bajos (660×380).
    Cada tienda sube su imagen para cada espacio en Admin →
    Banners ("Dónde se muestra"). Un espacio vacío se rellena
    solo con una categoría de la tienda, su foto y sus colores,
@@ -69,7 +69,7 @@ export default function BannerMosaic({ banners, fallbacks, primaryColor, seconda
           <Link
             key={slot.placement}
             href={resolveHref(banner.button_link)}
-            className={`relative block overflow-hidden rounded-xl bg-slate-100 ${slot.tall ? "aspect-[3/2] md:aspect-auto" : "aspect-[3/1] md:aspect-auto"} ${slot.className}`}
+            className={`relative block overflow-hidden rounded-xl bg-slate-100 self-start md:self-auto ${slot.tall ? "aspect-[5/6] md:aspect-auto" : "aspect-[7/4] md:aspect-auto"} ${slot.className}`}
           >
             <Image
               src={banner.image_url || ""}
