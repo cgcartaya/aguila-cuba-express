@@ -8,6 +8,7 @@
    insignias, precio anterior tachado con % y precio por libra.
 ========================================================= */
 
+import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { Minus, Package, Plus, ShoppingCart } from "lucide-react";
@@ -36,7 +37,8 @@ export default function SupermarketProductCard({ product, onAddToCart }: Props) 
   const { store } = useStore();
 
   const feePercent = product.platform_fee_exempt ? 0 : getPlatformFeePercent(store);
-  const hasImage = Boolean(product.image_url?.trim());
+  const [imageFailed, setImageFailed] = useState(false);
+  const hasImage = Boolean(product.image_url?.trim()) && !imageFailed;
   const imageUrl = product.image_url?.trim() || "";
   const href = productPath(store?.slug, product.id);
 
@@ -76,6 +78,7 @@ export default function SupermarketProductCard({ product, onAddToCart }: Props) 
             fill
             sizes="(max-width: 640px) 50vw, (max-width: 1024px) 25vw, 200px"
             quality={70}
+            onError={() => setImageFailed(true)}
             className={`object-contain p-3 ${outOfStock ? "opacity-50 grayscale" : ""}`}
           />
         ) : (
