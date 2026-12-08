@@ -74,6 +74,8 @@ type Line = {
   serviceDetails?: Record<string, string>;
   guide?: string;
   hbl?: string;
+  /** Lo que lleva el paquete (opcional): pasa al contenido de sus bultos. */
+  contents?: string;
   boxWeightLb?: number;
   cargoType?: "general" | "durable" | "electronics";
   /** Teléfono, tablet o laptop: bulto independiente con peso y tarifa arancelaria. */
@@ -210,6 +212,7 @@ export default function LuxuryInvoicePreview({
   const [cargoType, setCargoType] = useState<"general" | "durable">("general");
   const [guide, setGuide] = useState("");
   const [hbl, setHbl] = useState("");
+  const [contents, setContents] = useState("");
   const [boxWeight, setBoxWeight] = useState("");
   // Luxury: peso real de cada caja dorada (una entrada por caja).
   const [boxWeights, setBoxWeights] = useState<string[]>([""]);
@@ -456,6 +459,7 @@ export default function LuxuryInvoicePreview({
     setGuide("");
     setCargoType("general");
     setHbl("");
+    setContents("");
     setBoxWeight("");
     setBoxWeights([""]);
     setServiceDetails({});
@@ -830,6 +834,7 @@ export default function LuxuryInvoicePreview({
     setGuide("");
     setCargoType("general");
     setHbl("");
+    setContents("");
     setBoxWeight("");
     setBoxWeights([""]);
     setServiceDetails({});
@@ -1229,6 +1234,10 @@ export default function LuxuryInvoicePreview({
         <label className="block text-sm font-bold">HBL (opcional)
           <input className={field} value={hbl} maxLength={80} onChange={event => setHbl(event.target.value)} />
         </label>
+        {!electronicsType && <label className="block text-sm font-bold sm:col-span-2">Contenido del paquete (opcional)
+          <textarea className={field} rows={2} maxLength={1000} value={contents}
+            placeholder="Ej.: ropa, 3 pomos de aceite, juguetes…" onChange={event => setContents(event.target.value)} />
+        </label>}
         {service && !isOffer && <p className="text-sm text-slate-600">
           {Number.isFinite(price) ? currency.format(price) + (fixed ? (wf ? " por unidad" : " por caja") : " por libra")
             : "Configura una tarifa para el destino del envío."}
@@ -1264,7 +1273,8 @@ export default function LuxuryInvoicePreview({
                 description: service.name,
                 destination, quotedRateId: wf ? rate?.id : undefined, units: quantity, unit: fixed ? (wf ? "unidad" : "caja") : "lb", unitPrice: offer?.regularRate ?? price,
                 cargoType: durable ? "durable" : offerAllowsDurable ? cargoType : fixed ? undefined : "general",
-                guide: guide.trim(), hbl: hbl.trim(), boxWeightLb: fixed && boxWeight ? Number(boxWeight) : undefined,
+                guide: guide.trim(), hbl: hbl.trim(), contents: contents.trim() || undefined,
+                boxWeightLb: fixed && boxWeight ? Number(boxWeight) : undefined,
                 ...(offer ? { ...offer, returningOffer: true } : {}) };
               // Luxury: una línea por caja dorada, cada una con su peso real.
               const shipments = luxuryBoxes
@@ -1417,6 +1427,14 @@ export default function LuxuryInvoicePreview({
             </label>}
             </>}
             {line.destination && <p className="text-sm text-slate-600">{line.destination}</p>}
+            {line.kind === "shipment" && line.cargoType !== "electronics" && <label className="mt-2 block text-sm font-semibold">
+              Contenido del paquete (opcional)
+              <textarea className={field} rows={2} maxLength={1000} value={line.contents ?? ""}
+                placeholder="Ej.: ropa, 3 pomos de aceite, juguetes…" onChange={event => {
+                  const value = event.target.value;
+                  setLines(current => current.map(item => item.id === line.id ? { ...item, contents: value || undefined } : item));
+                }} />
+            </label>}
             {editing && line.kind === "product" && line.existingIndex !== undefined ? <label className="my-2 block text-sm font-semibold">
               Cantidad de {line.description}
               <input type="number" min={1} max={999} step={1} className="ml-2 w-20 rounded-lg border px-2 py-1"
@@ -1676,6 +1694,7 @@ function CompactInvoice({ invoice }: { invoice: Folio }) {
             {line.serviceOn && <p className="text-xs">{line.kind === "shipment" ? "Entrega estimada" : serviceDateLabels(line.kind)[0]} · {folioPaymentDate(line.serviceOn)}
               {line.serviceEnd && ` · ${serviceDateLabels(line.kind)[1]} · ${folioPaymentDate(line.serviceEnd)}`}</p>}
             <LinePriceDetail line={line} fullCard={false} />
+            {line.contents && <p className="whitespace-pre-line text-xs text-slate-600">Contenido · {line.contents}</p>}
             {showRecipientReferences && recipientKeys[index] && <span className="ml-1 text-xs text-slate-600">
               (Dest. {recipientList.findIndex(([key]) => key === recipientKeys[index]) + 1})
             </span>}
