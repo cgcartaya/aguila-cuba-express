@@ -10,6 +10,8 @@ import type {
 } from "@/components/admin/settings/types";
 
 type Props = {
+  /** Tienda activa del admin (dueña de las imágenes que se suben). */
+  storeId?: string | null;
   banners: Banner[];
   categories: Category[];
 
@@ -36,6 +38,7 @@ export default function BannerList({
   onDelete,
   onCategoryChange,
   onReorder,
+  storeId,
 }: Props) {
   if (banners.length === 0) {
     return (
@@ -91,6 +94,7 @@ export default function BannerList({
           </div>
 
           <BannerCard
+            storeId={storeId}
             banner={banner}
             categories={categories}
             onUpdate={onUpdate}

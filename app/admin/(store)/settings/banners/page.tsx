@@ -284,6 +284,7 @@ export default function AdminBannersSettingsPage() {
         </section>
 
         <BannerCreateForm
+          storeId={activeStore?.id}
           form={form}
           categories={categories}
           onChange={handleFormChange}
@@ -299,6 +300,7 @@ export default function AdminBannersSettingsPage() {
 
           {!loading && (
             <BannerList
+              storeId={activeStore?.id}
               banners={sortedBanners}
               categories={categories}
               onUpdate={handleUpdate}

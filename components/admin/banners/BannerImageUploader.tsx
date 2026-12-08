@@ -19,22 +19,30 @@ type BannerImageUploaderProps = {
   label?: string;
   onUploaded: (publicUrl: string) => void | Promise<void>;
   disabled?: boolean;
+  /**
+   * Tienda dueña de la imagen. En el admin hay que pasarla: para el dueño
+   * de la tienda useStore() está vacío dentro de /admin, y la tienda activa
+   * la conoce la página (useAdminAccess).
+   */
+  storeId?: string | null;
 };
 
 export default function BannerImageUploader({
   label = "Elegir banner",
   onUploaded,
   disabled = false,
+  storeId,
 }: BannerImageUploaderProps) {
   const { store } = useStore();
+  const targetStoreId = storeId || store?.id || null;
   const [uploading, setUploading] = useState(false);
 
   const uploadBannerImage = async (file: File) => {
     const optimizedFile = await optimizeImageFile(file, "banner");
     const fileExt = optimizedFile.name.split(".").pop() || "webp";
     const fileName = `${crypto.randomUUID()}.${fileExt}`;
-    if (!store?.id) throw new Error("Selecciona una tienda antes de subir una imagen.");
-    const filePath = `${store.id}/banners/${fileName}`;
+    if (!targetStoreId) throw new Error("Selecciona una tienda antes de subir una imagen.");
+    const filePath = `${targetStoreId}/banners/${fileName}`;
 
     const { error: uploadError } = await supabase.storage
       .from(BANNER_BUCKET)

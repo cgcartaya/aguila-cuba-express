@@ -42,6 +42,8 @@ type Props = {
   onCreate: () => void;
 
   saving: boolean;
+  /** Tienda activa del admin (dueña de las imágenes que se suben). */
+  storeId?: string | null;
 };
 
 export default function BannerCreateForm({
@@ -51,6 +53,7 @@ export default function BannerCreateForm({
   onCategoryChange,
   onCreate,
   saving,
+  storeId,
 }: Props) {
   const isTemplate = form.layout_type === "template";
 
@@ -221,6 +224,7 @@ export default function BannerCreateForm({
             </div>
 
             <BannerImageUploader
+            storeId={storeId}
               label="Imagen del producto"
               onUploaded={(url) =>
                 onChange(
@@ -234,6 +238,7 @@ export default function BannerCreateForm({
 
         {!isTemplate && (
           <BannerImageUploader
+            storeId={storeId}
             onUploaded={(url) =>
               onChange("image_url", url)
             }

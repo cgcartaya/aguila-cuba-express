@@ -11,6 +11,8 @@ import type { Banner, Category } from "@/components/admin/settings/types";
 import { getSelectedCategoryFromLink } from "./bannerHelpers";
 
 type Props = {
+  /** Tienda activa del admin (dueña de las imágenes que se suben). */
+  storeId?: string | null;
   banner: Banner;
   categories: Category[];
 
@@ -31,6 +33,7 @@ export default function BannerCard({
   onUpdate,
   onDelete,
   onCategoryChange,
+  storeId,
 }: Props) {
   const selectedCategoryId =
     banner.category_id ||
@@ -115,6 +118,7 @@ export default function BannerCard({
         </div>
 
         <BannerImageUploader
+          storeId={storeId}
           label="Cambiar imagen"
           onUploaded={(url) => onUpdate(banner.id, "image_url", url)}
         />
