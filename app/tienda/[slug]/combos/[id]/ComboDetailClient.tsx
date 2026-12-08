@@ -126,10 +126,16 @@ function normalizeCombo(combo: ComboFromDB): ComboDetail {
   };
 }
 
-export default function ComboDetailPage() {
+type ComboDetailClientProps = {
+  /** Valores resueltos fuera de la URL (rutas /tienda sin slug). */
+  slug?: string;
+  comboId?: string;
+};
+
+export default function ComboDetailPage({ slug: slugProp, comboId: comboIdProp }: ComboDetailClientProps = {}) {
   const params = useParams();
-  const comboId = params.id as string;
-  const slug = params.slug as string;
+  const comboId = comboIdProp ?? (params.id as string);
+  const slug = slugProp ?? (params.slug as string);
   const backHref = slug ? `/tienda/${slug}` : "/tienda";
   const { store, loading: storeLoading } = useStore();
   const feePercent = getPlatformFeePercent(store);

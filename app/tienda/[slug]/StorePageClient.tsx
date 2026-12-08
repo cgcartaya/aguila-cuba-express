@@ -52,9 +52,14 @@ type ProductFromSupabase = Product & {
   product_images?: ProductImage[] | null;
 };
 
-export default function StoreSlugTiendaPage() {
+type StorePageClientProps = {
+  /** Slug resuelto fuera de la URL (rutas /tienda sin slug). */
+  slug?: string;
+};
+
+export default function StoreSlugTiendaPage({ slug: slugProp }: StorePageClientProps = {}) {
   const params = useParams();
-  const slug = params.slug as string;
+  const slug = slugProp ?? (params.slug as string);
 
   const [loadError, setLoadError] = useState(false);
   const [retry, setRetry] = useState(0);
