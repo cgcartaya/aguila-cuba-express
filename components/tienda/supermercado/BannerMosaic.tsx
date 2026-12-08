@@ -92,7 +92,11 @@ export default function BannerMosaic({ banners, fallbacks, primaryColor, seconda
               <p className="text-xs font-semibold opacity-90 md:text-sm">{fallback.subtitle}</p>
             </div>
             {fallback.imageUrl && (
-              <div className="absolute bottom-3 right-3 top-3 w-[38%] overflow-hidden rounded-lg bg-white">
+              <div
+                className={`absolute right-3 aspect-square overflow-hidden rounded-lg bg-white shadow-sm ${
+                  slot.tall ? "top-3 w-[42%] md:right-4 md:top-4 md:w-[48%]" : "bottom-3 top-3"
+                }`}
+              >
                 <Image
                   src={fallback.imageUrl}
                   alt=""
