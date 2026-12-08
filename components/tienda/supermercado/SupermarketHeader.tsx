@@ -223,8 +223,14 @@ export default function SupermarketHeader({ cartCount }: Props) {
       </div>
 
       {categories.length > 0 && (
-        <nav aria-label="Categorías" style={{ backgroundColor: brand }}>
-          <div className="mx-auto flex max-w-7xl gap-2 overflow-x-auto px-3 py-2 [scrollbar-width:none] md:px-4">
+        <nav aria-label="Categorías" className="relative" style={{ backgroundColor: brand }}>
+          {/* Desvanecido a la derecha: indica que la barra se puede deslizar. */}
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 z-10 w-12"
+            style={{ background: `linear-gradient(to left, ${brand}, transparent)` }}
+          />
+          <div className="mx-auto flex max-w-7xl gap-2 overflow-x-auto px-3 py-2 pr-12 [scrollbar-width:none] md:px-4 md:pr-12">
             {categories.map((category) => (
               <Link
                 key={category.id}

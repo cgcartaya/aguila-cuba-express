@@ -8,9 +8,10 @@
    insignias, precio anterior tachado con % y precio por libra.
 ========================================================= */
 
+import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { Minus, Plus, ShoppingCart } from "lucide-react";
+import { Minus, Package, Plus, ShoppingCart } from "lucide-react";
 
 import { useCart } from "@/contexts/CartContext";
 import { useStore } from "@/hooks/useStore";
@@ -36,7 +37,9 @@ export default function SupermarketProductCard({ product, onAddToCart }: Props) 
   const { store } = useStore();
 
   const feePercent = product.platform_fee_exempt ? 0 : getPlatformFeePercent(store);
-  const imageUrl = product.image_url?.trim() || "/placeholder-product.png";
+  const [imageFailed, setImageFailed] = useState(false);
+  const hasImage = Boolean(product.image_url?.trim()) && !imageFailed;
+  const imageUrl = product.image_url?.trim() || "";
   const href = productPath(store?.slug, product.id);
 
   const basePrice = Number(product.price || 0);
@@ -68,14 +71,21 @@ export default function SupermarketProductCard({ product, onAddToCart }: Props) 
   return (
     <article className="flex h-full flex-col gap-1.5 rounded-xl border border-slate-200 bg-white p-2.5 transition hover:border-[var(--store-accent)] hover:shadow-md">
       <Link href={href} className="relative block aspect-square w-full overflow-hidden rounded-lg bg-slate-50">
-        <Image
-          src={imageUrl}
-          alt={product.name}
-          fill
-          sizes="(max-width: 640px) 50vw, (max-width: 1024px) 25vw, 200px"
-          quality={70}
-          className={`object-contain p-3 ${outOfStock ? "opacity-50 grayscale" : ""}`}
-        />
+        {hasImage ? (
+          <Image
+            src={imageUrl}
+            alt={product.name}
+            fill
+            sizes="(max-width: 640px) 50vw, (max-width: 1024px) 25vw, 200px"
+            quality={70}
+            onError={() => setImageFailed(true)}
+            className={`object-contain p-3 ${outOfStock ? "opacity-50 grayscale" : ""}`}
+          />
+        ) : (
+          <span className="flex h-full w-full items-center justify-center text-slate-300" aria-hidden="true">
+            <Package size={44} strokeWidth={1.4} />
+          </span>
+        )}
         {badge && (
           <span className={`absolute bottom-1.5 left-1.5 rounded px-1.5 py-0.5 text-[10px] font-bold text-white ${badge.className}`}>
             {badge.text}

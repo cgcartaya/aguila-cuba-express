@@ -21,6 +21,8 @@ type MainBannerProps = {
    * prop (plantilla Clásica) se muestran todos, como siempre.
    */
   placement?: "carousel";
+  /** Ocupa todo el ancho de su contenedor (plantilla Supermercado). */
+  fullWidth?: boolean;
 };
 
 function isDefaultStoreSlug(storeSlug?: string) {
@@ -61,7 +63,7 @@ export function resolveStoreHref(rawHref: string | null | undefined, storeSlug?:
   return href.startsWith("/") ? href : `${tiendaUrl}/${href}`;
 }
 
-export default function MainBanner({ storeId, storeSlug, placement }: MainBannerProps) {
+export default function MainBanner({ storeId, storeSlug, placement, fullWidth = false }: MainBannerProps) {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [banners, setBanners] = useState<Banner[]>([]);
 
@@ -140,7 +142,7 @@ export default function MainBanner({ storeId, storeSlug, placement }: MainBanner
     <section className="relative mx-auto w-full overflow-hidden">
       <div
         ref={emblaRef}
-        className="mx-auto w-full max-w-6xl overflow-hidden rounded-2xl md:max-w-5xl md:rounded-3xl xl:max-w-[980px]"
+        className={`mx-auto w-full overflow-hidden rounded-2xl md:rounded-3xl ${fullWidth ? "" : "max-w-6xl md:max-w-5xl xl:max-w-[980px]"}`}
       >
         <div className="flex">
           {banners.map((banner, index) => (
