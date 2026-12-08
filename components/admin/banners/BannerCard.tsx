@@ -4,6 +4,7 @@ import { Trash2 } from "lucide-react";
 
 import AdminInput from "@/components/admin/ui/AdminInput";
 import BannerPreview from "./BannerPreview";
+import { BANNER_PLACEMENTS, bannerPlacementSize } from "./bannerHelpers";
 import BannerImageUploader from "./BannerImageUploader";
 
 import type { Banner, Category } from "@/components/admin/settings/types";
@@ -89,6 +90,27 @@ export default function BannerCard({
 
           <p className="mt-2 text-xs font-semibold text-slate-500">
             {banner.button_link || "/tienda"}
+          </p>
+        </div>
+
+        <div>
+          <label className="mb-2 block text-sm font-bold" htmlFor={`placement-${banner.id}`}>
+            Dónde se muestra
+          </label>
+          <select
+            id={`placement-${banner.id}`}
+            value={banner.placement || "carousel"}
+            onChange={(e) => onUpdate(banner.id, "placement", e.target.value)}
+            className="h-12 w-full rounded-2xl border border-slate-200 px-4"
+          >
+            {BANNER_PLACEMENTS.map((placement) => (
+              <option key={placement.value} value={placement.value}>
+                {placement.label}
+              </option>
+            ))}
+          </select>
+          <p className="mt-2 text-xs font-semibold text-slate-500">
+            Tamaño recomendado: {bannerPlacementSize(banner.placement)}
           </p>
         </div>
 

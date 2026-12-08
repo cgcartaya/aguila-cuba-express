@@ -16,7 +16,7 @@ import {
   getAdminActiveCategories,
 } from "@/lib/services/settings";
 
-import type { Banner, Category } from "@/components/admin/settings/types";
+import type { Banner, BannerPlacement, Category } from "@/components/admin/settings/types";
 import { getBannerTargetLink } from "@/components/admin/banners/bannerHelpers";
 import { useAdminAccess } from "@/hooks/useAdminAccess";
 import { useStore } from "@/hooks/useStore";
@@ -33,6 +33,7 @@ type BannerForm = {
   sort_order: string;
   is_active: boolean;
   layout_type: "image" | "template";
+  placement: BannerPlacement;
   background_color: string;
   text_color: string;
   accent_color: string;
@@ -50,6 +51,7 @@ const initialForm: BannerForm = {
   sort_order: "0",
   is_active: true,
   layout_type: "image",
+  placement: "carousel",
   background_color: "#061b3a",
   text_color: "#ffffff",
   accent_color: "#ef4444",
@@ -126,6 +128,7 @@ export default function AdminBannersSettingsPage() {
       category_id: form.category_id || null,
       sort_order: Number(form.sort_order || banners.length + 1),
       layout_type: form.layout_type,
+      placement: form.placement,
       background_color: form.background_color,
       text_color: form.text_color,
       accent_color: form.accent_color,

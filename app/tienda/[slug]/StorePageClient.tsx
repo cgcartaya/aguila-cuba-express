@@ -35,6 +35,8 @@ import HomeFeaturedProducts from "@/components/tienda/HomeFeaturedProducts";
 import SearchResultsSection from "@/components/tienda/search/SearchResultsSection";
 import { useCart } from "@/contexts/CartContext";
 import { useTiendaSearch } from "@/components/tienda/search/TiendaSearchContext";
+import SupermarketHome from "@/components/tienda/supermercado/SupermarketHome";
+import { useStorefrontTemplate } from "@/lib/storefront/templates";
 import type { Product } from "@/types/cart";
 import type {
   Category,
@@ -71,6 +73,7 @@ export default function StoreSlugTiendaPage({ slug: slugProp }: StorePageClientP
   const [storeLoaded, setStoreLoaded] = useState(false);
 
   const { search } = useTiendaSearch();
+  const { template } = useStorefrontTemplate();
   const { addToCart } = useCart();
 
   const busqueda = search.trim();
@@ -205,6 +208,21 @@ export default function StoreSlugTiendaPage({ slug: slugProp }: StorePageClientP
           showWeightFilter={showWeightFilter}
           onAddToCart={addToCart}
         />
+      ) : template === "supermercado" && storeLoaded && storeId ? (
+        <>
+          <RestaurantEntry storeSlug={store?.slug} />
+          <RemittanceEntry storeSlug={store?.slug} />
+          <SupermarketHome
+            store={store}
+            storeId={storeId}
+            slug={slug}
+            products={catalogProducts}
+            featuredProducts={productosDestacados}
+            categories={categorias}
+            settings={storeSettings}
+            onAddToCart={addToCart}
+          />
+        </>
       ) : (
         <>
           <RestaurantEntry storeSlug={store?.slug} />

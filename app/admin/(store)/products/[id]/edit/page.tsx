@@ -63,6 +63,7 @@ export default function EditProductPage() {
     category: "",
     description: "",
     price: "",
+    compare_at_price: "",
     weight: "",
     weight_unit: "lb" as "g" | "lb" | "kg",
     platform_fee_exempt: false,
@@ -126,6 +127,7 @@ export default function EditProductPage() {
         category: product.category || "",
         description: product.description || "",
         price: String(product.price || ""),
+        compare_at_price: product.compare_at_price ? String(product.compare_at_price) : "",
         weight: product.weight == null ? "" : String(product.weight),
         weight_unit: product.weight_unit || "lb",
         platform_fee_exempt: product.platform_fee_exempt === true,
@@ -212,6 +214,12 @@ export default function EditProductPage() {
       return;
     }
 
+    const compareAtPrice = form.combo_only || !form.compare_at_price.trim() ? null : Number(form.compare_at_price);
+    if (compareAtPrice !== null && (!Number.isFinite(compareAtPrice) || compareAtPrice <= price)) {
+      setError("El precio anterior debe ser mayor que el precio actual (o déjalo vacío).");
+      return;
+    }
+
     if (Number.isNaN(stock) || stock < 0) {
       setError("El stock no es válido.");
       return;
@@ -248,6 +256,7 @@ export default function EditProductPage() {
           category: form.category,
           description: form.description,
           price,
+          compare_at_price: compareAtPrice,
           combo_only: form.combo_only,
           // El stock ya no se manda desde esta pantalla — se maneja
           // en Inventario para que cada cambio quede auditado en
@@ -342,6 +351,15 @@ export default function EditProductPage() {
               value={form.price}
               onChange={handleChange}
               placeholder="0.00"
+            />}
+
+            {!form.combo_only && <Input
+              name="compare_at_price"
+              label="Precio anterior (opcional)"
+              type="number"
+              value={form.compare_at_price}
+              onChange={handleChange}
+              placeholder="Ej: 12.99 — se muestra tachado como oferta"
             />}
 
             <div>

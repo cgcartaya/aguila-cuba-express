@@ -70,7 +70,7 @@ export async function getCategoriesByStoreId(storeId: string) {
   return supabase
     .from("categories")
     .select(
-      "id, store_id, name, slug, color, icon, sort_order, is_active, minimum_order_exempt, delivery_included, created_at"
+      "id, store_id, name, slug, color, icon, image_url, sort_order, is_active, minimum_order_exempt, delivery_included, created_at"
     )
     .eq("store_id", storeId)
     .order("sort_order", { ascending: true });
@@ -110,7 +110,7 @@ export async function getActiveCategoriesByStoreId(storeId: string, client = sup
   return client
     .from("categories")
     .select(
-      "id, store_id, name, slug, color, icon, sort_order, is_active, minimum_order_exempt, delivery_included, created_at"
+      "id, store_id, name, slug, color, icon, image_url, sort_order, is_active, minimum_order_exempt, delivery_included, created_at"
     )
     .eq("store_id", storeId)
     .eq("is_active", true)
@@ -134,7 +134,7 @@ export async function createCategoryForStore(
     .from("categories")
     .insert(payload)
     .select(
-      "id, store_id, name, slug, color, icon, sort_order, is_active, minimum_order_exempt, delivery_included, created_at"
+      "id, store_id, name, slug, color, icon, image_url, sort_order, is_active, minimum_order_exempt, delivery_included, created_at"
     )
     .single();
 }
@@ -170,7 +170,7 @@ export async function updateCategory(
     .eq("id", id)
     .eq("store_id", storeId)
     .select(
-      "id, store_id, name, slug, color, icon, sort_order, is_active, minimum_order_exempt, delivery_included, created_at"
+      "id, store_id, name, slug, color, icon, image_url, sort_order, is_active, minimum_order_exempt, delivery_included, created_at"
     )
     .single();
 }
@@ -470,7 +470,7 @@ export async function getAdminBannersByStoreId(storeId: string) {
   return supabase
     .from("banners")
     .select(
-      "id, store_id, title, subtitle, image_url, button_text, button_link, is_active, sort_order, layout_type, background_color, text_color, accent_color, badge_text, product_image_url, category_id, created_at"
+      "id, store_id, title, subtitle, image_url, button_text, button_link, is_active, sort_order, layout_type, background_color, text_color, accent_color, badge_text, product_image_url, category_id, placement, created_at"
     )
     .eq("store_id", storeId)
     .order("sort_order", { ascending: true });
@@ -495,7 +495,7 @@ export async function getBannersByStoreId(storeId: string) {
   return publicSupabase
     .from("banners")
     .select(
-      "id, store_id, title, subtitle, image_url, button_text, button_link, is_active, sort_order, layout_type, background_color, text_color, accent_color, badge_text, product_image_url, category_id, created_at"
+      "id, store_id, title, subtitle, image_url, button_text, button_link, is_active, sort_order, layout_type, background_color, text_color, accent_color, badge_text, product_image_url, category_id, placement, created_at"
     )
     .eq("store_id", storeId)
     .eq("is_active", true)

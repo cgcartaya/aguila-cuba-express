@@ -5,6 +5,8 @@ export type Category = {
   slug: string;
   color: string;
   icon?: string | null;
+  /** Foto de la categoría (plantilla Supermercado). */
+  image_url?: string | null;
   sort_order: number;
   is_active: boolean;
   minimum_order_exempt?: boolean;
@@ -59,6 +61,7 @@ export type StoreSettings = {
 };
 
 export type BannerLayoutType = "image" | "template";
+export type BannerPlacement = "carousel" | "mosaic_1" | "mosaic_2" | "mosaic_3" | "mosaic_4";
 
 export type Banner = {
   id: string;
@@ -77,5 +80,7 @@ export type Banner = {
   badge_text?: string | null;
   product_image_url?: string | null;
   category_id?: string | null;
+  /** Lugar del banner (la plantilla Supermercado usa también el mosaico). */
+  placement?: BannerPlacement | null;
   created_at?: string;
 };

@@ -39,6 +39,8 @@ export interface Store {
   checkout_boxes_and_combos?: boolean
   checkout_square_card_surcharge?: boolean
   checkout_fresh_express?: boolean
+  /** Plantilla de la tienda online: clasica (básica) o supermercado (premium). */
+  storefront_template?: "clasica" | "supermercado" | null
   module_pickups_enabled: boolean
   module_menu_enabled: boolean
   module_lockers_enabled: boolean

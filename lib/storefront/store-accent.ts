@@ -65,3 +65,25 @@ export function getStoreAccentSoft(primaryColor?: string | null) {
   const rgb = parseHex(primaryColor || "") || parseHex(DEFAULT_STORE_ACCENT)!;
   return `rgba(${rgb.join(", ")}, 0.1)`;
 }
+
+/**
+ * Tono muy oscuro del color de la tienda, para fondos con letras blancas
+ * (cabecera de la plantilla Supermercado). Contraste ≥ 12:1 con el blanco.
+ */
+export function getStoreDarkColor(primaryColor?: string | null) {
+  const rgb = parseHex(primaryColor || "") || parseHex(DEFAULT_STORE_ACCENT)!;
+  let factor = 1;
+  let current = rgb;
+  while (contrastWithWhite(current) < 12 && factor > 0.05) {
+    factor -= 0.02;
+    current = rgb.map((value) => value * factor) as [number, number, number];
+  }
+  return toHex(current);
+}
+
+/** Texto (blanco o casi negro) que mejor se lee sobre el color dado. */
+export function getReadableTextColor(background?: string | null) {
+  const rgb = parseHex(background || "");
+  if (!rgb) return "#ffffff";
+  return contrastWithWhite(rgb) >= 4.5 ? "#ffffff" : "#0f172a";
+}

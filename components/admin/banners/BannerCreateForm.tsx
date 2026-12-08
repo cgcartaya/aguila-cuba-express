@@ -7,6 +7,7 @@ import AdminInput from "@/components/admin/ui/AdminInput";
 
 import BannerImageUploader from "./BannerImageUploader";
 import BannerPreview from "./BannerPreview";
+import { BANNER_PLACEMENTS, bannerPlacementSize } from "./bannerHelpers";
 
 import type {
   BannerLayoutType,
@@ -26,6 +27,7 @@ type Props = {
     is_active: boolean;
 
     layout_type?: BannerLayoutType;
+    placement?: string;
     background_color?: string;
     text_color?: string;
     accent_color?: string;
@@ -96,6 +98,27 @@ export default function BannerCreateForm({
             Plantilla automática
           </button>
         </div>
+      </div>
+
+      <div className="mb-6">
+        <label htmlFor="new-banner-placement" className="mb-2 block text-sm font-black text-[#0B1F4D]">
+          Dónde se muestra
+        </label>
+        <select
+          id="new-banner-placement"
+          value={form.placement || "carousel"}
+          onChange={(event) => onChange("placement", event.target.value)}
+          className="h-12 w-full rounded-2xl border border-slate-200 px-4"
+        >
+          {BANNER_PLACEMENTS.map((placement) => (
+            <option key={placement.value} value={placement.value}>
+              {placement.label}
+            </option>
+          ))}
+        </select>
+        <p className="mt-2 text-xs font-semibold text-slate-500">
+          Tamaño recomendado: {bannerPlacementSize(form.placement)}. El mosaico solo se ve con la plantilla Supermercado.
+        </p>
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
