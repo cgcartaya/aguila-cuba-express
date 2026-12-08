@@ -28,7 +28,7 @@ export default function SaasAdminShell({ children }: { children: ReactNode }) {
   const theme = getStoreTheme(settings);
 
   return (
-    <div className="flex min-h-screen bg-slate-50">
+    <div className="admin-shell flex min-h-screen bg-slate-50">
       <SaasAdminNav />
 
       <div className="min-w-0 flex-1">

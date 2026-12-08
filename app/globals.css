@@ -485,5 +485,6 @@ textarea {
 /* Números del panel: todas las cifras con el mismo ancho (columnas alineadas,
    un 1 no se "pega" al número de al lado). */
 .admin-shell {
+  font-family: var(--font-inter), var(--font-manrope), Arial, sans-serif;
   font-variant-numeric: tabular-nums;
 }

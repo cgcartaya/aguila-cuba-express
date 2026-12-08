@@ -191,7 +191,7 @@ function Packages({ store }: { store: AccessStore }) {
               <td className="px-3 py-2"><p>{modeLabel[row.mode] ?? row.mode}</p><p className="text-xs text-slate-500">{row.service}</p></td>
               <td className="px-3 py-2 text-right tabular-nums">{row.weight_lb ? pounds(row.weight_lb) : "—"}</td>
               <td className="max-w-48 px-3 py-2 text-xs text-slate-600"><span className="line-clamp-2 whitespace-pre-line">{row.contents || "—"}</span></td>
-              <td className="px-3 py-2 font-mono text-xs">{row.provider_hawb || <span className="font-sans text-slate-400">Sin pasar</span>}</td>
+              <td className="px-3 py-2 font-mono text-xs">{row.provider_hawb || <span className="text-slate-500" style={{ fontFamily: "var(--font-inter), sans-serif" }}>Sin pasar</span>}</td>
               <td className="px-3 py-2">{row.dispatch_number
                 ? <><p className="font-bold">#{row.dispatch_number}</p><p className="text-xs text-slate-500">{shortDate(row.dispatched_on)} · {row.delivered_to}</p></>
                 : <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-bold text-amber-800">En almacén</span>}</td>
