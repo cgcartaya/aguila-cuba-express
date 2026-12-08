@@ -84,17 +84,19 @@ export default function BannerMosaic({ banners, fallbacks, primaryColor, seconda
           <Link
             key={slot.placement}
             href={fallback.href}
-            className={`relative flex min-h-[150px] overflow-hidden rounded-xl p-3 md:min-h-0 md:p-5 ${slot.className}`}
+            className={`relative flex min-h-[150px] flex-col justify-between overflow-hidden rounded-xl p-3 md:min-h-0 md:p-5 ${slot.className}`}
             style={{ backgroundColor: tone.bg, color: tone.fg }}
           >
-            <div className="relative z-10 flex flex-col justify-end gap-1 md:max-w-[60%]">
-              <p className="text-base font-extrabold leading-tight md:text-2xl">{fallback.title}</p>
-              <p className="text-xs font-semibold opacity-90 md:text-sm">{fallback.subtitle}</p>
-            </div>
+            <p className="relative z-10 max-w-[52%] hyphens-auto text-base font-extrabold leading-tight [overflow-wrap:anywhere] md:max-w-[50%] md:text-lg">
+              {fallback.title}
+            </p>
+            <span className="relative z-10 inline-flex w-fit items-center rounded-full border border-current px-3 py-1 text-xs font-semibold opacity-90">
+              {fallback.subtitle}
+            </span>
             {fallback.imageUrl && (
               <div
-                className={`absolute right-3 aspect-square overflow-hidden rounded-lg bg-white shadow-sm ${
-                  slot.tall ? "top-3 w-[46%] md:right-4 md:top-4 md:w-[48%]" : "top-3 w-[46%] md:bottom-3 md:w-auto"
+                className={`absolute right-3 top-1/2 aspect-square -translate-y-1/2 overflow-hidden rounded-lg bg-white shadow-sm ${
+                  slot.tall ? "w-[44%] md:right-5 md:w-[46%]" : "w-[44%] md:right-4 md:h-[78%] md:w-auto"
                 }`}
               >
                 <Image

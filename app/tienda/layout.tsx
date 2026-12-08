@@ -208,7 +208,10 @@ export default function StoreLayout({ children }: StoreLayoutProps) {
 
         {isSupermarket && <SupermarketFooter />}
 
-        {!hideFloatingCart && <FloatingCartBar />}
+        {!hideFloatingCart && (
+          // En Supermercado el carrito ya está en la cabecera: en computadora sobra.
+          isSupermarket ? <div className="md:hidden"><FloatingCartBar /></div> : <FloatingCartBar />
+        )}
         {!hideBottomNavigation && <BottomNavigation />}
       </main>
     </TiendaSearchProvider>

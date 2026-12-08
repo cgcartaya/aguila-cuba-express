@@ -149,8 +149,8 @@ export default function SupermarketHome({
   return (
     <div className="flex flex-col gap-8 pb-8 pt-4 md:gap-10">
       {sectionEnabled(settings?.show_hero) && (
-        <div className="flex flex-col gap-3 md:gap-4">
-          <MainBanner storeId={storeId} storeSlug={slug} placement="carousel" />
+        <div className="mx-auto flex w-full max-w-5xl flex-col gap-3 md:gap-4">
+          <MainBanner storeId={storeId} storeSlug={slug} placement="carousel" fullWidth />
           <BannerMosaic
             banners={banners}
             fallbacks={mosaicFallbacks}
@@ -184,27 +184,45 @@ export default function SupermarketHome({
         <section>
           <SectionTitle title="Categorías que te pueden interesar" />
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
-            {categoryTiles.slice(0, 4).map(({ category, imageUrl }) => (
-              <Link
-                key={category.id}
-                href={categoryPath(slug, category.name)}
-                className="group relative flex h-28 items-center overflow-hidden rounded-xl bg-slate-100 px-4 md:h-40 md:px-6"
-              >
-                {imageUrl && (
+            {categoryTiles.slice(0, 4).map(({ category, imageUrl }) =>
+              category.image_url ? (
+                // Foto propia de la categoría: a todo el cuadro, nombre encima con sombra.
+                <Link
+                  key={category.id}
+                  href={categoryPath(slug, category.name)}
+                  className="group relative flex h-28 items-end overflow-hidden rounded-xl bg-slate-200 p-3 md:h-40 md:p-5"
+                >
                   <Image
-                    src={imageUrl}
+                    src={category.image_url}
                     alt=""
                     fill
-                    unoptimized={Boolean(category.image_url)}
+                    unoptimized
                     sizes="(max-width: 768px) 50vw, 300px"
-                    className={category.image_url ? "object-cover" : "object-contain object-right p-3 opacity-90"}
+                    className="object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                   />
-                )}
-                <span className="relative rounded-md bg-white/85 px-2 py-1 text-sm font-extrabold text-slate-900 backdrop-blur-sm md:text-2xl">
-                  {category.name.trim()}
-                </span>
-              </Link>
-            ))}
+                  <span className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/10 to-transparent" aria-hidden="true" />
+                  <span className="relative line-clamp-2 text-base font-extrabold leading-tight text-white md:text-xl">
+                    {category.name.trim()}
+                  </span>
+                </Link>
+              ) : (
+                // Sin foto propia: nombre a la izquierda, foto de un producto a la derecha.
+                <Link
+                  key={category.id}
+                  href={categoryPath(slug, category.name)}
+                  className="group flex h-28 items-center gap-3 overflow-hidden rounded-xl bg-slate-100 p-3 transition hover:bg-slate-200/70 md:h-40 md:p-5"
+                >
+                  <span className="line-clamp-3 min-w-0 flex-1 hyphens-auto text-sm font-extrabold leading-tight text-slate-900 [overflow-wrap:anywhere] md:text-xl">
+                    {category.name.trim()}
+                  </span>
+                  {imageUrl && (
+                    <span className="relative aspect-square h-full shrink-0 overflow-hidden rounded-lg bg-white">
+                      <Image src={imageUrl} alt="" fill sizes="140px" className="object-contain p-2" />
+                    </span>
+                  )}
+                </Link>
+              )
+            )}
           </div>
         </section>
       )}
