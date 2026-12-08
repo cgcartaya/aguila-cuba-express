@@ -178,7 +178,7 @@ export default function Header({ cartCount }: HeaderProps) {
             <Link
               href={cartUrl}
               aria-label="Carrito"
-              className="relative flex h-10 w-10 items-center justify-center rounded-2xl bg-white text-[#061b3a] shadow-sm transition active:scale-95 sm:h-[46px] sm:w-[46px]"
+              className="relative flex h-10 w-10 items-center justify-center rounded-2xl bg-white text-slate-900 shadow-sm transition active:scale-95 sm:h-[46px] sm:w-[46px]"
             >
               <ShoppingCart size={25} />
 

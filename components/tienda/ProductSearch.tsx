@@ -13,7 +13,7 @@ export default function ProductSearch({
 }: ProductSearchProps) {
   return (
     <section className="py-4">
-      <div className="flex items-center rounded-2xl border border-slate-200 bg-white px-4 py-4 shadow-sm transition focus-within:border-[#061b3a] focus-within:ring-2 focus-within:ring-slate-100">
+      <div className="flex items-center rounded-2xl border border-slate-200 bg-white px-4 py-4 shadow-sm transition focus-within:border-[var(--store-accent)] focus-within:ring-2 focus-within:ring-slate-100">
         {/* Icono búsqueda */}
         <Search
           size={22}

@@ -169,7 +169,7 @@ export default function ProductReviews({
     <section className="mt-10 border-t border-slate-100 pt-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-black text-[#061b3a]">
+          <h2 className="text-lg font-black text-[var(--store-accent)]">
             Opiniones de clientes
           </h2>
 
@@ -193,7 +193,7 @@ export default function ProductReviews({
         <button
           type="button"
           onClick={() => setShowForm((v) => !v)}
-          className="inline-flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-black text-[#061b3a] shadow-sm transition hover:-translate-y-0.5 hover:border-red-200 hover:bg-red-50 hover:text-red-600 hover:shadow-md"
+          className="inline-flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-black text-slate-900 shadow-sm transition hover:-translate-y-0.5 hover:border-red-200 hover:bg-red-50 hover:text-red-600 hover:shadow-md"
         >
           <MessageSquareText size={16} />
           Escribir reseña
@@ -259,7 +259,7 @@ export default function ProductReviews({
           <button
             type="submit"
             disabled={submitting}
-            className="mt-3 w-full rounded-xl bg-[#061b3a] px-4 py-2.5 text-sm font-black text-white shadow-sm transition hover:bg-[#0a2657] disabled:opacity-60"
+            className="mt-3 w-full rounded-xl bg-[var(--store-accent)] px-4 py-2.5 text-sm font-black text-white shadow-sm transition hover:brightness-90 disabled:opacity-60"
           >
             {submitting ? "Enviando..." : "Enviar reseña"}
           </button>
@@ -283,7 +283,7 @@ export default function ProductReviews({
             className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm"
           >
             <div className="flex items-center justify-between gap-2">
-              <p className="text-sm font-black text-[#061b3a]">
+              <p className="text-sm font-black text-slate-900">
                 {review.customer_name}
               </p>
               <StarRow value={review.rating} size={14} />

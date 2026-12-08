@@ -111,7 +111,7 @@ export default function StoreComboCard({ combo, storeSlug }: Props) {
       </Link>
 
       <Link href={comboHref}>
-        <h3 className="line-clamp-2 min-h-[42px] text-sm font-black leading-tight text-[#061b3a]">
+        <h3 className="line-clamp-2 min-h-[42px] text-sm font-black leading-tight text-slate-900">
           {combo.name}
         </h3>
       </Link>
@@ -135,7 +135,7 @@ export default function StoreComboCard({ combo, storeSlug }: Props) {
               <span className="line-clamp-1">
                 {item.products?.name || "Producto incluido"}
                 {item.quantity > 1 && (
-                  <strong className="text-[#061b3a]"> x{item.quantity}</strong>
+                  <strong className="text-slate-900"> x{item.quantity}</strong>
                 )}
               </span>
             </div>
@@ -156,7 +156,7 @@ export default function StoreComboCard({ combo, storeSlug }: Props) {
           </p>
         )}
 
-        <p className="text-xl font-black text-[#061b3a]">
+        <p className="text-xl font-black text-[var(--store-accent)]">
           <Price usd={comboPrice} />
         </p>
       </div>
@@ -164,7 +164,7 @@ export default function StoreComboCard({ combo, storeSlug }: Props) {
       <button
         type="button"
         onClick={handleAddCombo}
-        className="mt-3 w-full rounded-xl bg-red-600 py-2.5 text-sm font-black text-white transition hover:bg-red-700"
+        className="mt-3 w-full rounded-xl bg-[var(--store-accent)] py-2.5 text-sm font-black text-white transition hover:brightness-90"
       >
         Agregar
       </button>

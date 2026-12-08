@@ -155,12 +155,12 @@ export default function CategoryClient({ slug, category }: Props) {
               <p className="text-xs font-semibold uppercase text-slate-400">
                 Navegación
               </p>
-              <p className="font-black text-[#061b3a]">Volver a la tienda</p>
+              <p className="font-black text-slate-900">Volver a la tienda</p>
             </div>
           </Link>
         </div>
 
-        <h1 className="text-4xl font-black capitalize text-[#061b3a]">
+        <h1 className="text-4xl font-black capitalize text-[var(--store-accent)]">
           {categoryName}
         </h1>
 
@@ -199,7 +199,7 @@ export default function CategoryClient({ slug, category }: Props) {
           />
         ) : (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
-            <h2 className="text-xl font-black text-[#061b3a]">
+            <h2 className="text-xl font-black text-[var(--store-accent)]">
               No hay productos disponibles
             </h2>
             <p className="mt-2 text-sm text-slate-500">
@@ -212,7 +212,7 @@ export default function CategoryClient({ slug, category }: Props) {
       <div className="mt-10 flex justify-center px-4">
         <Link
           href={tiendaUrl}
-          className="rounded-full bg-[#061b3a] px-8 py-3 text-sm font-bold text-white transition hover:bg-[#0d2b57]"
+          className="rounded-full bg-[var(--store-accent)] px-8 py-3 text-sm font-bold text-white transition hover:brightness-90"
         >
           Seguir comprando
         </Link>

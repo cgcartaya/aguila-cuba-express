@@ -23,6 +23,7 @@ import { useCart } from "@/contexts/CartContext";
 import { useStore } from "@/hooks/useStore";
 import { getPublicActiveCategoriesByStoreId as getActiveCategoriesByStoreId } from "@/lib/services/settings";
 import { getStoreBySlug } from "@/lib/services/stores";
+import { getStoreAccentColor, getStoreAccentSoft } from "@/lib/storefront/store-accent";
 
 import type { Category } from "@/components/admin/settings/types";
 import DeParisLanguageProvider from "@/components/deparis-i18n/DeParisLanguageProvider";
@@ -154,7 +155,7 @@ export default function StoreLayout({ children }: StoreLayoutProps) {
     return [
       {
         name: "Combos",
-        color: "#061b3a",
+        color: "var(--store-accent)",
       },
       ...categories.map((category) => ({
         name: category.name,
@@ -168,9 +169,18 @@ export default function StoreLayout({ children }: StoreLayoutProps) {
       ? "pt-[106px]"
       : "pt-[58px]";
 
+  // Color de la tienda (opción B): botones, títulos, precios, avisos y navegación.
+  const storeAccentStyle = {
+    "--store-accent": getStoreAccentColor(store?.primary_color),
+    "--store-accent-soft": getStoreAccentSoft(store?.primary_color),
+  } as React.CSSProperties;
+
   const content = (
     <TiendaSearchProvider key={pathnameStoreSlug || "default"}>
-      <main className="min-h-screen w-full max-w-full overflow-x-clip bg-white pb-24 text-[#061b3a]">
+      <main
+        className="min-h-screen w-full max-w-full overflow-x-clip bg-white pb-24 text-slate-900"
+        style={storeAccentStyle}
+      >
         <Header cartCount={cartCount} />
 
         {showStickyCategories && stickyCategories.length > 0 && (

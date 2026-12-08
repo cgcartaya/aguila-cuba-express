@@ -37,13 +37,13 @@ export default function ProductsCarousel({
     <section className="mt-8">
       {/* HEADER */}
       <div className="mb-4 flex items-center justify-between">
-        <h2 className="text-2xl font-black text-[#061b3a]">
+        <h2 className="text-2xl font-black text-[var(--store-accent)]">
           Productos destacados
         </h2>
 
         <Link
           href="/tienda/productos-destacados"
-          className="text-sm font-black text-[#061b3a]"
+          className="text-sm font-black text-slate-900"
         >
           Ver todos ?
         </Link>
@@ -62,7 +62,7 @@ export default function ProductsCarousel({
               {/* FAVORITO VISUAL */}
               <button
                 type="button"
-                className="absolute right-3 top-3 z-10 text-[#061b3a]"
+                className="absolute right-3 top-3 z-10 text-slate-900"
                 aria-label="Favorito"
               >
                 <Heart size={20} />
@@ -97,7 +97,7 @@ export default function ProductsCarousel({
               {/* CONTENIDO */}
               <div className="p-3 pt-1">
                 <Link href={`/tienda/producto/${producto.id}`}>
-                  <h3 className="line-clamp-2 min-h-[38px] text-sm font-black leading-tight text-[#061b3a]">
+                  <h3 className="line-clamp-2 min-h-[38px] text-sm font-black leading-tight text-slate-900">
                     {producto.name}
                   </h3>
                 </Link>
@@ -125,7 +125,7 @@ export default function ProductsCarousel({
 
                 {/* PRECIO + BOTÓN */}
                 <div className="mt-3 flex items-center justify-between gap-2">
-                  <p className="text-lg font-black text-[#061b3a]">
+                  <p className="text-lg font-black text-[var(--store-accent)]">
                     ${Number(producto.price || 0).toFixed(2)}
                   </p>
 
@@ -136,7 +136,7 @@ export default function ProductsCarousel({
                     className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white shadow-sm transition ${
                       outOfStock
                         ? "cursor-not-allowed bg-slate-300"
-                        : "bg-red-600 hover:bg-red-700"
+                        : "bg-[var(--store-accent)] hover:brightness-90"
                     }`}
                     aria-label={
                       outOfStock

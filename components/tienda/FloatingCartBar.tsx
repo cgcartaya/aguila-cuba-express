@@ -33,7 +33,7 @@ const cartUrl =
       <div className="mx-auto max-w-xl">
         <Link
           href={cartUrl}
-          className="flex items-center justify-between rounded-2xl bg-[#061b3a] px-5 py-4 text-white shadow-2xl transition hover:scale-[1.01]"
+          className="flex items-center justify-between rounded-2xl bg-[var(--store-accent)] px-5 py-4 text-white shadow-2xl transition hover:scale-[1.01]"
         >
           <div className="flex items-center gap-3">
             <div className="rounded-full bg-white/10 p-2">

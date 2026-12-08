@@ -202,13 +202,13 @@ export default function ProductDetailClient({
 
   return (
     <>
-      <main className="min-h-screen bg-white pb-36 text-[#061b3a] xl:pb-24">
+      <main className="min-h-screen bg-white pb-36 text-slate-900 xl:pb-24">
       <div className="mx-auto min-w-0 max-w-6xl px-4 py-5">
         {/* BOTÓN VOLVER */}
         <div className="mb-5">
           <Link
             href={`/tienda/${slug}`}
-            className="inline-flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-black text-[#061b3a] shadow-sm transition hover:-translate-y-0.5 hover:border-red-200 hover:bg-red-50 hover:text-red-600 hover:shadow-md"
+            className="inline-flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-black text-slate-900 shadow-sm transition hover:-translate-y-0.5 hover:border-red-200 hover:bg-red-50 hover:text-red-600 hover:shadow-md"
           >
             <ArrowLeft size={18} />
             Volver a tienda
@@ -247,7 +247,7 @@ export default function ProductDetailClient({
 
         {relatedCombos.length > 0 && (
           <section className="mt-10">
-            <h2 className="mb-1 text-2xl font-black text-[#061b3a]">
+            <h2 className="mb-1 text-2xl font-black text-[var(--store-accent)]">
               Cómpralo en combo y ahorra
             </h2>
             <p className="mb-4 text-sm text-slate-500">

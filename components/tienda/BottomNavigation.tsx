@@ -47,7 +47,7 @@ const storeBaseUrl =
 
   const itemClass = (active: boolean) =>
     `flex flex-col items-center gap-1 transition ${
-      active ? "text-red-600" : "text-slate-500"
+      active ? "text-[var(--store-accent)]" : "text-slate-500"
     }`;
 
   return (

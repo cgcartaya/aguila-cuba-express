@@ -81,7 +81,7 @@ export default function CategoryShowcaseCard({
                 />
               </div>
 
-              <p className="mt-3 line-clamp-2 min-h-[42px] text-sm font-bold text-[#061b3a]">
+              <p className="mt-3 line-clamp-2 min-h-[42px] text-sm font-bold text-slate-900">
                 {product.name}
               </p>
 

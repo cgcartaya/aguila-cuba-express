@@ -93,7 +93,7 @@ export default function StoreCombosSection({
           </div>
 
           <div className="min-w-0">
-            <h2 className="text-2xl font-black leading-tight text-[#061b3a] md:text-3xl">
+            <h2 className="text-2xl font-black leading-tight text-[var(--store-accent)] md:text-3xl">
               Combos
             </h2>
 

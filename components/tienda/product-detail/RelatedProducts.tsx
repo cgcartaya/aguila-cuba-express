@@ -43,7 +43,7 @@ export default function RelatedProducts({
 
   return (
     <section className="mt-10">
-      <h2 className="mb-4 text-2xl font-black text-[#061b3a]">
+      <h2 className="mb-4 text-2xl font-black text-[var(--store-accent)]">
         Productos relacionados
       </h2>
 
@@ -88,12 +88,12 @@ export default function RelatedProducts({
               </Link>
 
               <Link href={productUrl}>
-                <h3 className="mt-3 line-clamp-2 min-h-[40px] text-sm font-bold text-[#061b3a]">
+                <h3 className="mt-3 line-clamp-2 min-h-[40px] text-sm font-bold text-slate-900">
                   {item.name}
                 </h3>
               </Link>
 
-              <p className="mt-1 font-black text-red-600">
+              <p className="mt-1 font-black text-[var(--store-accent)]">
                 ${Number(item.price).toFixed(2)}
                 <span className="ml-2 text-xs font-semibold text-slate-600">{catalogWeightLabel(item)}</span>
               </p>
@@ -101,7 +101,7 @@ export default function RelatedProducts({
               <div className="mt-3 space-y-2">
                 <Link
                   href={productUrl}
-                  className="block w-full rounded-xl border border-slate-200 py-2 text-center text-sm font-bold text-[#061b3a] transition hover:bg-slate-50"
+                  className="block w-full rounded-xl border border-slate-200 py-2 text-center text-sm font-bold text-slate-900 transition hover:bg-slate-50"
                 >
                   Ver producto
                 </Link>
@@ -117,7 +117,7 @@ export default function RelatedProducts({
                   <button
                     type="button"
                     onClick={() => addToCart({ ...item, image_url: mainImage })}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-red-600 py-2 text-sm font-bold text-white transition hover:bg-red-700"
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--store-accent)] py-2 text-sm font-bold text-white transition hover:brightness-90"
                   >
                     <ShoppingCart size={16} />
                     Agregar

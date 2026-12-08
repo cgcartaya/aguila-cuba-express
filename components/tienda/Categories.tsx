@@ -18,14 +18,14 @@ export default function Categories({ categorias }: CategoriesProps) {
           TÍTULO DE LA SECCIÓN
       ========================================================= */}
       <div className="mb-3 flex items-center justify-between">
-        <h2 className="text-xl font-black text-[#061b3a]">
+        <h2 className="text-xl font-black text-[var(--store-accent)]">
           Explora por categorías
         </h2>
 
         {/* Ver todas las categorías */}
         <Link
           href="/tienda/categorias"
-          className="text-sm font-bold text-[#061b3a]"
+          className="text-sm font-bold text-slate-900"
         >
           Ver todas ❯
         </Link>
@@ -50,7 +50,7 @@ export default function Categories({ categorias }: CategoriesProps) {
                 className={`mx-auto ${cat.color}`}
               />
 
-              <p className="mt-3 text-xs font-black text-[#061b3a]">
+              <p className="mt-3 text-xs font-black text-slate-900">
                 {cat.nombre}
               </p>
             </>
