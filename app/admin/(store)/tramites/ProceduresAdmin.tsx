@@ -111,7 +111,7 @@ export default function ProceduresAdmin({ config = false }: { config?: boolean }
   const badge = (state: State) => <span className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${badges[state]}`}>{states[state]}</span>;
   const update = (data: object) => entry && mutate({ ...data, id: entry.id, revision: entry.revision }, entry.id);
 
-  return <div className="mx-auto grid w-full min-w-0 max-w-7xl gap-5 p-4 text-slate-900" style={{ fontFamily: "var(--font-manrope, Arial, sans-serif)" }}>
+  return <div className="mx-auto grid w-full min-w-0 max-w-7xl gap-5 p-4 text-slate-900">
     <AdminPageHeader className="!mb-0" eyebrow="Trámites" title={config ? "Configuración de trámites" : "Solicitudes de trámites"}
       description="Gestiona y da seguimiento a todas las solicitudes de trámites de tus clientes."
       actions={!config && dashboard ? <button className={adminHeaderPrimaryButton} onClick={() => setManual(!manual)}><Plus size={18} />Nueva solicitud</button> : undefined} />

@@ -9,13 +9,27 @@
 const DOODLE_PLANE =
   "M0 12 L20 11 L30 0 L35 1 L30 12 L42 13 L46 8 L49 9 L47 15 L49 21 L46 22 L42 17 L30 18 L35 29 L30 30 L20 19 L0 18 Z";
 
+/** Luminancia relativa (0 = negro, 1 = blanco) para ajustar la intensidad. */
+function luminance(hex: string) {
+  const clean = hex.replace("#", "");
+  const full = clean.length === 3 ? clean.split("").map((c) => c + c).join("") : clean;
+  const [r, g, b] = [0, 2, 4].map((i) => {
+    const v = parseInt(full.slice(i, i + 2), 16) / 255;
+    return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
 export default function AdminDoodleBackground({
   color,
-  opacity = 0.3,
+  opacity,
 }: {
   color: string;
   opacity?: number;
 }) {
+  // Los colores oscuros (azul marino, índigo) se notan mucho más que un dorado:
+  // se bajan para que los dibujos nunca compitan con letras y números.
+  const strokeOpacity = opacity ?? (/^#[0-9a-f]{3,6}$/i.test(color) && luminance(color) < 0.12 ? 0.13 : 0.2);
   return (
     <svg
       aria-hidden="true"
@@ -27,7 +41,7 @@ export default function AdminDoodleBackground({
           <g
             fill="none"
             stroke={color}
-            strokeOpacity={opacity}
+            strokeOpacity={strokeOpacity}
             strokeWidth="1.5"
             strokeLinecap="round"
             strokeLinejoin="round"
