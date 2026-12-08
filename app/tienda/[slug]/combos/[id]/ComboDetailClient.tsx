@@ -21,6 +21,7 @@ import { getPublicComboById as getComboById } from "@/lib/services/combos";
 import { useStore } from "@/hooks/useStore";
 import Price from "@/components/tienda/Price";
 import { useCurrency } from "@/contexts/CurrencyContext";
+import { useCart } from "@/contexts/CartContext";
 import ProductShareButton from "@/components/tienda/product-detail/ProductShareButton";
 import {
   applyPlatformFee,
@@ -143,6 +144,21 @@ export default function ComboDetailPage({ slug: slugProp, comboId: comboIdProp }
 
   const [combo, setCombo] = useState<ComboDetail | null>(null);
   const [loading, setLoading] = useState(true);
+  const [justAdded, setJustAdded] = useState(false);
+  const { addComboToCart } = useCart();
+
+  // Mismo payload que StoreComboCard (precio base: el carrito aplica la comisión).
+  function handleAddCombo() {
+    if (!combo) return;
+    addComboToCart({
+      id: combo.id,
+      name: combo.name,
+      price: Number(combo.price || 0),
+      image_url: combo.image_url || "",
+    });
+    setJustAdded(true);
+    window.setTimeout(() => setJustAdded(false), 1800);
+  }
 
   useEffect(() => {
     const loadCombo = async () => {
@@ -284,10 +300,11 @@ export default function ComboDetailPage({ slug: slugProp, comboId: comboIdProp }
 
             <button
               type="button"
+              onClick={handleAddCombo}
               className="mt-5 inline-flex items-center justify-center gap-2 rounded-2xl bg-red-600 px-5 py-3 text-sm font-black text-white shadow-sm transition hover:bg-red-700"
             >
               <ShoppingCart size={18} />
-              Agregar combo al carrito
+              {justAdded ? "¡Combo agregado!" : "Agregar combo al carrito"}
             </button>
 
             <ProductShareButton
