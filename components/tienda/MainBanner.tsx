@@ -15,13 +15,19 @@ import type { Banner } from "@/components/admin/settings/types";
 type MainBannerProps = {
   storeId?: string;
   storeSlug?: string;
+  /**
+   * Solo la plantilla Supermercado lo pasa ("carousel"): así los banners
+   * marcados para el mosaico no salen también en el carrusel. Sin este
+   * prop (plantilla Clásica) se muestran todos, como siempre.
+   */
+  placement?: "carousel";
 };
 
 function isDefaultStoreSlug(storeSlug?: string) {
   return !storeSlug || storeSlug === "aguila";
 }
 
-function resolveStoreHref(rawHref: string | null | undefined, storeSlug?: string) {
+export function resolveStoreHref(rawHref: string | null | undefined, storeSlug?: string) {
   const href = (rawHref || "").trim();
   const tiendaUrl = isDefaultStoreSlug(storeSlug) ? "/tienda" : `/tienda/${storeSlug}`;
 
@@ -55,7 +61,7 @@ function resolveStoreHref(rawHref: string | null | undefined, storeSlug?: string
   return href.startsWith("/") ? href : `${tiendaUrl}/${href}`;
 }
 
-export default function MainBanner({ storeId, storeSlug }: MainBannerProps) {
+export default function MainBanner({ storeId, storeSlug, placement }: MainBannerProps) {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [banners, setBanners] = useState<Banner[]>([]);
 
@@ -92,6 +98,7 @@ export default function MainBanner({ storeId, storeSlug }: MainBannerProps) {
       const activeBanners =
         data
           ?.filter((banner) => banner.is_active)
+          .filter((banner) => !placement || !banner.placement || banner.placement === placement)
           .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0)) || [];
 
       setBanners(activeBanners);
@@ -102,7 +109,7 @@ export default function MainBanner({ storeId, storeSlug }: MainBannerProps) {
     return () => {
       mounted = false;
     };
-  }, [storeId]);
+  }, [storeId, placement]);
 
   useEffect(() => {
     if (!emblaApi) return;

@@ -6,6 +6,8 @@ export type Product = {
   id: string | number;
   name: string;
   price: number;
+  /** Precio anterior (sin comisión); se muestra tachado si es mayor que price. */
+  compare_at_price?: number | null;
   weight?: number | null;
   weight_unit?: "g" | "lb" | "kg" | null;
   platform_fee_exempt?: boolean | null;

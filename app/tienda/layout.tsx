@@ -15,6 +15,9 @@ import { usePathname } from "next/navigation";
 
 import Header from "@/components/tienda/Header";
 import StickyCategoryTabs from "@/components/tienda/StickyCategoryTabs";
+import SupermarketHeader from "@/components/tienda/supermercado/SupermarketHeader";
+import SupermarketFooter from "@/components/tienda/supermercado/SupermarketFooter";
+import { useStorefrontTemplate } from "@/lib/storefront/templates";
 import FloatingCartBar from "@/components/tienda/FloatingCartBar";
 import BottomNavigation from "@/components/tienda/BottomNavigation";
 import { TiendaSearchProvider } from "@/components/tienda/search/TiendaSearchContext";
@@ -73,6 +76,8 @@ export default function StoreLayout({ children }: StoreLayoutProps) {
 
   const { cart } = useCart();
   const { store } = useStore();
+  const { template } = useStorefrontTemplate();
+  const isSupermarket = template === "supermercado";
 
   const [categories, setCategories] = useState<Category[]>([]);
 
@@ -181,17 +186,27 @@ export default function StoreLayout({ children }: StoreLayoutProps) {
         className="min-h-screen w-full max-w-full overflow-x-clip bg-white pb-24 text-slate-900"
         style={storeAccentStyle}
       >
-        <Header cartCount={cartCount} />
+        {isSupermarket ? (
+          // Plantilla Supermercado: cabecera fija en el flujo (sticky) con
+          // su propia barra de categorías, por eso no lleva pestañas ni relleno.
+          <SupermarketHeader cartCount={cartCount} />
+        ) : (
+          <>
+            <Header cartCount={cartCount} />
 
-        {showStickyCategories && stickyCategories.length > 0 && (
-          <StickyCategoryTabs categories={stickyCategories} />
+            {showStickyCategories && stickyCategories.length > 0 && (
+              <StickyCategoryTabs categories={stickyCategories} />
+            )}
+          </>
         )}
 
         <div
-          className={`mx-auto w-full max-w-7xl overflow-hidden px-4 ${contentTopPadding}`}
+          className={`mx-auto w-full max-w-7xl overflow-hidden px-4 ${isSupermarket ? "" : contentTopPadding}`}
         >
           {children}
         </div>
+
+        {isSupermarket && <SupermarketFooter />}
 
         {!hideFloatingCart && <FloatingCartBar />}
         {!hideBottomNavigation && <BottomNavigation />}

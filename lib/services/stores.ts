@@ -34,6 +34,7 @@ const STORE_PUBLIC_FIELDS = `
   checkout_boxes_and_combos,
   checkout_square_card_surcharge,
   checkout_fresh_express,
+  storefront_template,
   module_pickups_enabled,
   module_menu_enabled,
   module_lockers_enabled,
@@ -206,6 +207,7 @@ export async function updateStore(
     checkout_boxes_and_combos?: boolean
     checkout_square_card_surcharge?: boolean
     checkout_fresh_express?: boolean
+    storefront_template?: "clasica" | "supermercado"
     module_shipping_enabled?: boolean
     module_pickups_enabled?: boolean
     module_menu_enabled?: boolean

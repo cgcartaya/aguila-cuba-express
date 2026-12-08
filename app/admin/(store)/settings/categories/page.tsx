@@ -11,6 +11,7 @@ import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 import AdminBackButton from "@/components/admin/ui/AdminBackButton";
 import AdminButton from "@/components/admin/ui/AdminButton";
 import AdminInput from "@/components/admin/ui/AdminInput";
+import BannerImageUploader from "@/components/admin/banners/BannerImageUploader";
 
 import {
   createCategoryForStore,
@@ -653,6 +654,28 @@ export default function AdminCategoriesPage() {
                   >
                     {category.is_active ? "Activa" : "Inactiva"}
                   </button>
+
+                  <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-slate-50 p-3 md:col-span-6">
+                    {category.image_url ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={category.image_url} alt="" className="h-14 w-24 rounded-xl object-cover" />
+                    ) : (
+                      <span className="flex h-14 w-24 items-center justify-center rounded-xl border border-dashed border-slate-300 text-[11px] font-semibold text-slate-500">Sin foto</span>
+                    )}
+                    <div className="min-w-0 flex-1 text-xs text-slate-600">
+                      <p className="font-bold text-slate-800">Foto de la categoría</p>
+                      <p>Para «Categorías que te pueden interesar» (plantilla Supermercado). 600 × 320 px. Sin foto se usa la de un producto de la categoría.</p>
+                    </div>
+                    <BannerImageUploader
+                      label={category.image_url ? "Cambiar foto" : "Subir foto"}
+                      onUploaded={(url) => handleUpdate(category.id, "image_url", url)}
+                    />
+                    {category.image_url && (
+                      <button type="button" onClick={() => void handleUpdate(category.id, "image_url", "")} className="rounded-xl border px-3 py-2 text-xs font-bold text-slate-600">
+                        Quitar foto
+                      </button>
+                    )}
+                  </div>
 
                   <div className="grid gap-2 md:col-span-6 md:grid-cols-2">
                     <button type="button" onClick={() => void handleUpdate(category.id, "minimum_order_exempt", !category.minimum_order_exempt)} className={`rounded-2xl px-4 py-3 text-sm font-black ${category.minimum_order_exempt ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-500"}`}>

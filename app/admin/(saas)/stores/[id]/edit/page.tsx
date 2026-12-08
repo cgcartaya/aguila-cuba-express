@@ -9,6 +9,7 @@ import { getPlatformOrderFixedFee } from "@/lib/config/features"
 import ShippingBillingSettings from "@/components/admin/saas/ShippingBillingSettings"
 import BillingModuleSettings from "@/components/admin/saas/BillingModuleSettings"
 import PhoneCountryField from "@/components/checkout/PhoneCountryField"
+import { STOREFRONT_TEMPLATES, type StorefrontTemplateId } from "@/lib/storefront/templates"
 import {
   ArrowLeft,
   BarChart3,
@@ -97,6 +98,7 @@ type StoreForm = {
   storefront_combos_by_province: boolean
   storefront_fresh_products_notice: boolean
   storefront_order_request_mode: boolean
+  storefront_template: StorefrontTemplateId
   checkout_local_delivery_choice: boolean
   checkout_boxes_and_combos: boolean
   checkout_square_card_surcharge: boolean
@@ -150,6 +152,7 @@ const EMPTY_FORM: StoreForm = {
   storefront_combos_by_province: false,
   storefront_fresh_products_notice: false,
   storefront_order_request_mode: false,
+  storefront_template: "clasica",
   checkout_local_delivery_choice: false,
   checkout_boxes_and_combos: false,
   checkout_square_card_surcharge: true,
@@ -400,6 +403,7 @@ export default function EditStorePage() {
         storefront_combos_by_province: Boolean(store.storefront_combos_by_province),
         storefront_fresh_products_notice: Boolean(store.storefront_fresh_products_notice),
         storefront_order_request_mode: Boolean(store.storefront_order_request_mode),
+        storefront_template: store.storefront_template === "supermercado" ? "supermercado" : "clasica",
         checkout_local_delivery_choice: Boolean(store.checkout_local_delivery_choice),
         checkout_boxes_and_combos: Boolean(store.checkout_boxes_and_combos),
         checkout_square_card_surcharge: store.checkout_square_card_surcharge !== false,
@@ -549,6 +553,7 @@ export default function EditStorePage() {
         storefront_combos_by_province: form.storefront_combos_by_province,
         storefront_fresh_products_notice: form.storefront_fresh_products_notice,
         storefront_order_request_mode: form.storefront_order_request_mode,
+        storefront_template: form.storefront_template,
         checkout_local_delivery_choice: form.checkout_local_delivery_choice,
         checkout_boxes_and_combos: form.checkout_boxes_and_combos,
         checkout_square_card_surcharge: form.checkout_square_card_surcharge,
@@ -702,6 +707,49 @@ export default function EditStorePage() {
                       checked={form.module_store_enabled}
                       onChange={(value) => setValue("module_store_enabled", value)}
                     />
+                    {form.module_store_enabled && (
+                      <fieldset className="grid gap-3 rounded-xl border border-slate-200 p-4">
+                        <legend className="px-1 text-sm font-semibold">Plantilla de la tienda online</legend>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          {STOREFRONT_TEMPLATES.map((template) => {
+                            const selected = form.storefront_template === template.id
+                            return (
+                              <label
+                                key={template.id}
+                                className={`flex cursor-pointer flex-col gap-1 rounded-xl border p-3 transition ${selected ? "border-indigo-400 bg-indigo-50/60 ring-2 ring-indigo-100" : "border-slate-200 hover:border-slate-300"}`}
+                              >
+                                <span className="flex items-center justify-between gap-2">
+                                  <span className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                                    <input
+                                      type="radio"
+                                      name="storefront_template"
+                                      value={template.id}
+                                      checked={selected}
+                                      onChange={() => setValue("storefront_template", template.id)}
+                                    />
+                                    {template.name}
+                                  </span>
+                                  <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${template.tier === "premium" ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600"}`}>
+                                    {template.tier === "premium" ? "Premium" : "Básica"}
+                                  </span>
+                                </span>
+                                <span className="text-xs text-slate-600">{template.description}</span>
+                                {form.slug && (
+                                  <a
+                                    href={`https://perlamarketplace.com/tienda/${encodeURIComponent(form.slug)}?plantilla=${template.id}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-indigo-700 hover:underline"
+                                  >
+                                    Vista previa sin activarla <ExternalLink className="h-3 w-3" />
+                                  </a>
+                                )}
+                              </label>
+                            )
+                          })}
+                        </div>
+                      </fieldset>
+                    )}
                     {form.module_store_enabled && (
                       <div className="grid gap-3 rounded-xl border border-slate-200 p-4">
                         <p className="text-sm font-semibold">Opciones de la tienda online</p>

@@ -35,6 +35,7 @@ export default function NewProductPage() {
     category: "",
     description: "",
     price: "",
+    compare_at_price: "",
     weight: "",
     weight_unit: "lb" as "g" | "lb" | "kg",
     platform_fee_exempt: false,
@@ -124,6 +125,12 @@ export default function NewProductPage() {
       return
     }
 
+    const compareAtPrice = form.combo_only || !form.compare_at_price.trim() ? null : Number(form.compare_at_price)
+    if (compareAtPrice !== null && (!Number.isFinite(compareAtPrice) || compareAtPrice <= price)) {
+      setError("El precio anterior debe ser mayor que el precio actual (o déjalo vacío).")
+      return
+    }
+
     if (Number.isNaN(stock) || stock < 0) {
       setError("El stock no es válido.")
       return
@@ -158,6 +165,7 @@ export default function NewProductPage() {
           category: form.category,
           description: form.description,
           price,
+          compare_at_price: compareAtPrice,
           combo_only: form.combo_only,
           stock,
           tag: form.tag,
@@ -243,6 +251,15 @@ export default function NewProductPage() {
               value={form.price}
               onChange={handleChange}
               placeholder="0.00"
+            />}
+
+            {!form.combo_only && <Input
+              name="compare_at_price"
+              label="Precio anterior (opcional)"
+              type="number"
+              value={form.compare_at_price}
+              onChange={handleChange}
+              placeholder="Ej: 12.99 — se muestra tachado como oferta"
             />}
 
             <Input

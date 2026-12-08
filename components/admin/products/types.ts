@@ -5,6 +5,7 @@ export type Product = {
   category: string;
   description?: string | null;
   price: number;
+  compare_at_price?: number | null;
   weight?: number | null;
   weight_unit?: "g" | "lb" | "kg" | null;
   platform_fee_exempt?: boolean | null;

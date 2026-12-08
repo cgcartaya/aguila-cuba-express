@@ -46,3 +46,16 @@ export function getBannerTargetLink(
 export function cleanText(value: string) {
   return value.trim();
 }
+/* Lugar donde se muestra el banner. El mosaico solo lo usa la
+   plantilla Supermercado; en la Clásica todos salen en el carrusel. */
+export const BANNER_PLACEMENTS = [
+  { value: "carousel", label: "Carrusel principal", size: "1600 × 900 px" },
+  { value: "mosaic_1", label: "Mosaico 1 · alto izquierda (Supermercado)", size: "600 × 400 px" },
+  { value: "mosaic_2", label: "Mosaico 2 · arriba al centro (Supermercado)", size: "600 × 190 px" },
+  { value: "mosaic_3", label: "Mosaico 3 · abajo al centro (Supermercado)", size: "600 × 190 px" },
+  { value: "mosaic_4", label: "Mosaico 4 · alto derecha (Supermercado)", size: "600 × 400 px" },
+] as const;
+
+export function bannerPlacementSize(value?: string | null) {
+  return BANNER_PLACEMENTS.find((item) => item.value === (value || "carousel"))?.size || "";
+}
