@@ -288,15 +288,15 @@ export default function ShippingShipmentsPage() {
           ]}
           actions={!assignmentOnly &&
             <div className="grid w-full min-w-0 grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
-              <Link href="/admin/shipping/trips" className="inline-flex min-w-0 items-center justify-center gap-2 rounded-2xl border border-white/20 bg-white/10 px-3 py-3 text-sm font-extrabold text-white backdrop-blur transition hover:bg-white/15 sm:px-5">
+              <Link href="/admin/shipping/trips" className="inline-flex min-w-0 items-center justify-center gap-2 rounded-2xl border border-slate-300 bg-white px-3 py-3 text-sm font-extrabold text-slate-800 transition hover:bg-slate-50 sm:px-5">
                 <Route size={17} />
                 Viajes
               </Link>
-              <Link href="/admin/shipping/shipments/trash" className="inline-flex min-w-0 items-center justify-center gap-2 rounded-2xl border border-white/20 bg-white/10 px-3 py-3 text-sm font-extrabold text-white backdrop-blur transition hover:bg-white/15 sm:px-5">
+              <Link href="/admin/shipping/shipments/trash" className="inline-flex min-w-0 items-center justify-center gap-2 rounded-2xl border border-slate-300 bg-white px-3 py-3 text-sm font-extrabold text-slate-800 transition hover:bg-slate-50 sm:px-5">
                 <Archive size={17} />
                 Papelera
               </Link>
-              {canCreate && activeStore && <Link href="/admin/shipping/new?type=money" className="col-span-2 inline-flex items-center justify-center rounded-2xl border border-white/20 bg-emerald-600 px-4 py-3 text-sm font-extrabold text-white">Nuevo envío de dinero</Link>}
+              {canCreate && activeStore && <Link href="/admin/shipping/new?type=money" className="col-span-2 inline-flex items-center justify-center rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-extrabold text-white hover:bg-emerald-800">Nuevo envío de dinero</Link>}
               {canCreate && activeStore && (
                 <Link href="/admin/shipping/new" className="col-span-2 inline-flex min-w-0 items-center justify-center gap-2 rounded-2xl bg-white px-3 py-3 text-sm font-extrabold text-[#061b3a] shadow-lg sm:px-5">
                   <Plus size={18} />

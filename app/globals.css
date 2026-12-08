@@ -481,3 +481,9 @@ textarea {
 .admin-content main[class*="min-h-"] {
   background-color: transparent;
 }
+
+/* Números del panel: todas las cifras con el mismo ancho (columnas alineadas,
+   un 1 no se "pega" al número de al lado). */
+.admin-shell {
+  font-variant-numeric: tabular-nums;
+}
