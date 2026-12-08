@@ -22,6 +22,7 @@ import { CUBA_PROVINCES } from "@/lib/checkout/cuba-provinces";
 import { productMatchesSearch } from "@/lib/utils/search";
 import { getStoreProductsByStoreId } from "@/lib/services/products";
 import { getStoreBySlug } from "@/lib/services/stores";
+import { useStore } from "@/hooks/useStore";
 import CatalogFilters from "@/components/tienda/CatalogFilters";
 import { useCart } from "@/contexts/CartContext";
 import type { Product } from "@/types/cart";
@@ -58,7 +59,10 @@ export default function CategoryClient({ slug, category }: Props) {
 
   const categoryName = decodeURIComponent(category);
   const storeSlug = decodeURIComponent(slug);
-  const needsProvince = storeSlug === "wf-cago" && normalizarTexto(categoryName) === "combos";
+  const { store, loading: storeLoading } = useStore();
+  // Opciones por tienda (Super Admin → Tienda online), solo de la tienda de esta página.
+  const storeOptions = store?.slug === storeSlug ? store : null;
+  const needsProvince = storeOptions?.storefront_combos_by_province === true && normalizarTexto(categoryName) === "combos";
   const tiendaUrl = `/tienda/${storeSlug}`;
 
   useEffect(() => {
@@ -166,7 +170,7 @@ export default function CategoryClient({ slug, category }: Props) {
       </div>
 
       <section className="px-4 pt-4">
-        {storeSlug === "xpress" && isXpressFreshProduct(categoryName) && (
+        {storeOptions?.storefront_fresh_products_notice && isXpressFreshProduct(categoryName) && (
           <p className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-slate-800">{XPRESS_PACKAGING_NOTICE}</p>
         )}
         {needsProvince && (
@@ -183,7 +187,7 @@ export default function CategoryClient({ slug, category }: Props) {
             Entrega solo en el municipio {deliveryMunicipalities[0]}. Domicilio: ${getWfCargoComboDeliveryFee(productosFiltrados, province)} USD por pedido.
           </p>
         )}
-        {needsProvince && !province ? null : loading ? (
+        {needsProvince && !province ? null : loading || storeLoading ? (
           <p className="py-10 text-center text-sm font-semibold text-slate-500">
             Cargando productos...
           </p>

@@ -10,6 +10,7 @@
 ========================================================= */
 
 import Link from "next/link";
+import { useStore } from "@/hooks/useStore";
 import { isXpressFreshProduct, XPRESS_PACKAGING_NOTICE } from "@/lib/shipping/xpress-checkout";
 import {
   ArrowRight,
@@ -124,6 +125,7 @@ export default function CategoryProductsSection({
   onAddToCart,
   storeSlug,
 }: Props) {
+  const { store } = useStore();
 
   if (products.length === 0) return null;
 
@@ -195,7 +197,7 @@ export default function CategoryProductsSection({
               </h2>
 
               <p className="mt-1 max-w-[320px] text-xs font-medium leading-snug text-slate-500 md:text-sm">
-                {storeSlug === "xpress" && isXpressFreshProduct(title) ? XPRESS_PACKAGING_NOTICE : meta.description}
+                {store?.storefront_fresh_products_notice && isXpressFreshProduct(title) ? XPRESS_PACKAGING_NOTICE : meta.description}
               </p>
 
               <div className="mt-2 inline-flex rounded-full bg-white px-3 py-1 text-xs font-black text-slate-600 shadow-sm">

@@ -26,6 +26,10 @@ const STORE_PUBLIC_FIELDS = `
   module_analytics_enabled,
   module_marketing_enabled,
   has_child_agencies,
+  storefront_language_selector,
+  storefront_combos_by_province,
+  storefront_fresh_products_notice,
+  storefront_order_request_mode,
   module_pickups_enabled,
   module_menu_enabled,
   module_lockers_enabled,
@@ -190,6 +194,10 @@ export async function updateStore(
     is_active?: boolean
     has_landing?: boolean
     module_store_enabled?: boolean
+    storefront_language_selector?: boolean
+    storefront_combos_by_province?: boolean
+    storefront_fresh_products_notice?: boolean
+    storefront_order_request_mode?: boolean
     module_shipping_enabled?: boolean
     module_pickups_enabled?: boolean
     module_menu_enabled?: boolean

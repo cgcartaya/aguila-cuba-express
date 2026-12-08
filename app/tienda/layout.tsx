@@ -188,6 +188,7 @@ export default function StoreLayout({ children }: StoreLayoutProps) {
       </main>
     </TiendaSearchProvider>
   );
-  const isDeParis = pathnameStoreSlug === "deparis" || store?.slug === "deparis";
-  return isDeParis ? <DeParisLanguageProvider floatingSelector>{content}</DeParisLanguageProvider> : content;
+  // Opción por tienda (Super Admin → Tienda online): selector de idioma ES/EN.
+  const hasLanguageSelector = store?.storefront_language_selector === true;
+  return hasLanguageSelector ? <DeParisLanguageProvider floatingSelector>{content}</DeParisLanguageProvider> : content;
 }

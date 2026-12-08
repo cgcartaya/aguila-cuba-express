@@ -150,7 +150,7 @@ export default function StoreSlugTiendaPage({ slug: slugProp }: StorePageClientP
     };
   }, [slug, retry]);
 
-  const combosCategory = slug === "wf-cago"
+  const combosCategory = store?.storefront_combos_by_province
     ? categorias.find((category) => category.name.trim().toLowerCase() === "combos")
     : undefined;
   const catalogProducts = useMemo(() => productos.filter(
