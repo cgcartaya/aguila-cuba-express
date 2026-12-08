@@ -62,22 +62,33 @@ export default function BannerMosaic({ banners, fallbacks, primaryColor, seconda
   return (
     <section
       aria-label="Promociones"
-      className="grid grid-cols-2 gap-3 md:grid-cols-3 md:grid-rows-[190px_190px] md:gap-4"
+      className="grid grid-cols-1 gap-3 md:grid-cols-3 md:grid-rows-[190px_190px] md:gap-4"
     >
       {tiles.map(({ slot, banner, fallback, tone }) =>
         banner ? (
           <Link
             key={slot.placement}
             href={resolveHref(banner.button_link)}
-            className={`relative block overflow-hidden rounded-xl bg-slate-100 self-start md:self-auto ${slot.tall ? "aspect-[5/6] md:aspect-auto" : "aspect-[7/4] md:aspect-auto"} ${slot.className}`}
+            className={`relative block overflow-hidden rounded-xl bg-slate-100 ${slot.className}`}
           >
+            {/* Celular: una por fila, imagen completa sin recortar (como Supermarket23). */}
             <Image
               src={banner.image_url || ""}
               alt={banner.title || "Promoción"}
+              width={660}
+              height={slot.tall ? 790 : 380}
+              unoptimized
+              sizes="100vw"
+              className="block h-auto w-full md:hidden"
+            />
+            {/* Computadora: llena su espacio del mosaico. */}
+            <Image
+              src={banner.image_url || ""}
+              alt=""
               fill
               unoptimized
-              sizes="(max-width: 768px) 50vw, 400px"
-              className="object-cover transition-transform duration-500 hover:scale-[1.02]"
+              sizes="400px"
+              className="hidden object-cover transition-transform duration-500 hover:scale-[1.02] md:block"
             />
           </Link>
         ) : fallback ? (
@@ -87,7 +98,7 @@ export default function BannerMosaic({ banners, fallbacks, primaryColor, seconda
             className={`relative flex min-h-[150px] flex-col justify-between overflow-hidden rounded-xl p-3 md:min-h-0 md:p-5 ${slot.className}`}
             style={{ backgroundColor: tone.bg, color: tone.fg }}
           >
-            <p className="relative z-10 max-w-[52%] hyphens-auto text-base font-extrabold leading-tight [overflow-wrap:anywhere] md:max-w-[50%] md:text-lg">
+            <p className="relative z-10 max-w-[60%] hyphens-auto text-base font-extrabold leading-tight [overflow-wrap:anywhere] md:max-w-[50%] md:text-lg">
               {fallback.title}
             </p>
             <span className="relative z-10 inline-flex w-fit items-center rounded-full border border-current px-3 py-1 text-xs font-semibold opacity-90">
@@ -96,7 +107,7 @@ export default function BannerMosaic({ banners, fallbacks, primaryColor, seconda
             {fallback.imageUrl && (
               <div
                 className={`absolute right-3 top-1/2 aspect-square -translate-y-1/2 overflow-hidden rounded-lg bg-white shadow-sm ${
-                  slot.tall ? "w-[44%] md:right-5 md:w-[46%]" : "w-[44%] md:right-4 md:h-[78%] md:w-auto"
+                  slot.tall ? "w-[32%] md:right-5 md:w-[46%]" : "w-[32%] md:right-4 md:h-[78%] md:w-auto"
                 }`}
               >
                 <Image
