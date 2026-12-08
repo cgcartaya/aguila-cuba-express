@@ -35,7 +35,7 @@ export default function HomeFeaturedProducts({
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600">
             <Sparkles size={18} />
           </span>
-          <h2 className="truncate text-xl font-black text-[#061b3a] sm:text-2xl">
+          <h2 className="truncate text-xl font-black text-[var(--store-accent)] sm:text-2xl">
             {title}
           </h2>
         </div>

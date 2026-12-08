@@ -29,7 +29,7 @@ export default function SearchResultsSection({
             Búsqueda activa
           </div>
 
-          <h2 className="mt-3 break-words text-xl font-black leading-tight text-[#061b3a] [overflow-wrap:anywhere] sm:text-2xl">
+          <h2 className="mt-3 break-words text-xl font-black leading-tight text-[var(--store-accent)] [overflow-wrap:anywhere] sm:text-2xl">
             Resultados para “{query}”
           </h2>
 
@@ -52,7 +52,7 @@ export default function SearchResultsSection({
       >
         {products.length === 0 && (
           <div className="rounded-3xl border border-slate-200 bg-white p-8 text-center shadow-sm">
-            <h3 className="text-xl font-black text-[#061b3a]">No encontramos productos</h3>
+            <h3 className="text-xl font-black text-slate-900">No encontramos productos</h3>
             <p className="mt-2 text-sm font-semibold text-slate-500">
               Prueba con otro nombre, marca o categoría.
             </p>

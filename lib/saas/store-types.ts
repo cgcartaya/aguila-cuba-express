@@ -30,6 +30,11 @@ export interface Store {
   module_analytics_enabled?: boolean
   module_marketing_enabled?: boolean
   has_child_agencies?: boolean
+  /** Opciones de la tienda online (antes comprobaciones fijas por slug). */
+  storefront_language_selector?: boolean
+  storefront_combos_by_province?: boolean
+  storefront_fresh_products_notice?: boolean
+  storefront_order_request_mode?: boolean
   module_pickups_enabled: boolean
   module_menu_enabled: boolean
   module_lockers_enabled: boolean

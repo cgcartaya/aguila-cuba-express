@@ -93,6 +93,10 @@ type StoreForm = {
   is_active: boolean
   has_landing: boolean
   module_store_enabled: boolean
+  storefront_language_selector: boolean
+  storefront_combos_by_province: boolean
+  storefront_fresh_products_notice: boolean
+  storefront_order_request_mode: boolean
   module_shipping_enabled: boolean
   module_pickups_enabled: boolean
   module_menu_enabled: boolean
@@ -138,6 +142,10 @@ const EMPTY_FORM: StoreForm = {
   is_active: true,
   has_landing: false,
   module_store_enabled: true,
+  storefront_language_selector: false,
+  storefront_combos_by_province: false,
+  storefront_fresh_products_notice: false,
+  storefront_order_request_mode: false,
   module_shipping_enabled: false,
   module_pickups_enabled: false,
   module_menu_enabled: false,
@@ -380,6 +388,10 @@ export default function EditStorePage() {
         is_active: Boolean(store.is_active),
         has_landing: Boolean(store.has_landing),
         module_store_enabled: store.module_store_enabled !== false,
+        storefront_language_selector: Boolean(store.storefront_language_selector),
+        storefront_combos_by_province: Boolean(store.storefront_combos_by_province),
+        storefront_fresh_products_notice: Boolean(store.storefront_fresh_products_notice),
+        storefront_order_request_mode: Boolean(store.storefront_order_request_mode),
         module_shipping_enabled: Boolean(store.module_shipping_enabled),
         module_pickups_enabled: Boolean(store.module_pickups_enabled),
         module_menu_enabled: Boolean(store.module_menu_enabled),
@@ -521,6 +533,10 @@ export default function EditStorePage() {
         is_active: form.is_active,
         has_landing: form.has_landing,
         module_store_enabled: form.module_store_enabled,
+        storefront_language_selector: form.storefront_language_selector,
+        storefront_combos_by_province: form.storefront_combos_by_province,
+        storefront_fresh_products_notice: form.storefront_fresh_products_notice,
+        storefront_order_request_mode: form.storefront_order_request_mode,
         module_shipping_enabled: form.module_shipping_enabled,
         module_pickups_enabled: form.module_pickups_enabled,
         module_menu_enabled: form.module_menu_enabled,
@@ -670,6 +686,25 @@ export default function EditStorePage() {
                       checked={form.module_store_enabled}
                       onChange={(value) => setValue("module_store_enabled", value)}
                     />
+                    {form.module_store_enabled && (
+                      <div className="grid gap-3 rounded-xl border border-slate-200 p-4">
+                        <p className="text-sm font-semibold">Opciones de la tienda online</p>
+                        {([
+                          ["storefront_language_selector", "Selector de idioma ES/EN", "Botón flotante para cambiar el idioma de la tienda."],
+                          ["storefront_combos_by_province", "Combos por provincia", "La categoría «Combos» pide provincia y muestra solo los combos con entrega allí."],
+                          ["storefront_fresh_products_notice", "Aviso de productos frescos", "Muestra el aviso de empaque en categorías y carrito con productos frescos."],
+                          ["storefront_order_request_mode", "Pedido como solicitud", "El carrito habla de «solicitud» sin pago en línea; la tienda confirma la disponibilidad."],
+                        ] as const).map(([key, label, help]) => (
+                          <div key={key} className="flex items-start justify-between gap-4">
+                            <div className="min-w-0">
+                              <p className="text-sm font-medium text-slate-900">{label}</p>
+                              <p className="text-xs text-slate-500">{help}</p>
+                            </div>
+                            <Toggle label={label} checked={form[key]} onChange={(value) => setValue(key, value)} />
+                          </div>
+                        ))}
+                      </div>
+                    )}
                     <ModuleCard
                       icon={BarChart3}
                       iconClass="bg-indigo-50 text-indigo-700"

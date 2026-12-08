@@ -33,7 +33,7 @@ export default function ProductHeader({
       <div className="mx-auto flex max-w-6xl items-center justify-between">
         <Link
           href={shopPath}
-          className="flex items-center gap-2 rounded-full border px-3 py-2 text-sm font-bold text-[#061b3a]"
+          className="flex items-center gap-2 rounded-full border px-3 py-2 text-sm font-bold text-slate-900"
         >
           <ArrowLeft size={18} />
           <span className="hidden sm:inline">Volver</span>
@@ -60,7 +60,7 @@ export default function ProductHeader({
 
         <Link
           href={`${shopPath}/cart`}
-          className="relative rounded-full border p-2 text-[#061b3a]"
+          className="relative rounded-full border p-2 text-slate-900"
         >
           <ShoppingCart size={22} />
 

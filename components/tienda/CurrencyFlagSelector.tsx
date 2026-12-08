@@ -48,7 +48,7 @@ export default function CurrencyFlagSelector({ className }: CurrencyFlagSelector
                   setOpen(false);
                 }}
                 className={`flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm font-bold transition hover:bg-slate-50 ${
-                  code === currency ? "bg-slate-50 text-[#061b3a]" : "text-slate-600"
+                  code === currency ? "bg-slate-50 text-slate-900" : "text-slate-600"
                 }`}
               >
                 <FlagIcon countryCode={CURRENCIES[code].countryCode} size={20} />

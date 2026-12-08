@@ -88,7 +88,7 @@ export default function StoreCombosPage({ slug: slugProp }: CombosClientProps = 
           TÍTULO
       ===================================================== */}
       <section className="mt-4">
-        <h1 className="text-3xl font-black text-[#061b3a]">
+        <h1 className="text-3xl font-black text-[var(--store-accent)]">
           Combos
         </h1>
 
@@ -115,7 +115,7 @@ export default function StoreCombosPage({ slug: slugProp }: CombosClientProps = 
             <Gift size={32} />
           </div>
 
-          <h2 className="text-xl font-black text-[#061b3a]">
+          <h2 className="text-xl font-black text-[var(--store-accent)]">
             No hay combos disponibles
           </h2>
 

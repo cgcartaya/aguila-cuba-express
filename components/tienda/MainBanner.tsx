@@ -170,7 +170,7 @@ export default function MainBanner({ storeId, storeSlug }: MainBannerProps) {
           <button
             type="button"
             onClick={scrollPrev}
-            className="absolute left-3 top-1/2 z-20 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-[#061b3a] shadow-md backdrop-blur md:flex"
+            className="absolute left-3 top-1/2 z-20 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-slate-900 shadow-md backdrop-blur md:flex"
             aria-label="Banner anterior"
           >
             <ChevronLeft size={20} />
@@ -179,7 +179,7 @@ export default function MainBanner({ storeId, storeSlug }: MainBannerProps) {
           <button
             type="button"
             onClick={scrollNext}
-            className="absolute right-3 top-1/2 z-20 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-[#061b3a] shadow-md backdrop-blur md:flex"
+            className="absolute right-3 top-1/2 z-20 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-slate-900 shadow-md backdrop-blur md:flex"
             aria-label="Siguiente banner"
           >
             <ChevronRight size={20} />
@@ -193,7 +193,7 @@ export default function MainBanner({ storeId, storeSlug }: MainBannerProps) {
                 onClick={() => emblaApi?.scrollTo(index)}
                 aria-label={`Ir al banner ${index + 1}`}
                 className={`h-2 rounded-full transition-all ${
-                  selectedIndex === index ? "w-6 bg-red-600" : "w-2 bg-white/85"
+                  selectedIndex === index ? "w-6 bg-[var(--store-accent)]" : "w-2 bg-white/85"
                 }`}
               />
             ))}

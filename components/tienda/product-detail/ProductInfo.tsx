@@ -85,7 +85,7 @@ export default function ProductInfo({
 
       <div className="mt-4">
         <div className="flex flex-wrap items-baseline gap-3">
-          <p className="text-3xl font-black text-red-600">
+          <p className="text-3xl font-black text-[var(--store-accent)]">
             <Price usd={effectivePrice} />
           </p>
 
@@ -227,7 +227,7 @@ export default function ProductInfo({
         type="button"
         disabled={!hasStock}
         onClick={onAddToCart}
-        className="mt-6 flex w-full items-center justify-center gap-2 rounded-2xl bg-[#061b3a] px-5 py-4 text-base font-black text-white transition hover:bg-[#0b2d61] disabled:bg-slate-300"
+        className="mt-6 flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--store-accent)] px-5 py-4 text-base font-black text-white transition hover:brightness-90 disabled:bg-slate-300"
       >
         <ShoppingCart size={20} />
 

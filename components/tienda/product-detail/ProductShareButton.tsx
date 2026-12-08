@@ -115,7 +115,7 @@ export default function ProductShareButton({
       <button
         type="button"
         onClick={() => setIsOpen(true)}
-        className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-[#061b3a] bg-white px-5 py-3.5 text-sm font-black text-[#061b3a] transition hover:bg-slate-50"
+        className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-[var(--store-accent)] bg-white px-5 py-3.5 text-sm font-black text-[var(--store-accent)] transition hover:bg-slate-50"
       >
         <Share2 size={19} />
         Compartir {itemType}
@@ -140,7 +140,7 @@ export default function ProductShareButton({
                 <p className="text-xs font-black uppercase tracking-wider text-red-600">
                   Compartir
                 </p>
-                <h2 id="share-product-title" className="mt-1 text-xl font-black text-[#061b3a]">
+                <h2 id="share-product-title" className="mt-1 text-xl font-black text-[var(--store-accent)]">
                   {productName}
                 </h2>
               </div>
@@ -178,7 +178,7 @@ export default function ProductShareButton({
             <button
               type="button"
               onClick={shareWithDevice}
-              className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-[#061b3a] px-4 py-3.5 text-sm font-black text-white hover:bg-[#0b2d61]"
+              className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--store-accent)] px-4 py-3.5 text-sm font-black text-white hover:brightness-90"
             >
               <Share2 size={18} />
               Más opciones para compartir

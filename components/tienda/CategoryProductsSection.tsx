@@ -10,6 +10,7 @@
 ========================================================= */
 
 import Link from "next/link";
+import { useStore } from "@/hooks/useStore";
 import { isXpressFreshProduct, XPRESS_PACKAGING_NOTICE } from "@/lib/shipping/xpress-checkout";
 import {
   ArrowRight,
@@ -124,6 +125,7 @@ export default function CategoryProductsSection({
   onAddToCart,
   storeSlug,
 }: Props) {
+  const { store } = useStore();
 
   if (products.length === 0) return null;
 
@@ -190,12 +192,12 @@ export default function CategoryProductsSection({
             </div>
 
             <div>
-              <h2 className="text-2xl font-black text-[#061b3a] md:text-3xl">
+              <h2 className="text-2xl font-black text-[var(--store-accent)] md:text-3xl">
                 {title}
               </h2>
 
               <p className="mt-1 max-w-[320px] text-xs font-medium leading-snug text-slate-500 md:text-sm">
-                {storeSlug === "xpress" && isXpressFreshProduct(title) ? XPRESS_PACKAGING_NOTICE : meta.description}
+                {store?.storefront_fresh_products_notice && isXpressFreshProduct(title) ? XPRESS_PACKAGING_NOTICE : meta.description}
               </p>
 
               <div className="mt-2 inline-flex rounded-full bg-white px-3 py-1 text-xs font-black text-slate-600 shadow-sm">
@@ -206,7 +208,7 @@ export default function CategoryProductsSection({
 
           <Link
             href={categoryUrl}
-            className="relative z-20 flex shrink-0 items-center gap-2 text-sm font-black text-red-600 hover:text-red-700"
+            className="relative z-20 flex shrink-0 items-center gap-2 text-sm font-black text-[var(--store-accent)] hover:brightness-90"
             style={categoryColor ? { color: categoryColor } : undefined}
           >
             Ver todos

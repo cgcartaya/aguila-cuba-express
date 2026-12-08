@@ -193,7 +193,7 @@ export default function SharedCartPageClient() {
             </h1>
             <Link
               href={storeBaseUrl}
-              className="mt-6 inline-flex items-center gap-2 rounded-xl bg-red-600 px-6 py-3 font-black text-white transition hover:bg-red-700"
+              className="mt-6 inline-flex items-center gap-2 rounded-xl bg-[var(--store-accent)] px-6 py-3 font-black text-white transition hover:brightness-90"
             >
               Ir a la tienda
             </Link>
@@ -207,7 +207,7 @@ export default function SharedCartPageClient() {
               </span>
             </div>
 
-            <h1 className="text-3xl font-black text-[#0B1F4D]">
+            <h1 className="text-3xl font-black text-[var(--store-accent)]">
               {totalUnits} {totalUnits === 1 ? "producto" : "productos"}
             </h1>
 
@@ -240,7 +240,7 @@ export default function SharedCartPageClient() {
                       )}
                       {item.type === "combo" ? "Combo" : "Producto"}
                     </div>
-                    <p className="truncate font-bold text-[#0B1F4D]">
+                    <p className="truncate font-bold text-slate-900">
                       {item.name}
                     </p>
                     <p className="text-sm font-semibold text-slate-500">
@@ -248,7 +248,7 @@ export default function SharedCartPageClient() {
                     </p>
                   </div>
 
-                  <p className="flex-shrink-0 font-black text-[#0B1F4D]">
+                  <p className="flex-shrink-0 font-black text-[var(--store-accent)]">
                     <Price usd={Number(item.price) * item.quantity} />
                   </p>
                 </article>
@@ -257,7 +257,7 @@ export default function SharedCartPageClient() {
 
             <div className="mt-5 flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <span className="font-bold text-slate-500">Total</span>
-              <span className="text-xl font-black text-[#0B1F4D]">
+              <span className="text-xl font-black text-[var(--store-accent)]">
                 <Price usd={total} showUsdReference />
               </span>
             </div>
@@ -280,7 +280,7 @@ export default function SharedCartPageClient() {
                 type="button"
                 onClick={addAllToCart}
                 disabled={adding}
-                className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-red-600 px-6 py-4 font-black text-white shadow-lg shadow-red-900/20 transition hover:bg-red-700 disabled:opacity-60"
+                className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--store-accent)] px-6 py-4 font-black text-white shadow-lg shadow-slate-900/15 transition hover:brightness-90 disabled:opacity-60"
               >
                 {adding ? (
                   <Loader2 className="animate-spin" size={18} />
@@ -294,7 +294,7 @@ export default function SharedCartPageClient() {
             {skippedItems.length > 0 && (
               <Link
                 href={`${storeBaseUrl}/cart`}
-                className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-6 py-3 font-bold text-[#0B1F4D] hover:bg-slate-50"
+                className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-6 py-3 font-bold text-slate-900 hover:bg-slate-50"
               >
                 Ver mi carrito
               </Link>

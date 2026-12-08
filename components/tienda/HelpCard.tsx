@@ -28,7 +28,7 @@ export default function HelpCard({ storeName, whatsapp }: HelpCardProps) {
   );
 
   return (
-    <section className="mt-5 rounded-2xl bg-[#061b3a] px-4 py-3 text-white">
+    <section className="mt-5 rounded-2xl bg-[var(--store-accent)] px-4 py-3 text-white">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="text-3xl">🟢</div>
@@ -48,7 +48,7 @@ export default function HelpCard({ storeName, whatsapp }: HelpCardProps) {
           href={`https://wa.me/${cleanPhone}?text=${message}`}
           target="_blank"
           rel="noopener noreferrer"
-          className="rounded-xl bg-white px-4 py-2 text-sm font-black text-[#061b3a]"
+          className="rounded-xl bg-white px-4 py-2 text-sm font-black text-slate-900"
         >
           Ayuda
         </a>

@@ -71,6 +71,8 @@ export default function CartPageClient() {
   const [sharing, setSharing] = useState(false);
 
   const isDefaultStore = store?.slug === "aguila";
+  // Opción por tienda: pedido como "solicitud" sin pago en línea.
+  const requestMode = store?.storefront_order_request_mode === true;
   const storeBaseUrl =
     store?.slug && !isDefaultStore ? `/tienda/${store.slug}` : "/tienda";
   const checkoutUrl =
@@ -242,7 +244,7 @@ export default function CartPageClient() {
   }
 
   return (
-    <main className="min-h-screen bg-[#f5f7fb] px-4 pb-[calc(9rem+env(safe-area-inset-bottom))] pt-6 text-[#061b3a] sm:pt-8 lg:pb-8">
+    <main className="min-h-screen bg-[#f5f7fb] px-4 pb-[calc(9rem+env(safe-area-inset-bottom))] pt-6 text-slate-900 sm:pt-8 lg:pb-8">
       <div className="mx-auto max-w-6xl">
         <div className="mx-auto mb-8 flex max-w-xl items-center justify-between">
           {[
@@ -257,7 +259,7 @@ export default function CartPageClient() {
                   <span
                     className={`flex h-10 w-10 items-center justify-center rounded-full border shadow-sm ${
                       step.active
-                        ? "border-blue-600 bg-blue-600 text-white"
+                        ? "border-[var(--store-accent)] bg-[var(--store-accent)] text-white"
                         : "border-slate-200 bg-white text-slate-400"
                     }`}
                   >
@@ -308,7 +310,7 @@ export default function CartPageClient() {
             </p>
             <Link
               href={storeBaseUrl}
-              className="mt-6 inline-flex items-center gap-2 rounded-xl bg-red-600 px-6 py-3 font-black text-white transition hover:bg-red-700"
+              className="mt-6 inline-flex items-center gap-2 rounded-xl bg-[var(--store-accent)] px-6 py-3 font-black text-white transition hover:brightness-90"
             >
               Ir a la tienda <ArrowRight size={17} />
             </Link>
@@ -343,7 +345,7 @@ export default function CartPageClient() {
                 </div>
               </div>
 
-              {store?.slug === "xpress" && cart.some((item) => isXpressFreshProduct(item.category)) && (
+              {store?.storefront_fresh_products_notice && cart.some((item) => isXpressFreshProduct(item.category)) && (
                 <p className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-slate-800">{XPRESS_PACKAGING_NOTICE}</p>
               )}
               <section className="mt-5 space-y-3">
@@ -483,7 +485,7 @@ export default function CartPageClient() {
                       <button
                         type="button"
                         onClick={() => scrollRecommendations("left")}
-                        className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-[#061b3a] shadow-sm transition hover:border-blue-300 hover:bg-blue-50"
+                        className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-900 shadow-sm transition hover:border-blue-300 hover:bg-blue-50"
                         aria-label="Ver productos anteriores"
                       >
                         <ChevronLeft size={18} />
@@ -491,7 +493,7 @@ export default function CartPageClient() {
                       <button
                         type="button"
                         onClick={() => scrollRecommendations("right")}
-                        className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-[#061b3a] shadow-sm transition hover:border-blue-300 hover:bg-blue-50"
+                        className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-900 shadow-sm transition hover:border-blue-300 hover:bg-blue-50"
                         aria-label="Ver más productos"
                       >
                         <ChevronRight size={18} />
@@ -528,7 +530,7 @@ export default function CartPageClient() {
                             <button
                               type="button"
                               onClick={() => handleAddRecommendation(product)}
-                              className="flex h-9 w-9 items-center justify-center rounded-full bg-red-600 text-white transition hover:bg-red-700 active:scale-95"
+                              className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--store-accent)] text-white transition hover:brightness-90 active:scale-95"
                               aria-label={`Agregar ${product.name}`}
                             >
                               <Plus size={18} />
@@ -543,13 +545,13 @@ export default function CartPageClient() {
 
               <Link
                 href={storeBaseUrl}
-                className="mt-7 inline-flex items-center gap-2 rounded-xl border-2 border-blue-600 bg-white px-5 py-3 text-sm font-black text-blue-700 transition hover:bg-blue-50"
+                className="mt-7 inline-flex items-center gap-2 rounded-xl border-2 border-[var(--store-accent)] bg-white px-5 py-3 text-sm font-black text-[var(--store-accent)] transition hover:bg-[var(--store-accent-soft)]"
               >
                 <ArrowLeft size={16} /> Seguir comprando
               </Link>
             </div>
 
-            <aside className="hidden rounded-3xl bg-[#061b3a] p-6 text-white shadow-xl lg:sticky lg:top-24 lg:block">
+            <aside className="hidden rounded-3xl bg-[var(--store-accent)] p-6 text-white shadow-xl lg:sticky lg:top-24 lg:block">
               <h2 className="text-2xl font-black">Resumen del pedido</h2>
               <div className="mt-6 space-y-4 text-sm">
                 <div className="flex items-center justify-between gap-4">
@@ -559,7 +561,7 @@ export default function CartPageClient() {
                 <div className="flex items-start justify-between gap-5">
                   <span className="text-white/65">Entrega</span>
                   <span className="max-w-[190px] text-right text-xs font-semibold text-white/75">
-                    {store?.slug === "lym" ? "Se coordina al confirmar la solicitud" : "Se coordina después del pago"}
+                    {requestMode ? "Se coordina al confirmar la solicitud" : "Se coordina después del pago"}
                   </span>
                 </div>
               </div>
@@ -577,18 +579,18 @@ export default function CartPageClient() {
 
               <Link
                 href={checkoutUrl}
-                className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-red-600 px-5 py-4 text-center font-black text-white shadow-lg shadow-red-950/20 transition hover:bg-red-700"
+                className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--store-accent)] px-5 py-4 text-center font-black text-white shadow-lg shadow-slate-900/15 transition hover:brightness-90"
               >
-                {store?.slug === "lym" ? "Continuar con la solicitud" : "Continuar con el pedido"} <ArrowRight size={18} />
+                {requestMode ? "Continuar con la solicitud" : "Continuar con el pedido"} <ArrowRight size={18} />
               </Link>
 
               <div className="mt-6 space-y-3 border-t border-white/15 pt-5 text-sm font-semibold text-white/85">
-                <p className="flex items-center gap-3"><ShieldCheck size={18} /> {store?.slug === "lym" ? "Solicitud sin pago en línea" : "Pago seguro"}</p>
-                <p className="flex items-center gap-3"><Truck size={18} /> {store?.slug === "lym" ? "Entrega sujeta a confirmación" : "Entrega coordinada después del pago"}</p>
+                <p className="flex items-center gap-3"><ShieldCheck size={18} /> {requestMode ? "Solicitud sin pago en línea" : "Pago seguro"}</p>
+                <p className="flex items-center gap-3"><Truck size={18} /> {requestMode ? "Entrega sujeta a confirmación" : "Entrega coordinada después del pago"}</p>
                 <p className="flex items-center gap-3"><CheckCircle2 size={18} /> Confirmación antes de finalizar</p>
               </div>
               <p className="mt-5 text-xs leading-5 text-white/50">
-                {store?.slug === "lym" ? "La tienda confirmará la disponibilidad antes de registrar la venta." : "Podrás revisar los datos antes de completar la compra."}
+                {requestMode ? "La tienda confirmará la disponibilidad antes de registrar la venta." : "Podrás revisar los datos antes de completar la compra."}
               </p>
             </aside>
 
@@ -602,7 +604,7 @@ export default function CartPageClient() {
                 </div>
                 <Link
                   href={checkoutUrl}
-                  className="flex min-h-12 touch-manipulation select-none items-center justify-center gap-2 rounded-xl bg-red-600 px-5 py-3 text-sm font-black text-white shadow-lg transition active:scale-[0.98]"
+                  className="flex min-h-12 touch-manipulation select-none items-center justify-center gap-2 rounded-xl bg-[var(--store-accent)] px-5 py-3 text-sm font-black text-white shadow-lg transition active:scale-[0.98]"
                 >
                   Continuar <ArrowRight size={17} />
                 </Link>

@@ -125,7 +125,7 @@ export default function ProductCard({
 
       <div className="flex flex-1 flex-col p-3 pt-1">
         <Link href={productUrl}>
-          <h3 className="line-clamp-2 min-h-[38px] text-sm font-black leading-tight text-[#061b3a]">
+          <h3 className="line-clamp-2 min-h-[38px] text-sm font-black leading-tight text-slate-900">
             {product.name}
           </h3>
         </Link>
@@ -152,7 +152,7 @@ export default function ProductCard({
 
         <div className="mt-auto pt-2">
           <div className="flex flex-wrap items-baseline gap-2">
-            <p className="text-lg font-black text-[#061b3a]">
+            <p className="text-lg font-black text-[var(--store-accent)]">
               <Price usd={effectivePrice} />
             </p>
 
@@ -195,7 +195,7 @@ export default function ProductCard({
           <button
             type="button"
             onClick={handleAddToCart}
-            className="mt-2 w-full rounded-xl bg-red-600 py-2 text-sm font-black text-white transition hover:bg-red-700"
+            className="mt-2 w-full rounded-xl bg-[var(--store-accent)] py-2 text-sm font-black text-white transition hover:brightness-90"
           >
             Agregar
           </button>
@@ -217,7 +217,7 @@ export default function ProductCard({
               type="button"
               onClick={() => increaseQuantity(cartItemId)}
               disabled={quantity >= maxAllowed}
-              className="flex h-8 w-8 items-center justify-center rounded-lg bg-red-600 text-white shadow-sm transition hover:bg-red-700 disabled:bg-slate-300"
+              className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--store-accent)] text-white shadow-sm transition hover:brightness-90 disabled:bg-slate-300"
             >
               <Plus size={16} />
             </button>

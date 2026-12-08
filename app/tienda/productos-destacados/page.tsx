@@ -75,7 +75,7 @@ export default function TiendaProductosPage() {
   return (
     <section className="pt-5">
       <div className="mb-4">
-        <h1 className="text-3xl font-black text-[#061b3a]">
+        <h1 className="text-3xl font-black text-[var(--store-accent)]">
           Todos los productos
         </h1>
 

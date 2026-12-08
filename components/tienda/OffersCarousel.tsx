@@ -27,11 +27,11 @@ export default function OffersCarousel({ ofertas }: OffersCarouselProps) {
     <section id="ofertas" className="mt-8">
       {/* HEADER */}
       <div className="mb-4 flex items-center justify-between">
-        <h2 className="text-2xl font-black text-[#061b3a]">
+        <h2 className="text-2xl font-black text-[var(--store-accent)]">
           Ofertas de la semana
         </h2>
 
-        <button className="text-sm font-black text-[#061b3a]">
+        <button className="text-sm font-black text-slate-900">
           Ver todas ❯
         </button>
       </div>
@@ -61,7 +61,7 @@ export default function OffersCarousel({ ofertas }: OffersCarouselProps) {
 
             {/* CONTENIDO */}
             <div className="p-4 pt-1">
-              <h3 className="line-clamp-2 min-h-[44px] text-base font-black leading-tight text-[#061b3a]">
+              <h3 className="line-clamp-2 min-h-[44px] text-base font-black leading-tight text-slate-900">
                 {producto.nombre}
               </h3>
 
@@ -71,7 +71,7 @@ export default function OffersCarousel({ ofertas }: OffersCarouselProps) {
                   ${producto.precioAntes}
                 </span>
 
-                <span className="text-xl font-black text-[#061b3a]">
+                <span className="text-xl font-black text-[var(--store-accent)]">
                   ${producto.precio}
                 </span>
               </div>

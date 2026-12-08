@@ -203,7 +203,7 @@ export default function ComboDetailPage({ slug: slugProp, comboId: comboIdProp }
 
   if (loading) {
     return (
-      <main className="min-h-screen bg-slate-50 px-4 py-6 text-[#061b3a]">
+      <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-900">
         <div className="mx-auto max-w-6xl rounded-3xl bg-white p-8 text-center text-sm font-semibold text-slate-500 shadow-sm">
           Cargando combo...
         </div>
@@ -213,7 +213,7 @@ export default function ComboDetailPage({ slug: slugProp, comboId: comboIdProp }
 
   if (!combo) {
     return (
-      <main className="min-h-screen bg-slate-50 px-4 py-6 text-[#061b3a]">
+      <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-900">
         <div className="mx-auto max-w-6xl rounded-3xl bg-white p-8 text-center shadow-sm">
           <h1 className="text-2xl font-black">Combo no encontrado</h1>
 
@@ -223,7 +223,7 @@ export default function ComboDetailPage({ slug: slugProp, comboId: comboIdProp }
 
           <Link
             href={backHref}
-            className="mt-5 inline-flex items-center justify-center gap-2 rounded-2xl bg-[#061b3a] px-5 py-3 text-sm font-black text-white"
+            className="mt-5 inline-flex items-center justify-center gap-2 rounded-2xl bg-[var(--store-accent)] px-5 py-3 text-sm font-black text-white"
           >
             <ArrowLeft size={18} />
             Volver a la tienda
@@ -234,11 +234,11 @@ export default function ComboDetailPage({ slug: slugProp, comboId: comboIdProp }
   }
 
   return (
-    <main className="min-h-screen bg-slate-50 px-4 py-6 text-[#061b3a]">
+    <main className="min-h-screen bg-slate-50 px-4 py-6 text-slate-900">
       <div className="mx-auto max-w-6xl">
         <Link
           href={backHref}
-          className="mb-5 inline-flex items-center gap-2 text-sm font-black text-slate-500 transition hover:text-[#061b3a]"
+          className="mb-5 inline-flex items-center gap-2 text-sm font-black text-slate-500 transition hover:text-slate-900"
         >
           <ArrowLeft size={18} />
           Volver a la tienda
@@ -286,7 +286,7 @@ export default function ComboDetailPage({ slug: slugProp, comboId: comboIdProp }
                   Precio combo
                 </span>
 
-                <span className="text-3xl font-black text-red-600">
+                <span className="text-3xl font-black text-[var(--store-accent)]">
                   <Price usd={comboPrice} />
                 </span>
               </div>
@@ -301,7 +301,7 @@ export default function ComboDetailPage({ slug: slugProp, comboId: comboIdProp }
             <button
               type="button"
               onClick={handleAddCombo}
-              className="mt-5 inline-flex items-center justify-center gap-2 rounded-2xl bg-red-600 px-5 py-3 text-sm font-black text-white shadow-sm transition hover:bg-red-700"
+              className="mt-5 inline-flex items-center justify-center gap-2 rounded-2xl bg-[var(--store-accent)] px-5 py-3 text-sm font-black text-white shadow-sm transition hover:brightness-90"
             >
               <ShoppingCart size={18} />
               {justAdded ? "¡Combo agregado!" : "Agregar combo al carrito"}
