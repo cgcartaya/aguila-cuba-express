@@ -53,7 +53,6 @@ import {
   getOriginalCartItemId,
 } from "@/lib/utils/checkout";
 
-const YOYO_SLUG = "yoyo-envios";
 
 const initialForm: CheckoutForm = {
   name: "",
@@ -154,8 +153,11 @@ export default function CheckoutPage() {
   const { cart, clearCart, addToCart, syncInventory } = useCart();
   const { store } = useStore();
 
-  const isYoyo = store?.slug === YOYO_SLUG;
-  const isWfCargo = store?.slug === "wf-cago";
+  // Opciones del checkout por tienda (antes comprobaciones fijas por slug).
+  const isYoyo = store?.checkout_local_delivery_choice === true;
+  const isWfCargo = store?.checkout_boxes_and_combos === true;
+  const freshExpress = store?.checkout_fresh_express === true;
+  const requestMode = store?.storefront_order_request_mode === true;
   const [checkoutRuleMap, setCheckoutRuleMap] = useState<Record<string, {
     minimum_order_exempt: boolean;
     delivery_included: boolean;
@@ -198,7 +200,7 @@ export default function CheckoutPage() {
     }
   }, [isWfCargo, loadingCheckout, checkoutSettings?.blocks.customer]);
   const shippingItems = useMemo(() => cart.map(item => ({ item_type: item.type, product_id: item.type === "product" ? getOriginalCartItemId(item.id) : null, combo_id: item.type === "combo" ? getOriginalCartItemId(item.id) : null, quantity: item.quantity })), [cart]);
-  const freshExpressRequired = store?.slug === "xpress" && cart.some((item) =>
+  const freshExpressRequired = freshExpress && cart.some((item) =>
     item.type === "combo"
       ? freshComboIds.includes(getOriginalCartItemId(item.id))
       : isXpressFreshProduct(checkoutRuleMap[getOriginalCartItemId(item.id)]?.category ?? item.category)
@@ -267,7 +269,7 @@ export default function CheckoutPage() {
 
         const activeZones = zonesResponse.data || [];
         setZones(activeZones);
-        if (store.slug !== "wf-cago") setForm((current) => alignDeliveryProvince(current, activeZones));
+        if (!store.checkout_boxes_and_combos) setForm((current) => alignDeliveryProvince(current, activeZones));
         setBusinessWhatsapp(
           normalizeStoreWhatsapp(storeSettingsResponse.data?.whatsapp) || ""
         );
@@ -301,7 +303,7 @@ export default function CheckoutPage() {
     }
 
     void loadCheckoutData();
-  }, [store?.id]);
+  }, [store?.id, store?.checkout_boxes_and_combos]);
 
   // Recupera el formulario si el cliente volvió a la tienda para agregar
   // productos. Caduca en 24 horas y está separado por tienda.
@@ -321,7 +323,7 @@ export default function CheckoutPage() {
         if (fresh) {
           if (draft.form) setForm((current) => {
             const restored = { ...current, ...draft.form };
-            return store.slug === "wf-cago" ? restored : alignDeliveryProvince(restored, zones);
+            return store.checkout_boxes_and_combos ? restored : alignDeliveryProvince(restored, zones);
           });
           if (draft.step === 1 || draft.step === 2 || draft.step === 3) setStep(draft.step);
           if (draft.method === "cuba" || draft.method === "delivery") setMethod(draft.method);
@@ -335,7 +337,7 @@ export default function CheckoutPage() {
     } finally {
       setDraftReady(true);
     }
-  }, [cardPaymentAvailable, draftReady, loadingCheckout, store?.slug, zones]);
+  }, [cardPaymentAvailable, draftReady, loadingCheckout, store?.slug, store?.checkout_boxes_and_combos, zones]);
 
   // Guarda los datos después de cada cambio. sessionStorage permite ir y
   // volver dentro de la misma pestaña sin dejar datos personales permanentes.
@@ -467,7 +469,7 @@ export default function CheckoutPage() {
 
   useEffect(() => {
     let cancelled = false;
-    if (store?.slug !== "xpress") return;
+    if (!freshExpress) return;
     const comboIds = cart.filter((item) => item.type === "combo").map((item) => getOriginalCartItemId(item.id));
     if (comboIds.length === 0) return;
 
@@ -489,7 +491,7 @@ export default function CheckoutPage() {
 
     void loadFreshCombos();
     return () => { cancelled = true; };
-  }, [store?.slug, cart]);
+  }, [freshExpress, cart]);
 
   const checkoutCart = useMemo(() => cart.map((item) => {
     if (item.type !== "product") return item;
@@ -575,7 +577,7 @@ export default function CheckoutPage() {
     };
   }, [wfComboDelivery, wfComboDeliveryFee, productShipping.enabled, productShipping.quote, cart, checkoutSettings, cubaTotals, form.delivery_quoted_fee, isYoyo, method, usesDistanceDelivery]);
 
-  const managementFee = customerManagementFee(store?.slug, freshExpressRequired);
+  const managementFee = customerManagementFee(freshExpress, freshExpressRequired);
   const discountAmount = Math.min(appliedDiscount?.discountAmount || 0, totals.finalTotal);
   const finalTotalWithDiscount = Math.max(totals.finalTotal - discountAmount, 0) + managementFee;
 
@@ -1165,7 +1167,7 @@ ${orderUrl}`);
     }
   }
 
-  if (store?.slug === "lym") return <LymCheckout storeId={store.id} whatsapp={businessWhatsapp} />;
+  if (requestMode && store) return <LymCheckout storeId={store.id} whatsapp={businessWhatsapp} />;
 
   const settings = checkoutSettings || (store?.id ? createDefaultCheckoutSettings(store.id) : null);
   const showRecipient = usesDistanceDelivery
@@ -1344,7 +1346,7 @@ ${orderUrl}`);
                   onRemoveDiscount={removeDiscount}
                   showCoupon={showCoupon}
                   showDelivery={!boxProductsOnly && (productShipping.enabled || showDelivery)}
-                  deliveryLabel={wfComboDelivery ? "Domicilio" : productShipping.enabled ? (store?.slug === "xpress" ? "Envío por peso + delivery" : "Envío por peso") : "Delivery"}
+                  deliveryLabel={wfComboDelivery ? "Domicilio" : productShipping.enabled ? (freshExpress ? "Envío por peso + delivery" : "Envío por peso") : "Delivery"}
                   deliveryRequiresZone={!isWfCargo && !productShipping.enabled && method === "cuba"}
                   deliveryPendingMessage={productShipping.enabled && !productShipping.ready
                     ? productShipping.error ? "Tarifa no disponible"

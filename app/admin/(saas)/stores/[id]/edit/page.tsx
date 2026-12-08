@@ -97,6 +97,10 @@ type StoreForm = {
   storefront_combos_by_province: boolean
   storefront_fresh_products_notice: boolean
   storefront_order_request_mode: boolean
+  checkout_local_delivery_choice: boolean
+  checkout_boxes_and_combos: boolean
+  checkout_square_card_surcharge: boolean
+  checkout_fresh_express: boolean
   module_shipping_enabled: boolean
   module_pickups_enabled: boolean
   module_menu_enabled: boolean
@@ -146,6 +150,10 @@ const EMPTY_FORM: StoreForm = {
   storefront_combos_by_province: false,
   storefront_fresh_products_notice: false,
   storefront_order_request_mode: false,
+  checkout_local_delivery_choice: false,
+  checkout_boxes_and_combos: false,
+  checkout_square_card_surcharge: true,
+  checkout_fresh_express: false,
   module_shipping_enabled: false,
   module_pickups_enabled: false,
   module_menu_enabled: false,
@@ -392,6 +400,10 @@ export default function EditStorePage() {
         storefront_combos_by_province: Boolean(store.storefront_combos_by_province),
         storefront_fresh_products_notice: Boolean(store.storefront_fresh_products_notice),
         storefront_order_request_mode: Boolean(store.storefront_order_request_mode),
+        checkout_local_delivery_choice: Boolean(store.checkout_local_delivery_choice),
+        checkout_boxes_and_combos: Boolean(store.checkout_boxes_and_combos),
+        checkout_square_card_surcharge: store.checkout_square_card_surcharge !== false,
+        checkout_fresh_express: Boolean(store.checkout_fresh_express),
         module_shipping_enabled: Boolean(store.module_shipping_enabled),
         module_pickups_enabled: Boolean(store.module_pickups_enabled),
         module_menu_enabled: Boolean(store.module_menu_enabled),
@@ -537,6 +549,10 @@ export default function EditStorePage() {
         storefront_combos_by_province: form.storefront_combos_by_province,
         storefront_fresh_products_notice: form.storefront_fresh_products_notice,
         storefront_order_request_mode: form.storefront_order_request_mode,
+        checkout_local_delivery_choice: form.checkout_local_delivery_choice,
+        checkout_boxes_and_combos: form.checkout_boxes_and_combos,
+        checkout_square_card_surcharge: form.checkout_square_card_surcharge,
+        checkout_fresh_express: form.checkout_fresh_express,
         module_shipping_enabled: form.module_shipping_enabled,
         module_pickups_enabled: form.module_pickups_enabled,
         module_menu_enabled: form.module_menu_enabled,
@@ -693,7 +709,11 @@ export default function EditStorePage() {
                           ["storefront_language_selector", "Selector de idioma ES/EN", "Botón flotante para cambiar el idioma de la tienda."],
                           ["storefront_combos_by_province", "Combos por provincia", "La categoría «Combos» pide provincia y muestra solo los combos con entrega allí."],
                           ["storefront_fresh_products_notice", "Aviso de productos frescos", "Muestra el aviso de empaque en categorías y carrito con productos frescos."],
-                          ["storefront_order_request_mode", "Pedido como solicitud", "El carrito habla de «solicitud» sin pago en línea; la tienda confirma la disponibilidad."],
+                          ["storefront_order_request_mode", "Pedido como solicitud", "Carrito y checkout de solicitud sin pago en línea (sistema de solicitudes de LyM); la tienda confirma la disponibilidad."],
+                          ["checkout_local_delivery_choice", "Checkout: entrega local o envío a Cuba", "El cliente elige entre entrega local (con tarifa del checkout) y envío a Cuba."],
+                          ["checkout_boxes_and_combos", "Checkout: cajas y combos por provincia", "Productos para completar caja y combos con domicilio por provincia/municipio; datos del cliente obligatorios."],
+                          ["checkout_square_card_surcharge", "Checkout: recargo por tarjeta con Square", "Apagado: los pagos con Square no llevan el recargo por tarjeta."],
+                          ["checkout_fresh_express", "Checkout: envío Express de frescos", "Tarifas Express, envío de frutas frescas y cargos de gestión."],
                         ] as const).map(([key, label, help]) => (
                           <div key={key} className="flex items-start justify-between gap-4">
                             <div className="min-w-0">

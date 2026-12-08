@@ -67,7 +67,6 @@ import {
 
 // Vercel Pro: allow headroom for DB/storage/network work without applying a global timeout.
 export const maxDuration = 60;
-const YOYO_SLUG = "yoyo-envios";
 
 const clean = (value: unknown, max = 300) =>
   String(value ?? "").trim().slice(0, max);
@@ -224,7 +223,7 @@ export async function POST(request: Request) {
     const { data: store, error: storeError } = await supabaseAdmin
       .from("stores")
       .select(
-        "id, name, slug, is_active, module_store_enabled, platform_fee_enabled, platform_fee_percent, platform_order_fixed_fee, active_payment_provider"
+        "id, name, slug, is_active, module_store_enabled, platform_fee_enabled, platform_fee_percent, platform_order_fixed_fee, active_payment_provider, storefront_order_request_mode, checkout_local_delivery_choice, checkout_boxes_and_combos, checkout_fresh_express"
       )
       .eq("id", storeId)
       .maybeSingle();
@@ -238,7 +237,8 @@ export async function POST(request: Request) {
       return fail("Esta tienda no está disponible.", 404);
     }
 
-    if (store.slug === "lym") return createLymRequest(storeId, body as unknown as Record<string, unknown>);
+    // Opciones del checkout por tienda (antes comprobaciones fijas por slug).
+    if (store.storefront_order_request_mode === true) return createLymRequest(storeId, body as unknown as Record<string, unknown>);
 
     // La obligatoriedad del comprador se decide con la configuración guardada
     // de esta tienda, nunca con un indicador enviado desde el navegador.
@@ -248,7 +248,7 @@ export async function POST(request: Request) {
       .eq("store_id", storeId)
       .maybeSingle();
     if (checkoutConfigError) return fail("No se pudo validar la configuración del checkout.", 500);
-    const isWfCargo = store.slug === "wf-cago";
+    const isWfCargo = store.checkout_boxes_and_combos === true;
     const customerRequired = isWfCargo || checkoutConfig?.blocks?.customer !== false;
     if (customerRequired && (!customerName || !customerPhone || !email)) {
       return fail("Faltan datos obligatorios del cliente.");
@@ -268,7 +268,7 @@ export async function POST(request: Request) {
       }
     }
 
-    const isYoyo = store.slug === YOYO_SLUG;
+    const isYoyo = store.checkout_local_delivery_choice === true;
     const isLocalDelivery = !isWfCargo && !body.productShipping && Boolean(body.isLocalDelivery);
 
     // Fee de plataforma (Perla): se calcula SIEMPRE en el servidor a
@@ -422,7 +422,8 @@ export async function POST(request: Request) {
       return fail("No se pudieron validar los productos del carrito.", 500);
     }
 
-    const includesFreshFruit = store.slug === "xpress" &&
+    const freshExpress = store.checkout_fresh_express === true;
+    const includesFreshFruit = freshExpress &&
       (productRows || []).some((product) => isXpressFreshProduct(product.category));
 
     if (includesFreshFruit && !body.productShipping) {
@@ -621,7 +622,7 @@ export async function POST(request: Request) {
       if (!clean(form.recipient_name, 150) || !clean(form.recipient_phone, 40) || !clean(form.exact_address, 300)) return fail("Completa destinatario, teléfono y dirección para el envío.");
       try {
         productShippingQuote = await quoteCartShipping(storeId, requestedItems.map(item => ({ ...item, item_type: item.item_type || "product", quantity: Number(item.quantity) })), body.productShipping);
-        if (store.slug === "xpress") {
+        if (freshExpress) {
           for (const product of productRows || []) {
             if (isXpressFreshProduct(product.category)) {
               fruitWeights.set(product.id, weightInPounds(product.weight, product.weight_unit));
@@ -765,7 +766,7 @@ export async function POST(request: Request) {
       discountCode = campaign.code;
     }
 
-    const managementFee = customerManagementFee(store.slug, includesFreshFruit);
+    const managementFee = customerManagementFee(freshExpress, includesFreshFruit);
     const total = money(Math.max(subtotal + deliveryFee - discountAmount, 0) + managementFee);
 
     const customerIsRecipient = isLocalDelivery || isDistanceDelivery;

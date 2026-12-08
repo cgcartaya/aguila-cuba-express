@@ -35,6 +35,10 @@ export interface Store {
   storefront_combos_by_province?: boolean
   storefront_fresh_products_notice?: boolean
   storefront_order_request_mode?: boolean
+  checkout_local_delivery_choice?: boolean
+  checkout_boxes_and_combos?: boolean
+  checkout_square_card_surcharge?: boolean
+  checkout_fresh_express?: boolean
   module_pickups_enabled: boolean
   module_menu_enabled: boolean
   module_lockers_enabled: boolean

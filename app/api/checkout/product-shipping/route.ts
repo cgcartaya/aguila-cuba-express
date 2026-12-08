@@ -7,7 +7,7 @@ export async function GET(request: NextRequest) {
   const storeId = request.nextUrl.searchParams.get("storeId") || "";
   const { data: store } = await db
     .from("stores")
-    .select("id,slug")
+    .select("id,slug,checkout_fresh_express")
     .eq("id", storeId)
     .eq("is_active", true)
     .eq("module_shipping_enabled", true)
@@ -57,7 +57,7 @@ export async function GET(request: NextRequest) {
       { status: 500 },
     );
   const options = (r.data || []).flatMap((rate) => {
-    if (store.slug === "xpress" && !isXpressCheckoutRate(rate.transport_mode, rate.scope_type)) {
+    if (store.checkout_fresh_express === true && !isXpressCheckoutRate(rate.transport_mode, rate.scope_type)) {
       return [];
     }
     const service = s.data?.find((x) => x.id === rate.service_type_id);

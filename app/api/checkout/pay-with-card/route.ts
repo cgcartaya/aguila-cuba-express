@@ -31,10 +31,10 @@ export async function POST(request: NextRequest) {
     .maybeSingle();
 
   if (error || !order) return fail("Orden no encontrada.", 404);
-  const { data: lymStore, error: lymStoreError } = await supabaseAdmin.from("stores").select("slug").eq("id", storeId).maybeSingle();
+  const { data: lymStore, error: lymStoreError } = await supabaseAdmin.from("stores").select("slug, storefront_order_request_mode, checkout_fresh_express").eq("id", storeId).maybeSingle();
   if (lymStoreError || !lymStore) return fail("No se pudo verificar la tienda.", 500);
-  if (lymStore.slug === "lym") return fail("LYM recibe solicitudes sin pago en línea. La tienda confirmará tu venta.", 409);
-  if (lymStore.slug === "xpress" && (order.status === "cancelled" || order.status === "canceled" || order.payment_method !== "card")) {
+  if (lymStore.storefront_order_request_mode === true) return fail("LYM recibe solicitudes sin pago en línea. La tienda confirmará tu venta.", 409);
+  if (lymStore.checkout_fresh_express === true && (order.status === "cancelled" || order.status === "canceled" || order.payment_method !== "card")) {
     return fail("El pago de este pedido se gestiona con Xpress.", 409);
   }
   if (order.source_shipment_id) return fail("Estos productos están incluidos en la factura del envío. El pago se gestiona desde Envíos.", 409);
@@ -111,7 +111,7 @@ export async function POST(request: NextRequest) {
   // con la plataforma). En modo "direct" no hay application_fee_amount: la
   // comisión ya va incluida en el precio.
   const managementFeeCents = Math.round(Number(order.customer_management_fee || 0) * 100);
-  const platformFeeRate = store.slug === "xpress" && managementFeeCents > 0 ? 0 : 0.02;
+  const platformFeeRate = lymStore.checkout_fresh_express === true && managementFeeCents > 0 ? 0 : 0.02;
   // Al retomar el pago se respeta el fijo registrado en esa orden.
   const fixedPlatformFeeCents = Math.round(
     Number(order.platform_fixed_fee_amount ?? PLATFORM_ORDER_FIXED_FEE) * 100

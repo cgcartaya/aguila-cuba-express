@@ -30,6 +30,10 @@ const STORE_PUBLIC_FIELDS = `
   storefront_combos_by_province,
   storefront_fresh_products_notice,
   storefront_order_request_mode,
+  checkout_local_delivery_choice,
+  checkout_boxes_and_combos,
+  checkout_square_card_surcharge,
+  checkout_fresh_express,
   module_pickups_enabled,
   module_menu_enabled,
   module_lockers_enabled,
@@ -198,6 +202,10 @@ export async function updateStore(
     storefront_combos_by_province?: boolean
     storefront_fresh_products_notice?: boolean
     storefront_order_request_mode?: boolean
+    checkout_local_delivery_choice?: boolean
+    checkout_boxes_and_combos?: boolean
+    checkout_square_card_surcharge?: boolean
+    checkout_fresh_express?: boolean
     module_shipping_enabled?: boolean
     module_pickups_enabled?: boolean
     module_menu_enabled?: boolean
