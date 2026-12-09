@@ -77,26 +77,20 @@ export async function createPackageLabelsPdf({ invoice, packages, agencyName, or
   }
   const divider = (y: number) => pdf.setLineWidth(0.7).line(left, y, left + width, y);
 
-  /** Banda negra con la provincia en grande (y el municipio al lado), para clasificar los bultos a simple vista. */
+  /** Provincia en negrita grande (sin fondo, para no gastar tinta) y el municipio al lado. */
   function provinceBand(contact: { province?: string | null; municipality?: string | null }, y: number) {
-    const height = 24;
     const province = contact.province?.trim().toUpperCase();
     if (!province) {
-      pdf.setDrawColor(0, 0, 0).setLineWidth(1.2).rect(left, y, width, height, "S");
-      text("PROVINCIA NO REGISTRADA", y + 16, 11, { bold: true, x: left + 8, width: width - 16 });
+      text("PROVINCIA NO REGISTRADA", y + 17, 12, { bold: true });
       return;
     }
-    pdf.setFillColor(0, 0, 0).rect(left, y, width, height, "F");
-    pdf.setTextColor(255, 255, 255);
     const municipality = contact.municipality?.trim();
-    const showMunicipality = Boolean(municipality);
-    pdf.setFont("helvetica", "bold").setFontSize(16);
-    const provinceWidth = Math.min(pdf.getTextWidth(province), width - 16);
-    text(province, y + 17, 16, { bold: true, x: left + 8, width: width - 16 });
-    if (showMunicipality && provinceWidth < width - 70) {
-      text(`· ${municipality}`, y + 16, 10, { x: left + 8 + provinceWidth + 6, width: width - 22 - provinceWidth });
+    pdf.setFont("helvetica", "bold").setFontSize(18);
+    const provinceWidth = Math.min(pdf.getTextWidth(province), width);
+    text(province, y + 18, 18, { bold: true });
+    if (municipality && provinceWidth < width - 60) {
+      text(`· ${municipality}`, y + 17, 11, { x: left + provinceWidth + 6, width: width - provinceWidth - 6 });
     }
-    pdf.setTextColor(0, 0, 0);
   }
 
   function barcode(value: string, y: number, height: number) {
