@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { Menu, Rocket, Store } from "lucide-react";
 
+import AnnouncementBanner from "@/components/admin/AnnouncementBanner";
 import RemittanceNotifications from "@/components/admin/remittances/RemittanceNotifications";
 import StoreAdminNav from "@/components/admin/nav/StoreAdminNav";
 import StoreAdminMobileMenu from "@/components/admin/nav/StoreAdminMobileMenu";
@@ -151,6 +152,7 @@ export default function StoreAdminShell({ children }: { children: ReactNode }) {
         )}
 
         <div className="admin-content pb-[calc(6rem+env(safe-area-inset-bottom,0px))] xl:pb-0">
+          {!accessLoading && activeStore?.id && <AnnouncementBanner key={`ann-${activeStore.id}`} storeId={activeStore.id} />}
           {!accessLoading && activeStore?.slug === "alvarez-travel" && canAccessAdminPath("/admin/shipping/remittances", access?.storeMembership || null, isSuperAdmin) && <RemittanceNotifications key={activeStore.id} storeId={activeStore.id} />}
           {!managedRoute || canOpenModule ? children : (
             <main className="p-6">

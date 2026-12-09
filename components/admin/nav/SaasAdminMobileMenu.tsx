@@ -8,6 +8,7 @@ import {
   Building2,
   Users,
   ScrollText,
+  Megaphone,
   Receipt,
   LayoutDashboard,
   Store,
@@ -33,6 +34,7 @@ const links: MenuItem[] = [
   { label: "Tiendas", href: "/admin/stores", icon: Building2 },
   { label: "Usuarios", href: "/admin/saas/usuarios", icon: Users },
   { label: "Registro de acciones", href: "/admin/saas/registro", icon: ScrollText },
+  { label: "Avisos a clientes", href: "/admin/saas/avisos", icon: Megaphone },
   { href: "/admin/stores/billing", label: "Facturación", icon: Receipt },
   { label: "Métricas", href: "/admin/saas/metrics", icon: BarChart3 },
   {

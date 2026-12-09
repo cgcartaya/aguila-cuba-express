@@ -8,6 +8,7 @@ import {
   Building2,
   Users,
   ScrollText,
+  Megaphone,
   Receipt,
   History,
   KeyRound,
@@ -31,6 +32,7 @@ const mainLinks: AdminLink[] = [
   { href: "/admin/stores", label: "Tiendas", icon: Building2 },
   { href: "/admin/saas/usuarios", label: "Usuarios", icon: Users },
   { href: "/admin/saas/registro", label: "Registro de acciones", icon: ScrollText },
+  { href: "/admin/saas/avisos", label: "Avisos a clientes", icon: Megaphone },
   { href: "/admin/stores/billing", label: "Facturación", icon: Receipt },
 ];
 
