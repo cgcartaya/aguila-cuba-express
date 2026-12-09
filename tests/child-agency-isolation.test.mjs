@@ -34,19 +34,19 @@ test('historical folios stay with their issuer and billing principal, with serve
       $$;
       create table public.stores(id uuid primary key, name text, slug text, logo_url text, domain text, subdomain text,
         parent_store_id uuid references public.stores(id), is_active bool default true, module_shipping_enabled bool default true,
-        module_billing_enabled bool default true);
-      create table public.profiles(id uuid, active bool, role text);
+        module_billing_enabled bool default true, has_child_agencies bool default false);
+      create table public.profiles(id uuid, active bool, role text, full_name text);
       create table public.store_users(store_id uuid, user_id uuid, active bool, role text, permissions jsonb);
       create table private.store_parent_links(child_store_id uuid primary key, parent_store_id uuid, provider_id uuid,
         created_at timestamptz, default_unit_cost_usd numeric);
       create table private.parent_child_payments(id uuid primary key, parent_store_id uuid, child_store_id uuid,
         cents bigint, received_on date, method text, reference text, notes text, created_by uuid, created_at timestamptz default now(),
-        voided_at timestamptz, void_reason text);
+        voided_at timestamptz, voided_by uuid, void_reason text);
       create table public.luxury_service_folios(
         id uuid primary key, store_id uuid references public.stores(id), created_at timestamptz not null default now(),
         folio bigint, is_test bool default false, cancelled_at timestamptz, issued_on date default current_date,
         total_cents bigint default 2000, paid_cents bigint default 0, payment_status text default 'pending',
-        customer_id uuid, customer_name text, lines jsonb default '[]', recipient_contacts jsonb, sender_contact jsonb);
+        payments jsonb default '[]', customer_id uuid, customer_name text, lines jsonb default '[]', recipient_contacts jsonb, sender_contact jsonb);
       create table public.shipping_service_types(id uuid, store_id uuid, billing_mode text, name text);
       create table public.shipping_rates(service_type_id uuid, transport_mode text);
       create table public.shipments(id uuid, tracking_code text, status text);
@@ -60,6 +60,7 @@ test('historical folios stay with their issuer and billing principal, with serve
         piece_number int, code text, public_token uuid, shipment_id uuid, contents text, weight_lb numeric, length_in numeric,
         width_in numeric, height_in numeric, print_count int, last_printed_at timestamptz, provider_hawb text,
         provider_sent_at timestamptz, updated_at timestamptz);
+      create function public.is_super_admin() returns boolean language sql as $$ select auth.uid() = '00000000-0000-4000-a000-000000000010'::uuid $$;
       create function private.billing_profile(uuid) returns text language sql as $$ select 'standard'::text $$;
       create function private.write_folio_with_mode(uuid,p_store uuid,uuid,uuid,jsonb,bigint,jsonb,bigint,integer,date,date,boolean)
       returns void language plpgsql as $$
@@ -78,7 +79,7 @@ test('historical folios stay with their issuer and billing principal, with serve
         ('${paymentsOnly}', 'Payments child', 'payments-child', '${parent}');
       insert into private.store_parent_links(child_store_id, parent_store_id, created_at) values
         ('${childA}', '${parent}', '2026-12-05'), ('${childB}', '${parent}', '2026-12-05');
-      insert into public.profiles values
+      insert into public.profiles(id,active,role) values
         ('${staff}', true, 'store_owner'), ('${restricted}', true, 'store_owner'),
         ('${childStaff}', true, 'store_owner'), ('${otherStaff}', true, 'store_owner');
       insert into public.store_users values
@@ -111,6 +112,35 @@ test('historical folios stay with their issuer and billing principal, with serve
     }
     await db.exec(migration('20261207000000_folio_issuer_and_solvedcargo_access'));
     await db.exec(migration('20261207020616_child_agency_isolation'));
+    // Keep writer dependencies minimal while applying the real reconciliation migrations.
+    await db.exec(`
+      create function public.get_wf_shipping_folio_finances(p_store uuid,p_from date,p_until date)
+      returns jsonb language plpgsql as $$
+      declare link private.store_parent_links;
+      begin
+        select * into link from private.store_parent_links where child_store_id=p_store;
+        return (select jsonb_agg(f.id) from public.luxury_service_folios f where f.store_id = p_store and not f.is_test);
+      end;
+      $$;
+      create or replace function private.write_folio_with_mode(uuid,p_store uuid,uuid,uuid,jsonb,bigint,jsonb,bigint,integer,date,date,boolean)
+      returns void language plpgsql as $$
+      begin
+        perform jsonb_build_object(
+        'contents', nullif(left(btrim(line->>'contents'), 1000), ''),
+        'fixture', 0);
+      end;
+      $$;
+    `);
+    await db.exec(definition(relationships, 'public.saas_set_parent_store'));
+    await db.exec(definition(statements, 'public.void_parent_child_payment'));
+    await db.exec(migration('20261207170000_billing_package_dispatches'));
+    const packageSync = migration('20261208070000_folio_shipment_contents');
+    await db.exec('alter table private.billing_folio_packages add column line_contents text;');
+    await db.exec(packageSync.slice(packageSync.indexOf('create or replace function public.sync_billing_folio_packages'), packageSync.lastIndexOf('commit;')));
+    await db.exec(migration('20261209220000_child_agency_reconciliation'));
+    await db.exec(migration('20261209230000_child_agency_closings'));
+    await db.exec(migration('20261210000000_child_agency_link_history'));
+    await db.exec(migration('20261210010000_child_agency_closed_period_adjustments'));
     await db.exec('set role authenticated');
     const as = user => db.query("select set_config('request.jwt.claim.sub', $1, false)", [user]);
     const list = (p = parent, c = null) => db.query('select public.list_child_folios($1, $2) data', [p, c]).then(r => r.rows[0].data);
@@ -158,6 +188,48 @@ test('historical folios stay with their issuer and billing principal, with serve
       await assert.rejects(db.query('update public.stores set parent_store_id = null where id = $1', [id]), { code: '23514' });
       await assert.rejects(db.query('update public.stores set parent_store_id = $1 where id = $2', [otherParent, id]), { code: '23514' });
     }
+    await db.query("update public.luxury_service_folios set issued_on='2025-12-04' where id = $1", [invoiceA]);
+    const one = async (query, args) => (await db.query(query, args)).rows[0].data;
+    await db.exec('set role authenticated');
+    await as(staff);
+    assert.equal((await one("select public.list_child_folios($1,$2,null,null,null,'#000002') data", [parent, childA])).total, 1);
+    assert.equal((await one("select public.list_child_folios($1,$2,null,null,'pending') data", [parent, childB])).total, 0);
+    assert.equal((await one("select public.list_child_folios($1,$2,null,null,'no_packages') data", [parent, childB])).total, 1);
+    const dispatch = args => one("select public.create_billing_package_dispatch($1,$2,array[$3]::uuid[],'2025-12-06','Receiver') data", args);
+    assert.equal((await dispatch([parent, uid(31), ownPackage])).id, uid(31));
+    assert.equal((await dispatch([parent, uid(31), ownPackage])).id, uid(31));
+    const parcels = await one("select public.list_billing_packages($1,'2025-12-06','2025-12-06','dispatched') data", [parent]);
+    assert.equal(parcels.total, 1);
+    assert.equal(parcels.totals.dispatched, 1);
+    assert.equal(parcels.totals.generated, 0);
+    await as(childStaff);
+    await assert.rejects(dispatch([childA, uid(32), ownPackage]), /ya tiene salida/);
+    await as(staff);
+    const closed = await one("select public.save_parent_child_closing($1,$2,'2025-12-01') data", [parent, childA]);
+    assert.equal(closed.closingCents, 1000);
+    await one("select public.record_parent_child_payment($1,$2,$3,400,'2026-01-01','Cash') data", [parent, childA, uid(33)]);
+    const filtered = await one("select public.get_parent_child_statement($1,$2,'2025-12-01','2025-12-31') data", [parent, childA]);
+    assert.equal(filtered.closingCents, 1000);
+    assert.equal(filtered.balanceCents, 600);
+    await one("select public.saas_set_parent_store($1,null) data", [childA]);
+    assert.equal((await list(parent, childA)).rows[0].id, invoiceA);
+    assert.equal((await summary()).find(agency => agency.storeId === childA).linked, false);
+    await one("select public.record_parent_child_payment($1,$2,$3,100,'2026-01-02','Cash') data", [parent, childA, uid(34)]);
+    assert.equal((await statementFor(parent, childA)).balanceCents, 500);
+    await one("select public.record_parent_child_payment($1,$2,$3,200,'2025-12-05','Cash') data", [parent, childA, uid(35)]);
+    const unchangedCutoff = await one(
+      "select public.get_parent_child_statement($1,$2,'2025-12-01','2025-12-31') data", [parent, childA],
+    );
+    assert.equal(unchangedCutoff.closingCents, 1000);
+    assert.equal(unchangedCutoff.adjustmentsCents, 200);
+    assert.equal((await statementFor(parent, childA)).balanceCents, 300);
+    assert.equal((await one("select public.get_parent_child_closing($1,$2,'2025-12-01') data", [parent, childA])).closingCents, 1000);
+    await as(childStaff);
+    assert.deepEqual(await one("select public.list_my_agency_accounts($1) data", [childA]),
+      [{ id: parent, name: 'Parent', active: false }]);
+    await as(otherStaff);
+    await assert.rejects(one("select public.get_parent_child_closing($1,$2,'2025-12-01') data", [parent, childA]), denied);
+    await db.exec('reset role');
     await assert.rejects(db.query('update public.luxury_service_folios set billing_parent_store_id = $1 where id = $2', [otherParent, invoiceA]), denied);
     await db.query('update public.stores set parent_store_id = $1 where id = $2', [otherParent, unusedChild]);
     const future = await db.query(
