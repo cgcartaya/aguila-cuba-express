@@ -12,4 +12,6 @@ export function generateStaticParams() {
   return [];
 }
 
-export default CartPageClient;
+export default function Page() {
+  return <CartPageClient />;
+}

@@ -10,4 +10,6 @@ export function generateStaticParams() {
   return [];
 }
 
-export default FeaturedProductsPage;
+export default function Page() {
+  return <FeaturedProductsPage />;
+}
