@@ -58,6 +58,8 @@ function FinanceReport({ storeId, wf }: { storeId: string; agencyName?: string; 
   const [version, setVersion] = useState(0);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
+  const [expenseError, setExpenseError] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -93,6 +95,20 @@ function FinanceReport({ storeId, wf }: { storeId: string; agencyName?: string; 
     return () => { active = false; window.clearTimeout(timeout); };
   }, [storeId, wf, range, expensePage, version]);
 
+  async function removeExpense(expense: Expense) {
+    if (!window.confirm(`¿Borrar el gasto «${expense.description}» de ${financeMoney(expense.cents)} del ${expense.paid_on}? Queda en el historial.`)) return;
+    setExpenseError("");
+    let { error: cause } = await supabase.rpc("delete_luxury_operating_expense", { p_store: storeId, p_id: expense.id, p_reason: null });
+    if (cause?.message.includes("mes está cerrado")) {
+      const reason = window.prompt("El mes de este gasto está cerrado. Escribe el motivo para borrarlo:")?.trim();
+      if (!reason) return;
+      ({ error: cause } = await supabase.rpc("delete_luxury_operating_expense", { p_store: storeId, p_id: expense.id, p_reason: reason }));
+    }
+    if (cause) { setExpenseError(cause.message); return; }
+    if (editingExpense?.id === expense.id) setEditingExpense(null);
+    setVersion(value => value + 1);
+  }
+
   return <main className="mx-auto max-w-6xl space-y-4 p-4 pb-24 sm:p-6">
     <AdminPageHeader className="!mb-0" eyebrow="Facturación" title="Finanzas"
       description="Facturación por emisión. Cobros, pagos a proveedores y gastos por fecha del movimiento."
@@ -115,7 +131,7 @@ function FinanceReport({ storeId, wf }: { storeId: string; agencyName?: string; 
         setExpensePage(0); setFilters({ from: "", until: "" }); setRange({ from: "", until: "" });
       }}>Todo el historial</button>
     </form>
-    <ExpenseEntry storeId={storeId} onSaved={() => { setExpensePage(0); setVersion(value => value + 1); }} />
+    <ExpenseEntry storeId={storeId} version={version} onSaved={() => { setExpensePage(0); setVersion(value => value + 1); }} />
     {error && <p role="alert" className="text-red-700">{error}</p>}
     {loading && <p role="status">Cargando movimientos…</p>}
     {report && !loading && !error && <>
@@ -179,9 +195,17 @@ function FinanceReport({ storeId, wf }: { storeId: string; agencyName?: string; 
           financeMoney(row.costs), financeMoney(row.billed - row.costs)])} />
       <FinanceTable title="Gastos por categoría" headers={["Categoría", "Movimientos", "Importe"]}
         rows={report.expenseCategories.map(row => [row.category, row.count, financeMoney(row.cents)])} />
-      <FinanceTable title="Historial de gastos operativos" headers={["Fecha", "Categoría", "Descripción", "Pago", "Importe"]}
+      {editingExpense && <ExpenseEntry key={editingExpense.id} storeId={storeId} version={version} expense={editingExpense}
+        onCancel={() => setEditingExpense(null)}
+        onSaved={() => { setEditingExpense(null); setVersion(value => value + 1); }} />}
+      {expenseError && <p role="alert" className="text-sm text-red-700">{expenseError}</p>}
+      <FinanceTable title="Historial de gastos operativos" headers={["Fecha", "Categoría", "Descripción", "Pago", "Importe", ""]}
         rows={expenses.map(row => [row.paid_on, row.category, row.description,
-          [row.method, row.reference].filter(Boolean).join(" · "), financeMoney(row.cents)])}>
+          [row.method, row.reference].filter(Boolean).join(" · "), financeMoney(row.cents),
+          <span key="actions" className="flex gap-1">
+            <button type="button" className="rounded border border-slate-300 px-2 py-1 text-xs font-bold" onClick={() => { setExpenseError(""); setEditingExpense(row); }}>Editar</button>
+            <button type="button" className="rounded border border-red-300 px-2 py-1 text-xs font-bold text-red-800" onClick={() => void removeExpense(row)}>Borrar</button>
+          </span>])}>
         {(expensePage > 0 || expenseMore) && <nav aria-label="Páginas de gastos" className="flex flex-wrap gap-2">
           <button type="button" className={financeButton} disabled={!expensePage} onClick={() => setExpensePage(value => value - 1)}>Anterior</button>
           <button type="button" className={financeButton} disabled={!expenseMore} onClick={() => setExpensePage(value => value + 1)}>Siguiente</button>
@@ -207,14 +231,50 @@ function FinanceTable({ title, headers, rows, children }: { title: string; heade
   </section>;
 }
 
-function ExpenseEntry({ storeId, onSaved }: { storeId: string; onSaved: () => void }) {
-  const [description, setDescription] = useState("");
-  const [category, setCategory] = useState("");
-  const [outflow, setOutflow] = useState(emptyOutflow);
+const likePattern = (value: string) => value.replace(/[\\%_]/g, match => `\\${match}`);
+
+function ExpenseEntry({ storeId, onSaved, expense, onCancel, version }: {
+  storeId: string; onSaved: () => void; expense?: Expense; onCancel?: () => void; version: number;
+}) {
+  const editing = Boolean(expense);
+  const [description, setDescription] = useState(expense?.description ?? "");
+  const [category, setCategory] = useState(expense?.category ?? "");
+  const [outflow, setOutflow] = useState(expense ? {
+    date: expense.paid_on, amount: (expense.cents / 100).toFixed(2), method: expense.method, reference: expense.reference ?? "",
+  } : emptyOutflow());
+  const [reason, setReason] = useState("");
+  const [suggestions, setSuggestions] = useState<{ categories: string[]; descriptions: string[] }>({ categories: [], descriptions: [] });
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ error: boolean; text: string } | null>(null);
   const id = useRef<string | null>(null);
   const inFlight = useRef(false);
+
+  // Lo ya escrito antes se sugiere al escribir: los gastos fijos se repiten cada mes.
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve(supabase.from("luxury_operating_expenses").select("category,description")
+      .eq("store_id", storeId).order("paid_on", { ascending: false }).limit(400)
+      .returns<{ category: string; description: string }[]>()).then(({ data }) => {
+      if (!active || !data) return;
+      setSuggestions({
+        categories: [...new Set(data.map(row => row.category))].sort(),
+        descriptions: [...new Set(data.map(row => row.description))].sort(),
+      });
+    });
+    return () => { active = false; };
+  }, [storeId, version]);
+
+  async function duplicateReferenceOk() {
+    const reference = outflow.reference.trim();
+    if (!reference) return true;
+    let query = supabase.from("luxury_operating_expenses").select("id,description,cents,paid_on")
+      .eq("store_id", storeId).ilike("reference", likePattern(reference)).limit(3);
+    if (expense) query = query.neq("id", expense.id);
+    const { data } = await query.returns<{ id: string; description: string; cents: number; paid_on: string }[]>();
+    if (!data?.length) return true;
+    const list = data.map(row => `${row.paid_on} · ${row.description} · ${financeMoney(row.cents)}`).join("\n");
+    return window.confirm(`Ya hay un gasto con la referencia «${reference}»:\n${list}\n\n¿Guardar de todos modos?`);
+  }
 
   async function save() {
     const cents = financeCents(outflow.amount);
@@ -223,11 +283,19 @@ function ExpenseEntry({ storeId, onSaved }: { storeId: string; onSaved: () => vo
     setBusy(true);
     setFeedback(null);
     try {
-      id.current ??= crypto.randomUUID();
-      const { error } = await supabase.rpc("add_luxury_operating_expense", {
-        p_store: storeId, p_id: id.current, p_description: description.trim(), p_category: category.trim(),
+      if (!await duplicateReferenceOk()) return;
+      const fields = {
+        p_store: storeId, p_description: description.trim(), p_category: category.trim(),
         p_cents: cents, p_on: outflow.date, p_method: outflow.method, p_reference: outflow.reference,
-      });
+      };
+      if (expense) {
+        const { error } = await supabase.rpc("update_luxury_operating_expense", { ...fields, p_id: expense.id, p_reason: reason.trim() || null });
+        if (error) throw new Error(error.message);
+        onSaved();
+        return;
+      }
+      id.current ??= crypto.randomUUID();
+      const { error } = await supabase.rpc("add_luxury_operating_expense", { ...fields, p_id: id.current });
       if (error) throw new Error(error.message);
       id.current = null;
       setDescription("");
@@ -236,31 +304,46 @@ function ExpenseEntry({ storeId, onSaved }: { storeId: string; onSaved: () => vo
       setFeedback({ error: false, text: "Gasto registrado." });
       onSaved();
     } catch (cause) {
-      setFeedback({ error: true, text: cause instanceof Error ? cause.message : "No se pudo registrar el gasto." });
+      setFeedback({ error: true, text: cause instanceof Error ? cause.message : "No se pudo guardar el gasto." });
     } finally {
       inFlight.current = false;
       setBusy(false);
     }
   }
 
+  const form = <form onSubmit={event => { event.preventDefault(); void save(); }}>
+    <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <label className="text-sm font-bold">Categoría
+        <input className={financeField} required maxLength={80} value={category} list={`expense-categories-${editing ? "edit" : "new"}`}
+          onChange={event => { id.current = null; setCategory(event.target.value); }} />
+      </label>
+      <label className="text-sm font-bold">Descripción
+        <input className={financeField} required maxLength={200} value={description} list={`expense-descriptions-${editing ? "edit" : "new"}`}
+          onChange={event => { id.current = null; setDescription(event.target.value); }} />
+      </label>
+      <datalist id={`expense-categories-${editing ? "edit" : "new"}`}>{suggestions.categories.map(value => <option key={value} value={value} />)}</datalist>
+      <datalist id={`expense-descriptions-${editing ? "edit" : "new"}`}>{suggestions.descriptions.map(value => <option key={value} value={value} />)}</datalist>
+      <LuxuryOutflowFields value={outflow} onChange={value => { id.current = null; setOutflow(value); }} />
+      {editing && <label className="text-sm font-bold">Motivo (obligatorio si el mes está cerrado)
+        <input className={financeField} maxLength={300} value={reason} onChange={event => setReason(event.target.value)} />
+      </label>}
+      <div className="flex flex-wrap gap-2 self-end">
+        <button className={financeButton}>{busy ? "Guardando…" : editing ? "Guardar cambios" : "Guardar gasto"}</button>
+        {onCancel && <button type="button" className={financeButton} onClick={onCancel}>Cancelar</button>}
+      </div>
+    </fieldset>
+  </form>;
+  const message = feedback && <p role={feedback.error ? "alert" : "status"} className={feedback.error ? "text-red-700" : "text-slate-700"}>
+    {feedback.text}
+  </p>;
+
+  if (expense) return <section className={financePanel} aria-label="Editar gasto operativo">
+    <h2 className="font-bold">Editar gasto · {expense.paid_on} · {expense.description}</h2>
+    <p className="text-sm text-slate-600">El cambio queda en el historial de gastos.</p>
+    {form}{message}
+  </section>;
   return <details className={financePanel}>
     <summary className="cursor-pointer font-bold">Registrar gasto operativo</summary>
-    <form onSubmit={event => { event.preventDefault(); void save(); }}>
-      <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <label className="text-sm font-bold">Categoría
-          <input className={financeField} required maxLength={80} value={category}
-            onChange={event => { id.current = null; setCategory(event.target.value); }} />
-        </label>
-        <label className="text-sm font-bold">Descripción
-          <input className={financeField} required maxLength={200} value={description}
-            onChange={event => { id.current = null; setDescription(event.target.value); }} />
-        </label>
-        <LuxuryOutflowFields value={outflow} onChange={value => { id.current = null; setOutflow(value); }} />
-        <button className={financeButton + " justify-self-start"}>{busy ? "Guardando…" : "Guardar gasto"}</button>
-      </fieldset>
-    </form>
-    {feedback && <p role={feedback.error ? "alert" : "status"} className={feedback.error ? "text-red-700" : "text-slate-700"}>
-      {feedback.text}
-    </p>}
+    {form}{message}
   </details>;
 }

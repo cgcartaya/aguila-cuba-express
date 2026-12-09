@@ -232,7 +232,13 @@ function StatementView({ statement }: { statement: Statement }) {
             className={line.blocking.length ? "bg-red-50" : line.registeredCents !== null && line.registeredCents !== line.computedCents ? "bg-amber-50" : ""}>
             <td className="px-3 py-2 tabular-nums">{folioLabel(line.folio)}</td>
             <td className="px-3 py-2">{line.customer}</td>
-            <td className="px-3 py-2">{line.description}{line.gift && <span className="ml-1 font-bold text-emerald-800">· Obsequio</span>}</td>
+            <td className="px-3 py-2">{line.description}{line.gift && <span className="ml-1 font-bold text-emerald-800">· Obsequio</span>}
+              {line.blocking.length > 0 && <span className="block text-xs font-bold text-red-800">{line.blocking.join(" · ")}</span>}
+              {!line.blocking.length && line.registeredCents !== null && line.registeredCents !== line.computedCents
+                && <span className="block text-xs font-bold text-amber-800">El costo registrado no coincide con la tarifa del proveedor.</span>}
+              {line.warnings.filter(text => text.startsWith("Sin provincia")).map(text =>
+                <span key={text} className="block text-xs text-slate-600">{text}</span>)}
+            </td>
             <td className="px-3 py-2">{line.province ?? "—"}</td>
             <td className="px-3 py-2 tabular-nums">{quantityFormat.format(line.weightLb)}</td>
             <td className="px-3 py-2 tabular-nums">{financeMoney(line.computedCents)}</td>

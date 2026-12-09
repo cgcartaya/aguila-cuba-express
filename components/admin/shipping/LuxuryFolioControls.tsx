@@ -54,12 +54,13 @@ const card = "space-y-3 rounded-xl border border-slate-200 bg-white p-4 print:hi
 const eventLabels = {
   issued: "Emisión", edited: "Edición de conceptos", payment: "Abono registrado", refund: "Reembolso al cliente",
   cancelled: "Cancelación", reopened: "Reapertura", document_edited: "Edición de la presentación", supplier_cost_changed: "Cambio de costo de proveedor",
+  payment_edited: "Corrección de pago", supplier_changed: "Cambio de proveedor",
 };
 type FolioEvent = {
   id: number;
   action: keyof typeof eventLabels;
   occurred_at: string;
-  detail: { reason?: string; cents?: number };
+  detail: { reason?: string; cents?: number; fromProvider?: string; toProvider?: string; closedMonth?: boolean };
 };
 
 type Props = {
@@ -90,6 +91,8 @@ export default function LuxuryFolioControls({
   const [reference, setReference] = useState("");
   const [showPayment, setShowPayment] = useState(false);
   const [showRefund, setShowRefund] = useState(false);
+  // Pago que se está corrigiendo (fecha, cuenta, forma, referencia o importe).
+  const [correcting, setCorrecting] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ error?: boolean; message: string } | null>(null);
   // Los éxitos se avisan flotando; los errores se quedan junto a la acción.
@@ -163,6 +166,47 @@ export default function LuxuryFolioControls({
     paymentId.current = null;
     setShowPayment(false);
     setFeedback({ message: "Abono registrado." });
+    onUpdate?.(data);
+  }
+
+  const correctingPayment = invoice?.payments?.find(payment => payment.id === correcting);
+  // En un mes cerrado solo un administrador corrige pagos, con motivo; queda en el historial.
+  const canCorrect = Boolean(invoice && !invoice.is_test && !invoice.cancelled_at && (!closed || settings.canManage));
+
+  function startCorrection(payment: NonNullable<Folio["payments"]>[number]) {
+    if (!payment.id) return;
+    setShowPayment(false);
+    setShowRefund(false);
+    setStatusAction(null);
+    setFeedback(null);
+    setCorrecting(payment.id);
+    setAmount((payment.cents / 100).toFixed(2));
+    setMethodId(payment.methodId ?? "");
+    setPublicMethod(payment.publicMethod ?? "");
+    setReceivedOn(payment.receivedOn ?? easternToday());
+    setReference(payment.reference ?? "");
+    setReason("");
+  }
+
+  async function correctPayment() {
+    if (!invoice || !correctingPayment?.id) return;
+    const cents = Math.round(Number(amount) * 100);
+    const maxCents = invoice.total_cents - paidCents + correctingPayment.cents;
+    if (!/^\d+(?:\.\d{1,2})?$/.test(amount) || cents < 1 || cents > maxCents) {
+      throw new Error(`El importe debe ser mayor que cero y hasta ${money.format(maxCents / 100)}.`);
+    }
+    const monthClosed = closed || [receivedOn, correctingPayment.receivedOn ?? ""]
+      .some(date => date && settings.closedMonths[date.slice(0, 7) + "-01"]);
+    if (monthClosed && reason.trim().length < 3) throw new Error("El mes está cerrado: escribe el motivo de la corrección.");
+    const { data, error } = await supabase.rpc("edit_luxury_folio_payment", {
+      p_store: storeId, p_id: invoice.id, p_revision: invoice.revision,
+      p_payment: { id: correctingPayment.id, cents, methodId, publicMethod, receivedOn, reference },
+      p_reason: reason.trim() || null,
+    }).single<Folio>();
+    if (error || !data) throw new Error(error?.message || "No se pudo corregir el pago.");
+    setCorrecting(null);
+    setReason("");
+    setFeedback({ message: "Pago corregido. El cambio quedó en el historial." });
     onUpdate?.(data);
   }
 
@@ -246,6 +290,7 @@ export default function LuxuryFolioControls({
             setReference("");
           }
           setShowRefund(false);
+          setCorrecting(null);
           setShowPayment(!showPayment);
         }}>{showPayment ? "Ocultar abono" : "Registrar abono"}</button>}
       {canRefund && <button type="button" className={button} disabled={busy}
@@ -262,6 +307,7 @@ export default function LuxuryFolioControls({
             setReference("");
             setReason("");
           }
+          setCorrecting(null);
           setShowRefund(!showRefund);
         }}>{showRefund ? "Ocultar reembolso" : "Registrar reembolso"}</button>}
       {settings.canManage && !invoice.is_test && !invoice.cancelled_at && <button type="button" className={button} disabled={busy}
@@ -342,13 +388,50 @@ export default function LuxuryFolioControls({
         <button type="button" className={button} disabled={busy} onClick={() => setStatusAction(null)}>Volver</button>
       </div>
     </form>}
+    {correctingPayment && <form className="grid gap-3 border-t pt-3 sm:grid-cols-2 lg:grid-cols-3" onSubmit={event => void submit(event, correctPayment)}>
+      <p className="text-sm text-slate-700 sm:col-span-2 lg:col-span-3">
+        Corrige el pago de {money.format(correctingPayment.cents / 100)} del {correctingPayment.receivedOn}. El cambio queda en el historial del folio.
+        {closed && " El mes de este folio está cerrado: escribe el motivo."}
+      </p>
+      <label className="text-sm font-bold">Cuenta interna
+        <select className={input} value={methodId} required onChange={event => setMethodId(event.target.value)}>
+          <option value="">Seleccionar</option>
+          {methods.filter(method => method.active || method.id === correctingPayment.methodId)
+            .map(method => <option key={method.id} value={method.id}>{method.name}</option>)}
+        </select>
+      </label>
+      <label className="text-sm font-bold">Forma visible al cliente
+        <select className={input} value={publicMethod} required onChange={event => setPublicMethod(event.target.value)}>
+          <option value="">Seleccionar</option>{publicPaymentMethods.map(method => <option key={method}>{method}</option>)}
+        </select>
+      </label>
+      <label className="text-sm font-bold">Fecha del pago
+        <input className={input} type="date" required min={earliestFolioPaymentDate(issuedOn)} max={easternToday()} value={receivedOn} onChange={event => setReceivedOn(event.target.value)} />
+      </label>
+      <label className="text-sm font-bold">Importe (USD)
+        <input className={input} type="number" required min="0.01" step="0.01"
+          max={(invoice.total_cents - paidCents + correctingPayment.cents) / 100} value={amount} onChange={event => setAmount(event.target.value)} />
+      </label>
+      <label className="text-sm font-bold">Referencia (opcional)
+        <input className={input} maxLength={120} value={reference} onChange={event => setReference(event.target.value)} />
+      </label>
+      <label className="text-sm font-bold">Motivo{closed ? "" : " (opcional)"}
+        <input className={input} required={closed} minLength={closed ? 3 : undefined} maxLength={300} value={reason} onChange={event => setReason(event.target.value)} />
+      </label>
+      <div className="flex gap-2 sm:col-span-2 lg:col-span-3">
+        <button className={button} disabled={busy}>Guardar corrección</button>
+        <button type="button" className={button} disabled={busy} onClick={() => setCorrecting(null)}>Cancelar</button>
+      </div>
+    </form>}
     {message}
     {Boolean(invoice.payments?.length) && <details>
       <summary className="cursor-pointer text-sm font-bold">Detalle interno de pagos</summary>
       <ul className="mt-2 space-y-1 text-sm">
-        {invoice.payments?.map((payment, index) => <li key={index} className="break-words">
-          {[payment.kind === "refund" ? "Reembolso" : "", payment.receivedOn, payment.methodName, payment.publicMethod,
-            money.format(payment.cents / 100), payment.reference, payment.reason].filter(Boolean).join(" · ")}
+        {invoice.payments?.map((payment, index) => <li key={payment.id ?? index} className="flex flex-wrap items-center gap-2 break-words">
+          <span>{[payment.kind === "refund" ? "Reembolso" : "", payment.receivedOn, payment.methodName, payment.publicMethod,
+            money.format(payment.cents / 100), payment.reference, payment.reason].filter(Boolean).join(" · ")}</span>
+          {canCorrect && payment.kind !== "refund" && payment.id && <button type="button" className="rounded border border-slate-300 px-2 py-0.5 text-xs font-bold"
+            disabled={busy} onClick={() => startCorrection(payment)}>Corregir</button>}
         </li>)}
       </ul>
     </details>}
@@ -359,7 +442,9 @@ export default function LuxuryFolioControls({
       {events && <ul className="mt-2 space-y-1 text-sm">
         {events.map(event => <li key={event.id}>
           {eventTime.format(new Date(event.occurred_at))} · {eventLabels[event.action]}
+          {event.detail.fromProvider && ` · ${event.detail.fromProvider} → ${event.detail.toProvider ?? ""}`}
           {event.detail.cents !== undefined && ` · ${money.format(event.detail.cents / 100)}`}
+          {event.detail.closedMonth && " · mes cerrado"}
           {event.detail.reason && ` · ${event.detail.reason}`}
         </li>)}
       </ul>}
