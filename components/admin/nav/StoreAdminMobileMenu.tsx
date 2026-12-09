@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Building2, Rocket, UserRound, X } from "lucide-react";
+import { Building2, LifeBuoy, Rocket, UserRound, X } from "lucide-react";
+import { canAccessAdminPath } from "@/lib/admin/navigation-access";
 
 import { AdminNavAccordion, AdminNavAccordionSection } from "./AdminNavAccordion";
 import RestaurantAdminNav from "./RestaurantAdminNav";
@@ -156,7 +157,7 @@ export default function StoreAdminMobileMenu({ open, onClose }: AdminMobileMenuP
 
           <MenuSection
             title="Cuenta"
-            links={[{ label: "Mi perfil", href: "/admin/account", icon: UserRound }]}
+            links={[{ label: "Mi perfil", href: "/admin/account", icon: UserRound }, ...(canAccessAdminPath("/admin/soporte", access?.storeMembership || null, isSuperAdmin) ? [{ label: "Ayuda y soporte", href: "/admin/soporte", icon: LifeBuoy }] : [])]}
             pathname={pathname}
             onClose={onClose}
             lowStockCount={lowStockCount}

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Plus, Rocket, Store, UserRound } from "lucide-react";
+import { LifeBuoy, Plus, Rocket, Store, UserRound } from "lucide-react";
 
 import { AdminNavAccordion, AdminNavAccordionSection } from "./AdminNavAccordion";
 import RestaurantAdminNav from "./RestaurantAdminNav";
@@ -16,6 +16,7 @@ import { useAdminProfile } from "@/hooks/useAdminProfile";
 import { useAdminNavBadges } from "@/hooks/useAdminNavBadges";
 import NavBadge from "./NavBadge";
 import { activeAdminHref, getVisibleAdminSections } from "@/lib/admin/nav-config";
+import { canAccessAdminPath } from "@/lib/admin/navigation-access";
 import { getContrastTextColor, getReadableAccent, normalizeHex, tint, withAlpha } from "@/lib/admin/theme";
 
 export default function StoreAdminNav() {
@@ -168,6 +169,18 @@ export default function StoreAdminNav() {
           <UserRound size={20} />
           Mi perfil
         </Link>
+        {canAccessAdminPath("/admin/soporte", access?.storeMembership || null, isSuperAdmin) && (
+          <Link
+            href="/admin/soporte"
+            className={`flex items-center gap-3 rounded-2xl px-4 py-3 font-semibold transition hover:opacity-80 ${
+              pathname.startsWith("/admin/soporte") ? "bg-white shadow-sm ring-1 ring-slate-200" : ""
+            }`}
+            style={pathname.startsWith("/admin/soporte") ? { color: accentColor } : { color: textColor }}
+          >
+            <LifeBuoy size={20} />
+            Ayuda y soporte
+          </Link>
+        )}
 
 
       </div>

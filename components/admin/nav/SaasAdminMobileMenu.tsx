@@ -9,6 +9,7 @@ import {
   Users,
   ScrollText,
   Megaphone,
+  LifeBuoy,
   Receipt,
   LayoutDashboard,
   Store,
@@ -35,6 +36,7 @@ const links: MenuItem[] = [
   { label: "Usuarios", href: "/admin/saas/usuarios", icon: Users },
   { label: "Registro de acciones", href: "/admin/saas/registro", icon: ScrollText },
   { label: "Avisos a clientes", href: "/admin/saas/avisos", icon: Megaphone },
+  { label: "Soporte", href: "/admin/saas/soporte", icon: LifeBuoy },
   { href: "/admin/stores/billing", label: "Facturación", icon: Receipt },
   { label: "Métricas", href: "/admin/saas/metrics", icon: BarChart3 },
   {
