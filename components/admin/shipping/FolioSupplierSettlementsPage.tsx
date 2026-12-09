@@ -5,7 +5,7 @@ import { toast } from "@/lib/ui/toast";
 import BillingGate from "@/components/admin/shipping/BillingGate";
 import { easternToday, publicPaymentMethods } from "@/components/admin/shipping/LuxuryFolioControls";
 import {
-  financeButton, financeCents, financeField, financeMoney, financePanel,
+  financeButton, financeCents, financeField, financeMoney, financePanel, methodForAccount, useLuxuryAccounts,
 } from "@/components/admin/shipping/LuxuryOutflowFields";
 import { supabase } from "@/lib/supabase";
 import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
@@ -258,6 +258,9 @@ function ApplyPayment({ storeId, trip, provider, statement, onApplied }: {
   const [invoice, setInvoice] = useState((statement.computedCents / 100).toFixed(2));
   const [paidOn, setPaidOn] = useState(easternToday());
   const [method, setMethod] = useState("Cash");
+  const accounts = useLuxuryAccounts(storeId);
+  const [accountId, setAccountId] = useState("");
+  const tracked = accounts.some(account => account.active && account.account_type);
   const [reference, setReference] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -276,10 +279,10 @@ function ApplyPayment({ storeId, trip, provider, statement, onApplied }: {
     setBusy(true);
     setError("");
     id.current ??= crypto.randomUUID();
-    const { error: cause } = await supabase.rpc("apply_folio_supplier_settlement", {
+    const { error: cause } = await supabase.rpc("apply_folio_supplier_settlement_from_account", {
       p_store: storeId, p_trip: trip.id, p_provider: provider.id, p_id: id.current,
       p_expected_cents: statement.computedCents, p_invoice_cents: invoiceCents, p_on: paidOn, p_method: method,
-      p_reference: reference.trim() || null, p_note_reason: reason.trim() || null,
+      p_reference: reference.trim() || null, p_note_reason: reason.trim() || null, p_account: accountId || null,
     });
     setBusy(false);
     if (cause) { setError(cause.message); return; }
@@ -305,6 +308,16 @@ function ApplyPayment({ storeId, trip, provider, statement, onApplied }: {
       <label className="text-sm font-bold">Fecha del pago
         <input className={financeField} required type="date" max={easternToday()} value={paidOn} onChange={event => setPaidOn(event.target.value)} />
       </label>
+      {accounts.some(account => account.active) && <label className="text-sm font-bold">Cuenta de donde sale el dinero
+        <select className={financeField} required={tracked} value={accountId} onChange={event => {
+          setAccountId(event.target.value);
+          const account = accounts.find(item => item.id === event.target.value);
+          if (account) setMethod(methodForAccount(account));
+        }}>
+          <option value="">{tracked ? "Seleccionar" : "Sin cuenta"}</option>
+          {accounts.filter(account => account.active).map(account => <option key={account.id} value={account.id}>{account.name}</option>)}
+        </select>
+      </label>}
       <label className="text-sm font-bold">Forma de pago
         <select className={financeField} required value={method} onChange={event => setMethod(event.target.value)}>
           {publicPaymentMethods.map(item => <option key={item}>{item}</option>)}

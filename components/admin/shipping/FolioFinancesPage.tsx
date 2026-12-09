@@ -6,7 +6,7 @@ import BillingGate from "@/components/admin/shipping/BillingGate";
 import { supabase } from "@/lib/supabase";
 import { luxuryFolioServices } from "@/lib/luxury/folio-services";
 import LuxuryOutflowFields, {
-  emptyOutflow, financeButton, financeCents, financeField, financeMoney, financePanel,
+  emptyOutflow, financeButton, financeCents, financeField, financeMoney, financePanel, useLuxuryAccounts,
 } from "@/components/admin/shipping/LuxuryOutflowFields";
 import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
@@ -32,8 +32,10 @@ type Schedule = {
 };
 const dueStatus = { overdue: "Vencido", soon: "Vence en 7 días o menos", pending: "Pendiente" } as const;
 type ExpenseType = "fixed" | "variable";
-type Expense = { id: string; description: string; category: string; cents: number; paid_on: string; method: string; reference?: string;
-  expense_type?: ExpenseType; template_id?: string | null };
+type Expense = { id: string; description: string; category: string; cents: number; paid_on: string; method: string | null; reference?: string;
+  expense_type?: ExpenseType; template_id?: string | null; account_id?: string | null; folio_id?: string | null;
+  provider_id?: string | null; provider_name?: string | null; settled_on?: string | null };
+const expenseColumns = "id,description,category,cents,paid_on,method,reference,expense_type,template_id,account_id,folio_id,provider_id,provider_name,settled_on";
 type ExpenseTemplate = { id: string; description: string; category: string; method: string | null; cents: number | null; active: boolean };
 const expenseTypeLabels: Record<ExpenseType, string> = { fixed: "Fijo", variable: "Variable" };
 const serviceNames: Record<string, string> = {
@@ -63,6 +65,7 @@ function FinanceReport({ storeId, wf }: { storeId: string; agencyName?: string; 
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
+  const [payingExpense, setPayingExpense] = useState<Expense | null>(null);
   const [expenseTotals, setExpenseTotals] = useState<Record<ExpenseType, number> | null>(null);
   const [expenseError, setExpenseError] = useState("");
 
@@ -72,7 +75,7 @@ function FinanceReport({ storeId, wf }: { storeId: string; agencyName?: string; 
       setLoading(true);
       setError("");
       let query = supabase.from("luxury_operating_expenses")
-        .select("id,description,category,cents,paid_on,method,reference,expense_type,template_id").eq("store_id", storeId);
+        .select(expenseColumns).eq("store_id", storeId);
       if (range.from) query = query.gte("paid_on", range.from);
       if (range.until) query = query.lte("paid_on", range.until);
       const offset = expensePage * expensePageSize;
@@ -125,9 +128,14 @@ function FinanceReport({ storeId, wf }: { storeId: string; agencyName?: string; 
   return <main className="mx-auto max-w-6xl space-y-4 p-4 pb-24 sm:p-6">
     <AdminPageHeader className="!mb-0" eyebrow="Facturación" title="Finanzas"
       description="Facturación por emisión. Cobros, pagos a proveedores y gastos por fecha del movimiento."
-      actions={!wf ? <Link href="/admin/facturacion/finanzas/liquidaciones" className="inline-flex min-h-10 items-center rounded-xl bg-[#061b3a] px-4 py-2 text-sm font-bold text-white">
-        Liquidar proveedor por viaje
-      </Link> : undefined} />
+      actions={<div className="flex flex-wrap gap-2">
+        <Link href="/admin/facturacion/finanzas/cuentas" className="inline-flex min-h-10 items-center rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-[#061b3a]">
+          Cuentas y traspasos
+        </Link>
+        {!wf && <Link href="/admin/facturacion/finanzas/liquidaciones" className="inline-flex min-h-10 items-center rounded-xl bg-[#061b3a] px-4 py-2 text-sm font-bold text-white">
+          Liquidar proveedor por viaje
+        </Link>}
+      </div>} />
     <form className={financePanel + " flex flex-wrap items-end gap-3"} onSubmit={event => {
       event.preventDefault(); setExpensePage(0); setRange({ ...filters });
     }}>
@@ -146,6 +154,7 @@ function FinanceReport({ storeId, wf }: { storeId: string; agencyName?: string; 
     </form>
     <ExpenseEntry storeId={storeId} version={version} onSaved={() => { setExpensePage(0); setVersion(value => value + 1); }} />
     <FixedExpenses storeId={storeId} version={version} onSaved={() => { setExpensePage(0); setVersion(value => value + 1); }} />
+    <PayableExpenses storeId={storeId} version={version} onPay={expense => { setExpenseError(""); setPayingExpense(expense); }} />
     {error && <p role="alert" className="text-red-700">{error}</p>}
     {loading && <p role="status">Cargando movimientos…</p>}
     {report && !loading && !error && <>
@@ -212,6 +221,8 @@ function FinanceReport({ storeId, wf }: { storeId: string; agencyName?: string; 
       {editingExpense && <ExpenseEntry key={editingExpense.id} storeId={storeId} version={version} expense={editingExpense}
         onCancel={() => setEditingExpense(null)}
         onSaved={() => { setEditingExpense(null); setVersion(value => value + 1); }} />}
+      {payingExpense && <PayExpense key={payingExpense.id} storeId={storeId} expense={payingExpense}
+        onCancel={() => setPayingExpense(null)} onPaid={() => { setPayingExpense(null); setVersion(value => value + 1); }} />}
       {expenseError && <p role="alert" className="text-sm text-red-700">{expenseError}</p>}
       {expenseTotals && <dl className="grid gap-2 sm:grid-cols-2">
         {(["fixed", "variable"] as const).map(kind => <div key={kind} className="rounded-xl border border-slate-200 bg-white p-3">
@@ -222,8 +233,11 @@ function FinanceReport({ storeId, wf }: { storeId: string; agencyName?: string; 
       <FinanceTable title="Historial de gastos operativos" headers={["Fecha", "Categoría", "Descripción", "Pago", "Importe", ""]}
         rows={expenses.map(row => [row.paid_on, <span key="category">{row.category}
           <span className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-xs font-bold text-slate-600">{expenseTypeLabels[row.expense_type ?? "variable"]}</span></span>, row.description,
-          [row.method, row.reference].filter(Boolean).join(" · "), financeMoney(row.cents),
+          row.settled_on ? [row.method, row.reference, row.provider_name].filter(Boolean).join(" · ")
+            : <span key="payable" className="font-bold text-amber-800">Por pagar · {row.provider_name}</span>, financeMoney(row.cents),
           <span key="actions" className="flex gap-1">
+            {!row.settled_on && <button type="button" className="rounded border border-amber-400 px-2 py-1 text-xs font-bold text-amber-900"
+              onClick={() => { setExpenseError(""); setPayingExpense(row); }}>Pagar</button>}
             <button type="button" className="rounded border border-slate-300 px-2 py-1 text-xs font-bold" onClick={() => { setExpenseError(""); setEditingExpense(row); }}>Editar</button>
             <button type="button" className="rounded border border-red-300 px-2 py-1 text-xs font-bold text-red-800" onClick={() => void removeExpense(row)}>Borrar</button>
           </span>])}>
@@ -261,17 +275,33 @@ function ExpenseEntry({ storeId, onSaved, expense, template, onCancel, version }
   const [description, setDescription] = useState(expense?.description ?? template?.description ?? "");
   const [category, setCategory] = useState(expense?.category ?? template?.category ?? "");
   const [outflow, setOutflow] = useState(expense ? {
-    date: expense.paid_on, amount: (expense.cents / 100).toFixed(2), method: expense.method, reference: expense.reference ?? "",
+    date: expense.paid_on, amount: (expense.cents / 100).toFixed(2), method: expense.method ?? "", reference: expense.reference ?? "",
+    accountId: expense.account_id ?? "",
   } : template ? { ...emptyOutflow(template.cents ? (template.cents / 100).toFixed(2) : ""), method: template.method ?? "" } : emptyOutflow());
   const [expenseType, setExpenseType] = useState<ExpenseType>(expense?.expense_type ?? (template ? "fixed" : "variable"));
   // Al registrar un gasto fijo nuevo, se puede guardar para repetirlo cada mes.
   const [remember, setRemember] = useState(false);
   const [reason, setReason] = useState("");
+  const accounts = useLuxuryAccounts(storeId);
+  const providers = useLuxuryProviders(storeId);
+  const [providerId, setProviderId] = useState(expense?.provider_id ?? "");
+  // Un gasto con proveedor puede quedar por pagar; se paga después desde una cuenta.
+  const [pending, setPending] = useState(Boolean(expense && !expense.settled_on));
+  const [folioNumber, setFolioNumber] = useState("");
   const [suggestions, setSuggestions] = useState<{ categories: string[]; descriptions: string[] }>({ categories: [], descriptions: [] });
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ error: boolean; text: string } | null>(null);
   const id = useRef<string | null>(null);
   const inFlight = useRef(false);
+
+  // Folio ligado (se muestra por número).
+  useEffect(() => {
+    if (!expense?.folio_id) return;
+    let active = true;
+    void Promise.resolve(supabase.from("luxury_service_folios").select("folio").eq("id", expense.folio_id)
+      .maybeSingle<{ folio: number }>()).then(({ data }) => { if (active && data) setFolioNumber(String(data.folio)); });
+    return () => { active = false; };
+  }, [expense?.folio_id]);
 
   // Lo ya escrito antes se sugiere al escribir: los gastos fijos se repiten cada mes.
   useEffect(() => {
@@ -308,13 +338,21 @@ function ExpenseEntry({ storeId, onSaved, expense, template, onCancel, version }
     setFeedback(null);
     try {
       if (!await duplicateReferenceOk()) return;
-      const fields = {
-        p_store: storeId, p_description: description.trim(), p_category: category.trim(),
-        p_cents: cents, p_on: outflow.date, p_method: outflow.method, p_reference: outflow.reference,
+      let folioId: string | null = null;
+      if (folioNumber.trim()) {
+        const { data } = await supabase.from("luxury_service_folios").select("id").eq("store_id", storeId)
+          .eq("folio", Number(folioNumber.trim())).eq("is_test", false).maybeSingle<{ id: string }>();
+        if (!data) throw new Error(`No existe el folio ${folioNumber.trim()}.`);
+        folioId = data.id;
+      }
+      const payload = {
+        description: description.trim(), category: category.trim(), type: expenseType, cents, on: outflow.date,
+        method: pending ? null : outflow.method, reference: outflow.reference, accountId: pending ? null : outflow.accountId || null,
+        providerId: providerId || null, folioId, pending: pending && Boolean(providerId),
       };
       if (expense) {
-        const { error } = await supabase.rpc("update_luxury_operating_expense", {
-          ...fields, p_id: expense.id, p_reason: reason.trim() || null, p_type: expenseType,
+        const { error } = await supabase.rpc("update_luxury_expense", {
+          p_store: storeId, p_id: expense.id, p_expense: payload, p_reason: reason.trim() || null,
         });
         if (error) throw new Error(error.message);
         onSaved();
@@ -330,8 +368,8 @@ function ExpenseEntry({ storeId, onSaved, expense, template, onCancel, version }
         templateId = data.id;
       }
       id.current ??= crypto.randomUUID();
-      const { error } = await supabase.rpc("record_luxury_operating_expense", {
-        ...fields, p_id: id.current, p_type: expenseType, p_template: templateId,
+      const { error } = await supabase.rpc("save_luxury_expense", {
+        p_store: storeId, p_id: id.current, p_expense: { ...payload, templateId },
       });
       if (error) throw new Error(error.message);
       // El gasto fijo recuerda el último importe y forma de pago: el mes siguiente sale igual.
@@ -347,6 +385,9 @@ function ExpenseEntry({ storeId, onSaved, expense, template, onCancel, version }
       setOutflow(emptyOutflow());
       setExpenseType("variable");
       setRemember(false);
+      setProviderId("");
+      setPending(false);
+      setFolioNumber("");
       setFeedback({ error: false, text: "Gasto registrado." });
       onSaved();
     } catch (cause) {
@@ -369,7 +410,33 @@ function ExpenseEntry({ storeId, onSaved, expense, template, onCancel, version }
       </label>
       <datalist id={`expense-categories-${editing ? "edit" : "new"}`}>{suggestions.categories.map(value => <option key={value} value={value} />)}</datalist>
       <datalist id={`expense-descriptions-${editing ? "edit" : "new"}`}>{suggestions.descriptions.map(value => <option key={value} value={value} />)}</datalist>
-      <LuxuryOutflowFields value={outflow} onChange={value => { id.current = null; setOutflow(value); }} />
+      <label className="text-sm font-bold">Proveedor (opcional)
+        <select className={financeField} value={providerId} onChange={event => {
+          id.current = null; setProviderId(event.target.value); if (!event.target.value) setPending(false);
+        }} disabled={editing && Boolean(expense && !expense.settled_on)}>
+          <option value="">Sin proveedor</option>
+          {providers.filter(item => item.active || item.id === providerId).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </select>
+      </label>
+      <label className="text-sm font-bold">Folio relacionado (opcional)
+        <input className={financeField} inputMode="numeric" pattern="[0-9]*" maxLength={12} value={folioNumber} placeholder="Ej.: 2601196"
+          onChange={event => { id.current = null; setFolioNumber(event.target.value.replace(/\D/g, "")); }} />
+        <span className="block text-xs font-normal text-slate-600">Se descuenta de la utilidad de ese folio.</span>
+      </label>
+      {providerId && !editing && <label className="flex items-center gap-2 self-end text-sm font-bold">
+        <input type="checkbox" checked={pending} onChange={event => { id.current = null; setPending(event.target.checked); }} />
+        Todavía no se le paga (queda por pagar)
+      </label>}
+      {pending ? <>
+        <label className="text-sm font-bold">Fecha del gasto
+          <input className={financeField} required type="date" value={outflow.date}
+            onChange={event => { id.current = null; setOutflow({ ...outflow, date: event.target.value }); }} />
+        </label>
+        <label className="text-sm font-bold">Importe (USD)
+          <input className={financeField} required type="number" min="0.01" step="0.01" value={outflow.amount}
+            onChange={event => { id.current = null; setOutflow({ ...outflow, amount: event.target.value }); }} />
+        </label>
+      </> : <LuxuryOutflowFields value={outflow} accounts={accounts} onChange={value => { id.current = null; setOutflow(value); }} />}
       <label className="text-sm font-bold">Tipo de gasto
         <select className={financeField} value={expenseType} disabled={Boolean(template)}
           onChange={event => { id.current = null; setExpenseType(event.target.value as ExpenseType); }}>
@@ -469,3 +536,67 @@ function FixedExpenses({ storeId, version, onSaved }: { storeId: string; version
 function easternMonth() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit" }).format(new Date()).slice(0, 7);
 }
+
+type LuxuryProvider = { id: string; name: string; active: boolean };
+function useLuxuryProviders(storeId: string) {
+  const [providers, setProviders] = useState<LuxuryProvider[]>([]);
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve(supabase.from("luxury_folio_options").select("id,name,active").eq("store_id", storeId)
+      .eq("kind", "provider").order("name").returns<LuxuryProvider[]>()).then(({ data }) => { if (active) setProviders(data ?? []); });
+    return () => { active = false; };
+  }, [storeId]);
+  return providers;
+}
+
+function PayExpense({ storeId, expense, onCancel, onPaid }: { storeId: string; expense: Expense; onCancel: () => void; onPaid: () => void }) {
+  const accounts = useLuxuryAccounts(storeId);
+  const [outflow, setOutflow] = useState(emptyOutflow((expense.cents / 100).toFixed(2)));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function pay() {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    const { error: cause } = await supabase.rpc("pay_luxury_expense", {
+      p_store: storeId, p_id: expense.id, p_on: outflow.date, p_account: outflow.accountId || null,
+      p_method: outflow.method, p_reference: outflow.reference,
+    });
+    setBusy(false);
+    if (cause) { setError(cause.message); return; }
+    onPaid();
+  }
+  return <section className={financePanel} aria-label="Pagar gasto">
+    <h2 className="font-bold">Pagar a {expense.provider_name} · {expense.description} · {financeMoney(expense.cents)}</h2>
+    <form className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" onSubmit={event => { event.preventDefault(); void pay(); }}>
+      <LuxuryOutflowFields value={outflow} onChange={setOutflow} accounts={accounts} hideAmount />
+      <div className="flex flex-wrap gap-2 self-end">
+        <button className={financeButton} disabled={busy}>{busy ? "Guardando…" : "Registrar pago"}</button>
+        <button type="button" className={financeButton} onClick={onCancel}>Cancelar</button>
+      </div>
+    </form>
+    {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+  </section>;
+}
+
+function PayableExpenses({ storeId, version, onPay }: { storeId: string; version: number; onPay: (expense: Expense) => void }) {
+  const [rows, setRows] = useState<Expense[]>([]);
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve(supabase.from("luxury_operating_expenses").select(expenseColumns).eq("store_id", storeId)
+      .is("settled_on", null).order("paid_on").limit(200).returns<Expense[]>()).then(({ data }) => { if (active) setRows(data ?? []); });
+    return () => { active = false; };
+  }, [storeId, version]);
+  if (!rows.length) return null;
+  const total = rows.reduce((sum, row) => sum + row.cents, 0);
+  return <details className={financePanel} open>
+    <summary className="cursor-pointer font-bold">Gastos por pagar a proveedores · {rows.length} · {financeMoney(total)}</summary>
+    <ul className="divide-y">
+      {rows.map(row => <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+        <span>{row.paid_on} · <strong>{row.provider_name}</strong> · {row.description} · {financeMoney(row.cents)}</span>
+        <button type="button" className={financeButton} onClick={() => onPay(row)}>Pagar</button>
+      </li>)}
+    </ul>
+  </details>;
+}
+
