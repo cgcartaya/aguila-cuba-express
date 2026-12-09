@@ -121,7 +121,7 @@ export type Folio = {
   customer_id: string;
   payment_control?: boolean;
   paid_cents?: number;
-  payments?: { methodName: string; publicMethod?: string; receivedOn?: string; reference?: string; cents: number; kind?: "refund"; reason?: string }[];
+  payments?: { id?: string; methodId?: string; methodName: string; publicMethod?: string; receivedOn?: string; reference?: string; cents: number; kind?: "refund"; reason?: string }[];
   id: string;
   folio: number;
   customer_name: string;
@@ -242,6 +242,8 @@ export default function LuxuryInvoicePreview({
   const [quickStatusAction, setQuickStatusAction] = useState<"cancelled" | "reopened" | null>(null);
   const [testMode, setTestMode] = useState(false);
   const [editing, setEditing] = useState<Folio | null>(null);
+  // Cambio de proveedor de un concepto al que ya se le pagó: el administrador decide qué hacer con ese pago.
+  const [supplierChoice, setSupplierChoice] = useState<{ lineKey: string; message: string } | null>(null);
   const [folioNumber, setFolioNumber] = useState("");
   const [folioSettings, setFolioSettings] = useState<FolioSettings | null>(null);
   const [settingsError, setSettingsError] = useState("");
@@ -474,8 +476,10 @@ export default function LuxuryInvoicePreview({
     setPayments(current => current.map(payment => payment.id === id ? { ...payment, ...values } : payment));
   }
 
-  async function saveFolio() {
+  async function saveFolio(revisionOverride?: number) {
     if (!customer || !lines.length || savingRef.current) return;
+    const revision = revisionOverride ?? editing?.revision ?? null;
+    setSupplierChoice(null);
     if (lines.some(line => line.existingIndex === undefined && folioSettings?.disabledServices?.includes(line.kind))) {
       setError("Quita de la factura los conceptos de servicios desactivados o vuelve a activarlos.");
       return;
@@ -517,14 +521,14 @@ export default function LuxuryInvoicePreview({
         ? supabase.rpc("write_wf_test_folio", draft)
         : editing && refundCents > 0 ? supabase.rpc("write_luxury_service_folio_refund", {
           p_id: draft.p_id, p_store: draft.p_store, p_customer: draft.p_customer, p_trip: draft.p_trip,
-          p_lines: draft.p_lines, p_total_cents: draft.p_total_cents, p_revision: editing.revision,
+          p_lines: draft.p_lines, p_total_cents: draft.p_total_cents, p_revision: revision,
           p_issued_on: issuedOn || null, p_customer_due_on: customerDueOn || null,
           p_refund: { id: refundId.current, cents: refundCents, methodId: refund.methodId, publicMethod: refund.publicMethod,
             receivedOn: refund.receivedOn, reference: refund.reference, reason: refund.reason },
         })
         : supabase.rpc("write_luxury_service_folio_schedule", { ...draft,
         p_number: editing || !folioNumber ? null : Number(folioNumber),
-        p_revision: editing?.revision ?? null,
+        p_revision: revision,
         p_issued_on: issuedOn || null,
         p_customer_due_on: customerDueOn || null,
         // Un pago en $0 (p. ej. en una factura de $0) no se registra.
@@ -542,11 +546,45 @@ export default function LuxuryInvoicePreview({
       setHistory(null);
       void loadSettings();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "No se pudo guardar la factura.");
+      const message = cause instanceof Error ? cause.message : "No se pudo guardar la factura.";
+      const supplierPaid = /^PROVEEDOR_CON_PAGOS:([0-9a-f-]{36}) · (.*)$/.exec(message);
+      if (supplierPaid && editing) {
+        setSupplierChoice({ lineKey: supplierPaid[1], message: supplierPaid[2] });
+        setError("");
+      } else {
+        setError(message);
+      }
     } finally {
       savingRef.current = false;
       setSaving(false);
     }
+  }
+
+  async function resolveSupplierChoice(mode: "move" | "remove_payments") {
+    if (!editing || !supplierChoice || savingRef.current) return;
+    const index = editing.lines.findIndex(line => line.financeKey === supplierChoice.lineKey);
+    const line = lines.find(item => item.existingIndex === index);
+    const providerId = line ? providerFor(line) : "";
+    if (!providerId) {
+      setError("Elige el proveedor nuevo del concepto antes de continuar.");
+      return;
+    }
+    savingRef.current = true;
+    setSaving(true);
+    const { data, error: cause } = await supabase.rpc("move_luxury_folio_line_supplier", {
+      p_store: picker.storeId, p_id: editing.id, p_revision: editing.revision,
+      p_line: supplierChoice.lineKey, p_provider: providerId, p_mode: mode,
+    }).single<Folio>();
+    savingRef.current = false;
+    setSaving(false);
+    if (cause || !data) {
+      setError(cause?.message || "No se pudo cambiar el proveedor.");
+      return;
+    }
+    setSupplierChoice(null);
+    setEditing(current => current ? { ...current, revision: data.revision, lines: data.lines } : current);
+    // El concepto ya quedó con el proveedor nuevo: se guarda el resto de los cambios.
+    await saveFolio(data.revision);
   }
 
   const loadHistory = useCallback(async (nextPage: number, criteria = emptyFilters) => {
@@ -1601,6 +1639,18 @@ export default function LuxuryInvoicePreview({
         </div> : <p className="text-sm font-bold text-amber-900">Un administrador debe guardar este cambio para registrar el reembolso.</p>}
       </fieldset>}
       {error && <p role="alert" className="text-sm font-bold text-red-700">{error}</p>}
+      {supplierChoice && <div role="alertdialog" aria-label="Pago ya hecho al proveedor" className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+        <p className="font-bold">{supplierChoice.message} ¿Qué hacemos con ese pago?</p>
+        {folioSettings?.canManage ? <div className="flex flex-wrap gap-2">
+          <button type="button" className={button} disabled={saving} onClick={() => void resolveSupplierChoice("move")}>
+            Se le pagó al proveedor nuevo: pasar el pago
+          </button>
+          <button type="button" className={button} disabled={saving} onClick={() => void resolveSupplierChoice("remove_payments")}>
+            El pago se registró por error: quitarlo
+          </button>
+          <button type="button" className={button} disabled={saving} onClick={() => setSupplierChoice(null)}>Dejar el proveedor anterior</button>
+        </div> : <p>Un administrador debe decidir qué hacer con ese pago para cambiar el proveedor.</p>}
+      </div>}
       <button type="button" className={button} disabled={saving || Boolean(saveBlocker)} onClick={() => void saveFolio()}>
         {saving ? "Guardando…" : editing ? "Guardar cambios" : testMode ? "Guardar factura de prueba" : "Guardar factura"}
       </button>
