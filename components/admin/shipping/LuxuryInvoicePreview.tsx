@@ -939,8 +939,20 @@ export default function LuxuryInvoicePreview({
     const next = tripArrivalDate(trips, nextTripId);
     setTripId(nextTripId);
     setLines(current => current.map(line => line.kind === "shipment" && (!line.serviceOn || line.serviceOn === previous)
-      ? { ...line, serviceOn: next } : line));
+      ? { ...line, serviceOn: next ?? "" } : line));
   }
+
+  const editingHasShipment = Boolean(editing && lines.some(line => line.kind === "shipment"));
+  const tripSelector = (
+    <label className="block text-sm font-bold">Viaje de referencia (opcional)
+      <select className={field} value={tripId} onChange={event => changeTrip(event.target.value)}>
+        <option value="">Sin viaje asociado</option>
+        {tripId && !trips.some(trip => trip.id === tripId) &&
+          <option value={tripId}>Viaje asignado (no disponible)</option>}
+        {trips.map(trip => <option key={trip.id} value={trip.id}>{trip.trip_number} · {trip.name}</option>)}
+      </select>
+    </label>
+  );
 
   const recipientGeography = { countries: picker.countries, provinces: picker.provinces,
     municipalities: picker.municipalities, locations: picker.locations };
@@ -1196,6 +1208,7 @@ export default function LuxuryInvoicePreview({
     {editing ? <div className={card}>
       <p className="font-bold">Editar folio {folioLabel(editing.folio)} · {editing.customer_name}</p>
       <p className="text-sm text-slate-600">Puedes quitar, agregar o sustituir conceptos y cambiar su proveedor. Para agregar conceptos, selecciona de nuevo al mismo cliente.</p>
+      {editingHasShipment && <div className="max-w-md">{tripSelector}</div>}
       <button type="button" className="rounded-lg border px-3 py-2" onClick={() => { clearDraft(); setSaved(editing); setError(""); }}>Salir de la edición</button>
     </div> : !testMode && <div className={card}>
       <label className="block max-w-xs text-sm font-bold">Número de folio
@@ -1250,12 +1263,7 @@ export default function LuxuryInvoicePreview({
         ))}
       </div>
       {lineType === "shipment" && <div className="grid gap-4 border-t pt-4 sm:grid-cols-2">
-        <label className="block text-sm font-bold">Viaje de referencia (opcional)
-          <select className={field} value={tripId} onChange={event => changeTrip(event.target.value)}>
-            <option value="">Sin viaje asociado</option>
-            {trips.map(trip => <option key={trip.id} value={trip.id}>{trip.trip_number} · {trip.name}</option>)}
-          </select>
-        </label>
+        {!editingHasShipment && tripSelector}
         <LuxuryFolioRecipientSelect key={contact?.customer_id} storeId={picker.storeId} label={wf ? "Destinatario de este envío" : "Destinatario de este envío (opcional)"}
           recipients={recipients} value={recipientId} onSelect={setRecipientId} onAdd={selectDirectoryRecipient} customerId={contact?.customer_id} geography={recipientGeography} onUpdated={recipientUpdated} />
         <label className="block text-sm font-bold">Modalidad

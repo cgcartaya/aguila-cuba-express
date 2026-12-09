@@ -279,8 +279,10 @@ function ApplyPayment({ storeId, trip, provider, statement, onApplied }: {
     setBusy(true);
     setError("");
     id.current ??= crypto.randomUUID();
-    const { error: cause } = await supabase.rpc("apply_folio_supplier_settlement_from_account", {
+    const { error: cause } = await supabase.rpc("apply_checked_folio_supplier_settlement", {
       p_store: storeId, p_trip: trip.id, p_provider: provider.id, p_id: id.current,
+      p_expected_lines: Object.fromEntries(statement.lines.map(line =>
+        [line.lineKey, [line.targetCents, line.paidCents]])),
       p_expected_cents: statement.computedCents, p_invoice_cents: invoiceCents, p_on: paidOn, p_method: method,
       p_reference: reference.trim() || null, p_note_reason: reason.trim() || null, p_account: accountId || null,
     });
