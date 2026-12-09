@@ -114,6 +114,8 @@ export default function SubscriptionBilling() {
   const params = useSearchParams();
   const storeId = params.get("store") || "";
   const openNew = params.get("new") === "1";
+  // ?share=<factura> abre directamente el envío por WhatsApp (lo usa el Centro de operaciones).
+  const shareId = params.get("share") || "";
   const cycleKey = `${storeId}/${cycleMonth}/${cycleRevision}`;
   const currentCycle = cycle?.key === cycleKey ? cycle : null;
   useEffect(() => {
@@ -199,7 +201,16 @@ export default function SubscriptionBilling() {
     return data;
   }
   useEffect(() => {
-    load().catch((e) => setError(e.message));
+    load()
+      .then((data: { invoices: Invoice[] }) => {
+        if (!shareId) return;
+        const target = data.invoices.find((invoice) => invoice.id === shareId);
+        if (target) setView({ kind: "share", invoice: target, message: "", phone: target.phone, link: "" });
+        router.replace(storeId ? `?store=${encodeURIComponent(storeId)}` : "/admin/stores/billing", { scroll: false });
+      })
+      .catch((e) => setError(e.message));
+    // Solo al montar: el ?share= del Centro de operaciones se atiende una vez.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
     if (!loaded || !openNew) return;

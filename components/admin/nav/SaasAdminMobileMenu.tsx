@@ -6,6 +6,10 @@ import {
   X,
   Rocket,
   Building2,
+  Users,
+  ScrollText,
+  Megaphone,
+  LifeBuoy,
   Receipt,
   LayoutDashboard,
   Store,
@@ -29,6 +33,10 @@ type MenuItem = {
 const links: MenuItem[] = [
   { label: "Dashboard SaaS", href: "/admin/saas", icon: LayoutDashboard },
   { label: "Tiendas", href: "/admin/stores", icon: Building2 },
+  { label: "Usuarios", href: "/admin/saas/usuarios", icon: Users },
+  { label: "Registro de acciones", href: "/admin/saas/registro", icon: ScrollText },
+  { label: "Avisos a clientes", href: "/admin/saas/avisos", icon: Megaphone },
+  { label: "Soporte", href: "/admin/saas/soporte", icon: LifeBuoy },
   { href: "/admin/stores/billing", label: "Facturación", icon: Receipt },
   { label: "Métricas", href: "/admin/saas/metrics", icon: BarChart3 },
   {

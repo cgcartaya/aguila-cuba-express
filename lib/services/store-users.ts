@@ -166,3 +166,26 @@ export async function updateStoreUser(
     };
   }
 }
+
+export type GlobalStoreUser = StoreUserMembership & {
+  store: { id: string; name: string; slug: string; is_active: boolean } | null;
+  last_sign_in_at: string | null;
+};
+
+/** Todos los usuarios de todas las tiendas (solo super admin). */
+export async function getAllStoreUsers() {
+  try {
+    const token = await getAccessToken();
+    const response = await fetch("/api/saas/store-users?all=1", {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+    const result = await response.json();
+    if (!response.ok || !result.ok) {
+      return { data: [] as GlobalStoreUser[], error: result.error || "No se pudieron cargar los usuarios." };
+    }
+    return { data: result.users as GlobalStoreUser[], error: null };
+  } catch (error) {
+    return { data: [] as GlobalStoreUser[], error: error instanceof Error ? error.message : "No se pudieron cargar los usuarios." };
+  }
+}

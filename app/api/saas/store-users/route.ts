@@ -102,6 +102,11 @@ export async function GET(request: Request) {
   }
 
   const { searchParams } = new URL(request.url);
+
+  if (searchParams.get("all") === "1") {
+    return listAllStoreUsers();
+  }
+
   const storeId = searchParams.get("store_id");
 
   if (!storeId) {
@@ -169,6 +174,47 @@ export async function GET(request: Request) {
     store,
     users,
   });
+}
+
+/** Todos los usuarios de todas las tiendas, con su último acceso (panel SaaS → Usuarios). */
+async function listAllStoreUsers() {
+  const [memberships, stores] = await Promise.all([
+    supabaseAdmin
+      .from("store_users")
+      .select("id,store_id,user_id,role,active,created_at,updated_at")
+      .order("created_at", { ascending: false }),
+    supabaseAdmin.from("stores").select("id,name,slug,is_active"),
+  ]);
+
+  if (memberships.error) return jsonError(memberships.error.message, 500);
+  if (stores.error) return jsonError(stores.error.message, 500);
+
+  const userIds = [...new Set((memberships.data || []).map((item) => item.user_id))];
+  const profiles = userIds.length
+    ? await supabaseAdmin.from("profiles").select("id,email,full_name,role,active").in("id", userIds)
+    : { data: [], error: null };
+  if (profiles.error) return jsonError(profiles.error.message, 500);
+
+  const lastSignIn = new Map<string, string | null>();
+  const perPage = 200;
+  for (let page = 1; page <= 50; page += 1) {
+    const { data, error } = await supabaseAdmin.auth.admin.listUsers({ page, perPage });
+    if (error) return jsonError(error.message, 500);
+    for (const user of data.users) lastSignIn.set(user.id, user.last_sign_in_at || null);
+    if (data.users.length < perPage) break;
+  }
+
+  const storeById = new Map((stores.data || []).map((store) => [store.id, store]));
+  const profileById = new Map((profiles.data || []).map((profile) => [profile.id, profile]));
+
+  const users = (memberships.data || []).map((membership) => ({
+    ...membership,
+    profile: profileById.get(membership.user_id) || null,
+    store: storeById.get(membership.store_id) || null,
+    last_sign_in_at: lastSignIn.get(membership.user_id) || null,
+  }));
+
+  return NextResponse.json({ ok: true, users });
 }
 
 export async function POST(request: Request) {
