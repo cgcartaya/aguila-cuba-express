@@ -96,7 +96,7 @@ export default function ProductCard({
 
   return (
     <article className="group relative flex h-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-lg">
-      <Link href={productUrl}>
+      <Link prefetch={false} href={productUrl}>
         <div className="relative aspect-square w-full overflow-hidden bg-white p-2">
           {product.delivery_included === true && (
             <div className="absolute right-2 top-2 z-10 rounded-full bg-emerald-600 px-2 py-1 text-[10px] font-black text-white shadow">
@@ -124,7 +124,7 @@ export default function ProductCard({
       </Link>
 
       <div className="flex flex-1 flex-col p-3 pt-1">
-        <Link href={productUrl}>
+        <Link prefetch={false} href={productUrl}>
           <h3 className="line-clamp-2 min-h-[38px] text-sm font-black leading-tight text-slate-900">
             {product.name}
           </h3>

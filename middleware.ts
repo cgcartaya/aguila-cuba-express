@@ -177,7 +177,46 @@ function getLandingStoreRewritePath(pathname: string, slug: string) {
    STORE RESOLUTION
 ========================================================= */
 
+/*
+ * Caché en memoria por instancia (60 s) solo para resoluciones exitosas.
+ * El middleware corre en CADA visita, incluso cuando la página sale del
+ * caché de Vercel, así que evitar una consulta a Supabase por visita ahorra
+ * CPU y latencia. Un dominio nuevo o desconocido nunca se cachea (se vuelve a
+ * consultar), y un cambio de dominio/slug tarda como máximo 60 s en aplicarse.
+ */
+const STORE_RESOLUTION_TTL_MS = 60_000;
+const storeResolutionCache = new Map<
+  string,
+  { value: StoreResolution; expiresAt: number }
+>();
+
 async function getStoreByColumn(
+  column: "subdomain" | "domain",
+  value: string
+): Promise<StoreResolution | null> {
+  const cacheKey = `${column}:${value.trim().toLowerCase()}`;
+  const cached = storeResolutionCache.get(cacheKey);
+
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.value;
+  }
+
+  const resolved = await fetchStoreByColumn(column, value);
+
+  if (resolved) {
+    if (storeResolutionCache.size > 500) storeResolutionCache.clear();
+    storeResolutionCache.set(cacheKey, {
+      value: resolved,
+      expiresAt: Date.now() + STORE_RESOLUTION_TTL_MS,
+    });
+  } else {
+    storeResolutionCache.delete(cacheKey);
+  }
+
+  return resolved;
+}
+
+async function fetchStoreByColumn(
   column: "subdomain" | "domain",
   value: string
 ): Promise<StoreResolution | null> {
@@ -207,8 +246,8 @@ async function getStoreByColumn(
 
       /*
        * La resolución host -> tienda decide a qué tenant pertenece el request.
-       * No se cachea globalmente: preferimos una consulta pequeña y fresca
-       * antes que mantener durante 60 s una asociación dominio/slug antigua.
+       * Sin caché HTTP; el caché en memoria de getStoreByColumn limita
+       * estas consultas a una por minuto y por instancia.
        */
       cache: "no-store",
     });

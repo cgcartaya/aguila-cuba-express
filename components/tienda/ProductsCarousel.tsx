@@ -41,7 +41,7 @@ export default function ProductsCarousel({
           Productos destacados
         </h2>
 
-        <Link
+        <Link prefetch={false}
           href="/tienda/productos-destacados"
           className="text-sm font-black text-slate-900"
         >
@@ -69,7 +69,7 @@ export default function ProductsCarousel({
               </button>
 
               {/* IMAGEN */}
-              <Link href={`/tienda/producto/${producto.id}`}>
+              <Link prefetch={false} href={`/tienda/producto/${producto.id}`}>
                 <div className="relative h-[135px] w-full bg-white p-3">
                   {outOfStock && (
                     <div className="absolute left-2 top-2 z-20 rounded-full bg-red-600 px-3 py-1 text-[10px] font-black text-white shadow">
@@ -96,7 +96,7 @@ export default function ProductsCarousel({
 
               {/* CONTENIDO */}
               <div className="p-3 pt-1">
-                <Link href={`/tienda/producto/${producto.id}`}>
+                <Link prefetch={false} href={`/tienda/producto/${producto.id}`}>
                   <h3 className="line-clamp-2 min-h-[38px] text-sm font-black leading-tight text-slate-900">
                     {producto.name}
                   </h3>

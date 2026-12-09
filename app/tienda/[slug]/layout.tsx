@@ -17,7 +17,8 @@ export async function generateMetadata({
   params,
 }: Omit<LayoutProps, "children">): Promise<Metadata> {
   const { slug } = await params;
-  const store = await resolveStoreBySlug(slug);
+  // Caché de 5 min: sin esto toda la tienda se renderiza en cada visita.
+  const store = await resolveStoreBySlug(slug, { revalidate: 300 });
 
   if (!store) {
     return buildPerlaMetadata();

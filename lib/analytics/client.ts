@@ -4,7 +4,9 @@ const VISITOR_KEY = "perla_visitor_id";
 const SESSION_KEY = "perla_session";
 const UTM_KEY = "perla_utm";
 const SESSION_MS = 30 * 60 * 1000;
-const FLUSH_DELAY_MS = 1800;
+// Agrupar más eventos por envío = menos ejecuciones de función en Vercel.
+// Al ocultar/cerrar la página se envía lo pendiente (ver scheduleFlush).
+const FLUSH_DELAY_MS = 6000;
 const MAX_BATCH_SIZE = 20;
 
 export type AnalyticsEventName =
@@ -85,7 +87,18 @@ export function captureUtm() {
   if (Object.values(utm).some(Boolean)) localStorage.setItem(UTM_KEY, JSON.stringify(utm));
 }
 
+let pageHideListenerAdded = false;
+
+function flushOnPageHide() {
+  if (document.visibilityState === "hidden") void flushAnalyticsEvents();
+}
+
 function scheduleFlush() {
+  if (!pageHideListenerAdded) {
+    pageHideListenerAdded = true;
+    document.addEventListener("visibilitychange", flushOnPageHide);
+    window.addEventListener("pagehide", () => void flushAnalyticsEvents());
+  }
   if (flushTimer !== null) return;
   flushTimer = window.setTimeout(() => {
     flushTimer = null;

@@ -51,9 +51,19 @@ function getSubdomain(host: string) {
   return value;
 }
 
+type FetchStoreOptions = {
+  /**
+   * Segundos de caché para la consulta. Sin valor se mantiene el
+   * comportamiento anterior (sin caché). La tienda pública lo usa para que
+   * sus páginas puedan servirse desde el caché ISR de Vercel.
+   */
+  revalidate?: number;
+};
+
 async function fetchStore(
   column: "slug" | "subdomain" | "domain",
-  value: string
+  value: string,
+  options: FetchStoreOptions = {}
 ): Promise<StoreMetadataRow | null> {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -99,7 +109,9 @@ async function fetchStore(
         apikey: supabaseAnonKey,
         Authorization: `Bearer ${supabaseAnonKey}`,
       },
-      cache: "no-store",
+      ...(options.revalidate
+        ? { next: { revalidate: options.revalidate } }
+        : { cache: "no-store" as const }),
     });
 
     if (!response.ok) {
@@ -152,9 +164,10 @@ export async function resolveStoreByHost(
 }
 
 export async function resolveStoreBySlug(
-  slug: string
+  slug: string,
+  options: FetchStoreOptions = {}
 ): Promise<StoreMetadataRow | null> {
-  return fetchStore("slug", slug.trim().toLowerCase());
+  return fetchStore("slug", slug.trim().toLowerCase(), options);
 }
 
 export function getStorePublicBaseUrl(store: Pick<StoreMetadataRow, "domain" | "subdomain" | "slug">) {
