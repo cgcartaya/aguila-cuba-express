@@ -7,6 +7,7 @@ import type { AccessStore } from "@/lib/admin/access";
 import { supabase } from "@/lib/supabase";
 import { toast } from "@/lib/ui/toast";
 import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
+import { SettlementsPanel } from "@/components/admin/billing/AgencySettlements";
 
 // Estado de cuenta entre la agencia principal y una agencia hija.
 //   Cargos: la parte de la principal de cada factura de la hija. Abonos: pagos que registra la principal.
@@ -181,7 +182,11 @@ export default function MyParentStatementPage() {
 function ChildStatement({ store }: { store: AccessStore }) {
   return <main className="mx-auto max-w-5xl space-y-5 p-4 pb-24 sm:p-6">
     <AdminPageHeader className="!mb-0 print:hidden" eyebrow="Facturación" icon={Receipt} title="Cuenta con mi agencia principal"
-      description="Lo que le toca a tu agencia principal de tus facturas, los pagos que te ha registrado y tu saldo." />
-    <AgencyStatementView childId={store.id} />
+      description="Tus cierres de cuenta, lo que debes, tus pagos y el detalle de cada factura." />
+    {store.parent_store_id && <SettlementsPanel parentId={store.parent_store_id} childId={store.id} mode="child" />}
+    <details className="rounded-2xl border border-slate-200 bg-white p-4" open={!store.parent_store_id}>
+      <summary className="cursor-pointer text-sm font-black text-slate-900">Estado de cuenta corrido (todos los movimientos)</summary>
+      <div className="mt-4"><AgencyStatementView childId={store.id} /></div>
+    </details>
   </main>;
 }
