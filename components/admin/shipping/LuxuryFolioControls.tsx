@@ -531,6 +531,7 @@ export default function LuxuryFolioControls({
         </li>)}
       </ul>
     </details>}
+    {!invoice.is_test && settings.canManage && <FolioMargin storeId={storeId} folioId={invoice.id} revision={invoice.revision} />}
     {!invoice.is_test && <details>
       <summary className="cursor-pointer text-sm font-bold">Historial de cambios</summary>
       {eventsError && <p role="alert" className="text-sm text-red-700">{eventsError}</p>}
@@ -546,4 +547,34 @@ export default function LuxuryFolioControls({
       </ul>}
     </details>}
   </section>;
+}
+
+type Margin = { totalCents: number; supplierCents: number; expenseCents: number; marginCents: number;
+  expenses: { id: string; description: string; category: string; cents: number; on: string; provider: string | null; pending: boolean }[] };
+
+/** Utilidad del folio: total menos costos de proveedores y gastos ligados al folio en Finanzas. */
+function FolioMargin({ storeId, folioId, revision }: { storeId: string; folioId: string; revision: number }) {
+  const [margin, setMargin] = useState<Margin | null>(null);
+  useEffect(() => {
+    let active = true;
+    void supabase.rpc("get_luxury_folio_margin", { p_store: storeId, p_folio: folioId }).then(({ data }) => {
+      if (active && data) setMargin(data as Margin);
+    });
+    return () => { active = false; };
+  }, [storeId, folioId, revision]);
+  if (!margin) return null;
+  return <details>
+    <summary className="cursor-pointer text-sm font-bold">Utilidad del folio · {money.format(margin.marginCents / 100)}</summary>
+    <dl className="mt-2 grid gap-1 text-sm sm:grid-cols-4">
+      {([["Facturado", margin.totalCents], ["Costos de proveedores", margin.supplierCents], ["Gastos ligados", margin.expenseCents],
+        ["Utilidad", margin.marginCents]] as const).map(([label, cents]) => <div key={label} className="rounded-lg bg-slate-50 p-2">
+        <dt>{label}</dt><dd className="font-black tabular-nums">{money.format(cents / 100)}</dd>
+      </div>)}
+    </dl>
+    {margin.expenses.length > 0 && <ul className="mt-2 space-y-1 text-sm text-slate-600">
+      {margin.expenses.map(expense => <li key={expense.id}>{expense.on} · {expense.category} · {expense.description}
+        {expense.provider ? ` · ${expense.provider}` : ""} · {money.format(expense.cents / 100)}{expense.pending ? " · por pagar" : ""}</li>)}
+    </ul>}
+    <p className="mt-1 text-xs text-slate-500">Los gastos se ligan a un folio al registrarlos en Finanzas (campo «Folio relacionado»).</p>
+  </details>;
 }

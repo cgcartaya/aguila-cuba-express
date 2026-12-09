@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import type { Folio } from "./LuxuryInvoicePreview";
-import LuxuryOutflowFields, { emptyOutflow, financeButton, financeCents, financeField, financeMoney, financePanel } from "./LuxuryOutflowFields";
+import LuxuryOutflowFields, { emptyOutflow, financeButton, financeCents, financeField, financeMoney, financePanel, useLuxuryAccounts } from "./LuxuryOutflowFields";
 
 type Cost = { line_key: string; cents: number; due_on?: string | null };
 type SupplierPayment = { id: string; line_key: string; cents: number; paid_on: string; method: string; reference?: string };
@@ -21,6 +21,7 @@ export default function LuxuryFolioSupplierCosts({ storeId, invoice, canEditCost
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
   const request = useRef<string | null>(null);
+  const accounts = useLuxuryAccounts(storeId);
   const inFlight = useRef(false);
 
   useEffect(() => {
@@ -62,9 +63,10 @@ export default function LuxuryFolioSupplierCosts({ storeId, invoice, canEditCost
         ? await supabase.rpc("set_luxury_supplier_cost_schedule", {
           p_store: storeId, p_folio: invoice.id, p_line: editing.key, p_expected: previous, p_cents: remove ? null : cents, p_due_on: supplierDueOn || null,
         })
-        : await supabase.rpc("add_luxury_supplier_payment", {
+        : await supabase.rpc("add_luxury_supplier_payment_from_account", {
           p_store: storeId, p_folio: invoice.id, p_line: editing.key, p_id: request.current,
           p_on: outflow.date, p_cents: cents, p_method: outflow.method, p_reference: outflow.reference,
+          p_account: outflow.accountId || null,
         });
       if (result.error) throw new Error(result.error.message);
       request.current = null;
@@ -127,7 +129,7 @@ export default function LuxuryFolioSupplierCosts({ storeId, invoice, canEditCost
               </label><label className="font-bold">Fecha límite de pago al proveedor (opcional)
                 <input className={financeField} type="date" min={invoice.issued_on} value={supplierDueOn}
                   onChange={event => setSupplierDueOn(event.target.value)} />
-              </label></> : <LuxuryOutflowFields value={outflow} max={Math.min(due / 100, 1000000)}
+              </label></> : <LuxuryOutflowFields value={outflow} max={Math.min(due / 100, 1000000)} accounts={accounts}
                 onChange={value => { request.current = null; setOutflow(value); }} />}
               <div className="flex flex-wrap items-end gap-2">
                 <button className={financeButton}>Guardar</button>
