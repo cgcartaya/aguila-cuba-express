@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
 import { supabaseAdmin } from "@/lib/supabase-admin";
-import { folioDocumentLogo, folioDocumentNumber, folioDocumentPrefix, folioDocumentUrl, folioIssuer, usesLegacyFolioBrand, type FolioDocument } from "@/lib/luxury/folio-document";
+import { folioDocumentLogo, folioDocumentNumber, folioDocumentPrefix, folioDocumentUrl, folioIssuer, folioIssuerNeedsSettings, type FolioDocument } from "@/lib/luxury/folio-document";
 import { createLuxuryFolioPdf } from "@/lib/luxury/folio-pdf";
 
 export const runtime = "nodejs";
@@ -68,13 +68,14 @@ export async function GET(request: Request, context: { params: Promise<{ token: 
     if (storeError) throw new Error(storeError.message);
     if (!store) return unavailable();
 
-    const contact = usesLegacyFolioBrand(store) ? null : await supabaseAdmin.from("storefront_settings")
-      .select("phone,whatsapp,address,city").eq("store_id", storeId).maybeSingle();
+    const contact = !folioIssuerNeedsSettings(store) ? null : await supabaseAdmin.from("storefront_settings")
+      .select("phone,whatsapp,email,address,city").eq("store_id", storeId).maybeSingle();
     if (contact?.error) throw new Error(contact.error.message);
 
     const invoice = { ...data as FolioDocument, ...folioIssuer(store, contact?.data) };
     const logoPath = folioDocumentLogo(invoice);
-    const logo = !logoPath ? null : invoice.issuer
+    // Logos propios de la app (WF, Luxury) viven en /public; los subidos por la agencia, en Storage.
+    const logo = !logoPath ? null : invoice.issuer && !logoPath.startsWith("/")
       ? await issuerLogo(logoPath, storeId).catch(() => null)
       : await legacyLogo(logoPath);
     const pdf = await createLuxuryFolioPdf(invoice, logo, folioDocumentUrl(token, invoice));

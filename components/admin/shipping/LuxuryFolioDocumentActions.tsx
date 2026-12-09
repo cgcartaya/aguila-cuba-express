@@ -86,9 +86,9 @@ export default function LuxuryFolioDocumentActions({ storeId, invoice, canEdit, 
         const { data: pieces } = await supabase.rpc("sync_billing_folio_packages", { p_store: storeId, p_folio: invoice.id });
         const positions = new Map(documentData.lines.map((line, index) =>
           [(line as { financeKey?: string }).financeKey ?? `line-${index + 1}`, index + 1]));
-        const packages = ((pieces ?? []) as { lineKey: string; pieceNumber: number; pieceCount: number; code: string; contents: string | null; weightLb: number | null }[])
+        const packages = ((pieces ?? []) as { lineKey: string; pieceNumber: number; pieceCount: number; code: string; contents: string | null; weightLb: number | null; providerHawb?: string | null }[])
           .flatMap(piece => positions.has(piece.lineKey) ? [{ line: positions.get(piece.lineKey)!, pieceNumber: piece.pieceNumber,
-            pieceCount: piece.pieceCount, code: piece.code, contents: piece.contents, weightLb: piece.weightLb }] : []);
+            pieceCount: piece.pieceCount, code: piece.code, contents: piece.contents, weightLb: piece.weightLb, providerHawb: piece.providerHawb }] : []);
         const pdf = await createLuxuryFolioPdf({ ...documentData, packages }, png);
         const url = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
         const link = document.createElement("a");
@@ -196,6 +196,10 @@ export default function LuxuryFolioDocumentActions({ storeId, invoice, canEdit, 
           <textarea className={field} rows={2} maxLength={3000} value={details.notes ?? ""}
             onChange={event => setDetails(current => ({ ...current, notes: event.target.value }))} />
         </label>
+        {(invoice.agency || invoice.issuer) && <label className="text-sm font-bold">Valor declarado (USD)
+          <input className={field} inputMode="decimal" placeholder="Ej. 50.00" value={details.declaredValue ?? ""} maxLength={10}
+            onChange={event => setDetails(current => ({ ...current, declaredValue: event.target.value.replace(/[^\d.]/g, "") || undefined }))} />
+        </label>}
         <label className="text-sm font-bold sm:col-span-2">Condiciones del servicio
           <textarea className={field} rows={5} maxLength={12000} value={details.terms ?? ""}
             onChange={event => setDetails(current => ({ ...current, terms: event.target.value }))} />

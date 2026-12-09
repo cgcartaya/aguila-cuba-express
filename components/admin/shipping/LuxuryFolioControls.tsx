@@ -12,6 +12,9 @@ export type FolioSettings = {
   closedMonths: Record<string, string>;
   /** Nota que se imprime en las facturas con remesas. */
   remittanceNote?: string | null;
+  /** Condiciones que se copian a cada factura con envíos (perfil standard). */
+  shippingTerms?: string | null;
+  profile?: string | null;
 };
 
 export const publicPaymentMethods = [

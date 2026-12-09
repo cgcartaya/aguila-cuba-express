@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import BillingGate from "@/components/admin/shipping/BillingGate";
 import LuxuryInvoicePreview from "@/components/admin/shipping/LuxuryInvoicePreview";
 import type { AccessStore } from "@/lib/admin/access";
-import { folioIssuer, usesLegacyFolioBrand } from "@/lib/luxury/folio-document";
+import { folioIssuer, folioIssuerNeedsSettings } from "@/lib/luxury/folio-document";
 import { supabase } from "@/lib/supabase";
 import { publicStoreOrigin } from "@/lib/saas/store-branding";
 import { getShippingConfiguration } from "@/lib/services/shipping-settings";
@@ -23,7 +23,7 @@ export default function FolioBillingPage() {
 
 function FolioWorkspace({ agency, wf }: { agency: AccessStore; wf: boolean }) {
   const storeId = agency.id;
-  const legacyBrand = usesLegacyFolioBrand(agency);
+  const needsSettings = folioIssuerNeedsSettings(agency);
   const [result, setResult] = useState<{ config: Awaited<ReturnType<typeof getShippingConfiguration>>; trips: Awaited<ReturnType<typeof getOpenShippingTripsByStoreId>>; brand: ReturnType<typeof folioIssuer> } | null>(null);
   const [error, setError] = useState("");
 
@@ -32,7 +32,7 @@ function FolioWorkspace({ agency, wf }: { agency: AccessStore; wf: boolean }) {
     void Promise.all([
       getShippingConfiguration(storeId),
       getOpenShippingTripsByStoreId(storeId),
-      legacyBrand ? null : supabase.from("storefront_settings").select("phone,whatsapp,address,city").eq("store_id", storeId).maybeSingle(),
+      !needsSettings ? null : supabase.from("storefront_settings").select("phone,whatsapp,email,address,city").eq("store_id", storeId).maybeSingle(),
     ]).then(([config, trips, contact]) => {
         if (!active) return;
         if (config.error || contact?.error) throw new Error(config.error?.message || contact?.error?.message);
@@ -41,7 +41,7 @@ function FolioWorkspace({ agency, wf }: { agency: AccessStore; wf: boolean }) {
         if (active) setError("No se pudo cargar la configuración de la agencia. Recarga la página para reintentar.");
       });
     return () => { active = false; };
-  }, [agency, legacyBrand, storeId]);
+  }, [agency, needsSettings, storeId]);
 
   if (error) return <p role="alert" className="text-red-700">{error}</p>;
   if (!result) return <div className="space-y-4 p-4 md:p-6"><Skeleton className="h-9 w-64" /><SkeletonRows rows={5} label="Cargando folios…" /></div>;

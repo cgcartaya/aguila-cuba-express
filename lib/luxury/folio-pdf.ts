@@ -5,10 +5,17 @@ import { getContrastTextColor, getSafeAccentOnWhite } from "../admin/theme";
 import { contact } from "../../components/landing/luxury/content";
 import {
   folioDocumentInfo, folioDocumentNumber, folioIssueDate, folioIssuerContact, folioLineDetails, folioMoney,
-  folioPaymentDate, folioRecipientContact, folioRecipientGeography, folioShippingBlocks, folioTotals, type FolioDocument,
+  folioPaymentDate, folioRecipientContact, folioRecipientGeography, folioShipmentSummary, folioShippingBlocks, folioTotals, type FolioDocument,
 } from "./folio-document";
 
 const slate = "#42536A";
+
+/** Color de marca muy aclarado (fondo de la franja de resumen). */
+function mixWithWhite(hex: string, amount: number) {
+  const value = /^#?([0-9a-f]{6})$/i.exec(hex.trim())?.[1] ?? "102743";
+  const channel = (offset: number) => Math.round(255 - (255 - parseInt(value.slice(offset, offset + 2), 16)) * amount);
+  return `#${[0, 2, 4].map(offset => channel(offset).toString(16).padStart(2, "0")).join("")}`;
+}
 const light = "#EDF1F5";
 const left = 36;
 const right = 576;
@@ -29,7 +36,17 @@ export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint
   const company = issuer?.name || (wf ? "WF Cargo" : "Luxury Travel Point & Services LLC");
   const primary = issuer?.primary || "#102743";
   const navy = getSafeAccentOnWhite(primary);
+  const tint = mixWithWhite(primary, 0.12);
   const gold = issuer?.secondary || "#A57318";
+  const accent = getSafeAccentOnWhite(gold);
+  const shipmentSummary = standard ? folioShipmentSummary(invoice) : null;
+  const issueDate = folioPaymentDate(invoice.issued_on) || folioIssueDate(invoice.created_at);
+  // HAWB del proveedor (o HBL de la línea) por renglón: solo se imprime la columna si alguno existe.
+  const lineHawbs = invoice.lines.map((line, index) => [...new Set([line.hbl,
+    ...(invoice.packages ?? []).filter(item => item.line === index + 1).map(item => item.providerHawb)]
+    .flatMap(value => (value ?? "").split("/")).map(value => value.trim()).filter(Boolean))]);
+  const hawbColumn = standard && lineHawbs.some(values => values.length);
+  const descriptionWidth = hawbColumn ? 225 : 315;
   pdf.setProperties({ title: `Factura ${company} · Folio ${number}` });
   let y = 0;
 
@@ -43,7 +60,66 @@ export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint
     return pdf.splitTextToSize(documentText(value), width);
   }
 
+  /** Encabezado de agencias con marca propia: logo y contactos a la izquierda, folio a la derecha y franja de resumen. */
+  function standardHeader() {
+    let textLeft = left;
+    if (logoPng) {
+      const image = pdf.getImageProperties(logoPng);
+      const width = Math.min(110, 60 * image.width / image.height);
+      const height = width * image.height / image.width;
+      pdf.addImage(logoPng, "PNG", left, 30, width, height, "agency-logo");
+      textLeft = left + width + 14;
+    }
+    font(14, true);
+    const nameLines = wrap(company, 300 - (textLeft - left));
+    pdf.text(nameLines, textLeft, 44);
+    let contactY = 44 + nameLines.length * 16;
+    font(8.5, false, slate);
+    for (const line of issuer ? folioIssuerContact(issuer).flatMap(value => wrap(value, 300 - (textLeft - left))) : []) {
+      pdf.text(line, textLeft, contactY);
+      contactY += 11;
+    }
+    font(16, true);
+    pdf.text("FACTURA", right, 46, { align: "right" });
+    font(10, true, accent);
+    pdf.text(`Folio #${number}`, right, 62, { align: "right" });
+    if (!shipmentSummary) {
+      font(9, false, slate);
+      pdf.text(issueDate, right, 76, { align: "right" });
+    }
+    if (invoice.is_test) {
+      font(9, false, slate);
+      pdf.text("Folio de prueba", right, shipmentSummary ? 76 : 90, { align: "right" });
+    }
+    y = Math.max(contactY, 96) + 4;
+    if (shipmentSummary) {
+      const cells: [string, string, string][] = [
+        ["MODALIDAD", shipmentSummary.mode, accent],
+        ["BULTOS", String(shipmentSummary.pieces), navy],
+        ["PESO TOTAL", shipmentSummary.weightLb ? `${shipmentSummary.weightLb} lb` : "—", navy],
+        ["FECHA", issueDate, navy],
+      ];
+      const gap = 6;
+      const cellWidth = (bodyWidth - 12 - gap * 3) / 4;
+      pdf.setFillColor(tint).roundedRect(left, y, bodyWidth, 44, 6, 6, "F");
+      cells.forEach(([label, value, color], index) => {
+        const x = left + 6 + index * (cellWidth + gap);
+        pdf.setFillColor("#FFFFFF").roundedRect(x, y + 6, cellWidth, 32, 4, 4, "F");
+        font(6.5, true, slate);
+        pdf.text(label, x + 8, y + 16);
+        font(11, true, color);
+        pdf.text(pdf.splitTextToSize(value, cellWidth - 14)[0] ?? "", x + 8, y + 31);
+      });
+      y += 44;
+    }
+    y += 22;
+  }
+
   function header(firstPage: boolean) {
+    if (firstPage && standard) {
+      standardHeader();
+      return;
+    }
     if (logoPng) {
       const logoHeight = firstPage ? 55 : 32;
       const image = pdf.getImageProperties(logoPng);
@@ -157,6 +233,7 @@ export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint
     pdf.setFillColor(primary).rect(left, y - 12, bodyWidth, 22, "F");
     font(8, true, getContrastTextColor(primary));
     pdf.text("DESCRIPCIÓN", left + 8, y + 2);
+    if (hawbColumn) pdf.text("HAWB", left + 244, y + 2);
     pdf.text("CANT.", 419, y + 2, { align: "right" });
     pdf.text("PRECIO", 489, y + 2, { align: "right" });
     pdf.text("IMPORTE", right - 8, y + 2, { align: "right" });
@@ -169,7 +246,7 @@ export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint
     font(9, true);
     const description = wf && line.kind === "shipment"
       ? line.description.replace(/\baereo\b/gi, "Aéreo") : line.description;
-    const titles = wrap(line.kind === "customs" && customsDisplay(line.description) ? "Arancel aduanal" : description, 315);
+    const titles = wrap(line.kind === "customs" && customsDisplay(line.description) ? "Arancel aduanal" : description, descriptionWidth);
     const recipient = line.recipientId ? invoice.recipient_contacts?.[line.recipientId] : undefined;
     const recipientText = recipient?.name
       ? [recipient.name, recipient.address, recipient.phone].filter(Boolean).join(" · ")
@@ -199,12 +276,13 @@ export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint
     }
     if (lineRecipient) extra.unshift(`Destinatario · ${lineRecipient}`);
     font(8, false, slate);
-    const details = extra.flatMap(value => wrap(value, 315));
+    const details = extra.flatMap(value => wrap(value, descriptionWidth));
+    const hawbs = hawbColumn ? lineHawbs[index].flatMap(value => pdf.splitTextToSize(value, 100) as string[]) : [];
     const section = line.kind === "shipment" || line.kind === "customs" ? "ENVÍOS Y ARANCELES"
       : line.kind === "product" ? "PRODUCTOS" : line.kind === "remittance" ? "REMESAS"
       : ["passport", "immigration"].includes(line.kind) ? "TRÁMITES" : "OTROS CONCEPTOS";
     const sectionChanged = wf && section !== previousSection;
-    const newPage = ensure((titles.length + details.length) * 11 + 16 + (sectionChanged ? 14 : 0));
+    const newPage = ensure(Math.max(titles.length + details.length, hawbs.length) * 11 + 16 + (sectionChanged ? 14 : 0));
     if (newPage) tableHeader();
     if (wf && (sectionChanged || newPage)) {
       font(8, true, slate);
@@ -216,6 +294,12 @@ export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint
     pdf.text(`${line.units} ${line.unit === "unidad" ? "ud." : line.unit}`, 419, y, { align: "right" });
     pdf.text(line.gift ? folioMoney(0) : line.returningOffer ? "—" : folioMoney(Math.round(line.unitPrice * 100)), 489, y, { align: "right" });
     pdf.text(folioMoney(line.cents), right - 8, y, { align: "right" });
+    const lineTop = y;
+    if (hawbs.length) {
+      font(8, true);
+      hawbs.forEach((value, row) => pdf.text(value, left + 244, lineTop + row * 11));
+      font(9, true);
+    }
     for (const title of titles) {
       pdf.text(title, left + 8, y);
       y += 11;
@@ -229,6 +313,7 @@ export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint
       pdf.text(text, left + 8, y);
       y += 11;
     }
+    y = Math.max(y, lineTop + hawbs.length * 11);
     pdf.setDrawColor(light).setLineWidth(0.6).line(left, y - 3, right, y - 3);
     y += 9;
   }
@@ -278,9 +363,11 @@ export async function createLuxuryFolioPdf(invoice: FolioDocument, logoPng: Uint
     heading(title.toLocaleUpperCase("es"));
     for (const part of description.split(/\n+/)) if (documentText(part)) paragraph(part);
   }
-  if (info.details.terms.trim()) {
+  const declared = Number(info.details.declaredValue);
+  if (info.details.terms.trim() || declared > 0) {
     heading("CONDICIONES DEL SERVICIO");
-    for (const part of info.details.terms.trim().split(/\n+/)) paragraph(part, 11, 3);
+    if (declared > 0) paragraph(`Valor declarado del contenido de esta factura: ${folioMoney(Math.round(declared * 100))}.`, 11, 3);
+    for (const part of info.details.terms.trim().split(/\n+/)) if (documentText(part)) paragraph(part, 11, 3);
   }
 
   if (info.details.showSignature) {
