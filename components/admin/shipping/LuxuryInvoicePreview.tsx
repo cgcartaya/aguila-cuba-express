@@ -20,6 +20,7 @@ import {
 import FolioServicesSettings from "./FolioServicesSettings";
 import LuxuryFolioSupplierCosts from "./LuxuryFolioSupplierCosts";
 import CustomsCatalog from "./CustomsCatalog";
+import type { CustomsCatalogSelection } from "@/lib/shipping/agency-customs-pricing";
 import PhysicalProductsEditor from "./PhysicalProductsEditor";
 import { normalizeCustomsCharges, type CustomsCharge } from "@/lib/shipping/customs-charges";
 import type { PhysicalProductLine } from "@/lib/shipping/remittance-delivery";
@@ -47,6 +48,7 @@ type Line = {
   kind: LineType | "customs" | "rounding" | "delivery" | "service_fee";
   /** Cargo por factura automático ('service_fee'): código del cargo en la configuración de la agencia. */
   chargeCode?: string;
+  customsCatalog?: CustomsCatalogSelection;
   grossCents?: number;
   discountCents?: number;
   discountFixedCents?: number;
@@ -246,7 +248,7 @@ export default function LuxuryInvoicePreview({
   const [products, setProducts] = useState<PhysicalProductLine[]>([]);
   const [showCustomsCatalog, setShowCustomsCatalog] = useState(false);
   const [customsShipmentId, setCustomsShipmentId] = useState<string | null>(null);
-  const [customs, setCustoms] = useState<(CustomsCharge & { weight?: string })[]>([]);
+  const [customs, setCustoms] = useState<(CustomsCharge & { weight?: string; customsCatalog?: CustomsCatalogSelection })[]>([]);
   const [lineError, setLineError] = useState("");
   const [issuedOn, setIssuedOn] = useState("");
   const [customerDueOn, setCustomerDueOn] = useState("");
@@ -780,10 +782,11 @@ export default function LuxuryInvoicePreview({
       const charges = normalizeCustomsCharges(customs, { allowZero: true });
       if (!charges.length) throw new Error("Añade un cargo aduanal con un importe válido.");
       if (lines.length + charges.length > 100) throw new Error("Puedes añadir hasta 100 conceptos por factura.");
-      const entries: Line[] = charges.map(charge => ({
+      const entries: Line[] = charges.map((charge, index) => ({
         id: crypto.randomUUID(), kind: "customs", groupId: shipment.groupId,
         recipientId: shipment.recipientId, destination: shipment.destination,
         notes: charge.description, description: customsLineDescription(charge.description),
+        customsCatalog: customs[index].customsCatalog,
         units: 1, unit: "cargo", unitPrice: charge.amount,
       }));
       setLines(current => [...current, ...entries]);
@@ -798,8 +801,8 @@ export default function LuxuryInvoicePreview({
   const customsCountry = customsShipment
     ? recipients.find(item => item.id === customsShipment.recipientId)?.country_id ?? cubaId : country;
   const customsRate = customsShipment ? luxuryCountryRate(rates, customsShipment.serviceId, customsCountry) : rate;
-  function addCatalogCharge(description: string, amount: number) {
-    const charge = { description: description.slice(0, 160), amount };
+  function addCatalogCharge(description: string, amount: number, customsCatalog: CustomsCatalogSelection) {
+    const charge = { description: description.slice(0, 160), amount, customsCatalog };
     setCustoms(current => {
       const emptyIndex = current.findIndex(item => !item.description.trim() && item.amount === 0);
       return emptyIndex === -1
@@ -815,7 +818,7 @@ export default function LuxuryInvoicePreview({
       <h3 className="font-bold">Cargos aduanales</h3>
       {customs.map((charge, index) => <div key={index} className="grid gap-2 sm:grid-cols-[1fr_10rem_auto] sm:items-end">
         <label className="text-sm font-bold">Duradero o artículo
-          <input className={field} maxLength={160} value={charge.description}
+          <input className={field} maxLength={160} value={charge.description} readOnly={Boolean(charge.customsCatalog)}
             onChange={event => setCustoms(current => current.map((item, i) => i === index ? { ...item, description: event.target.value } : item))} />
         </label>
         <label className="text-sm font-bold">Importe (USD)
@@ -1404,8 +1407,9 @@ export default function LuxuryInvoicePreview({
                 ? boxWeights.map(weight => ({ ...shipment, units: 1, boxWeightLb: Number(weight) }))
                 : [shipment];
               addLines(...shipments,
-              ...(folioSettings?.disabledServices?.includes("product") ? [] : productLines(destination, recipient?.id)), ...normalizeCustomsCharges(customs, { allowZero: true }).map(charge => ({
+              ...(folioSettings?.disabledServices?.includes("product") ? [] : productLines(destination, recipient?.id)), ...normalizeCustomsCharges(customs, { allowZero: true }).map((charge, index) => ({
                 kind: "customs" as const, recipientId: recipient?.id, destination, notes: charge.description,
+                customsCatalog: customs[index].customsCatalog,
                 description: customsLineDescription(charge.description), units: 1, unit: "cargo", unitPrice: charge.amount,
               })));
             } catch (cause) {

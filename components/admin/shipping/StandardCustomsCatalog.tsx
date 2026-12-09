@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { effectiveCustomsPrice, type CustomsPricing } from "@/lib/shipping/agency-customs-pricing";
+import { effectiveCustomsPrice, type CustomsCatalogSelection, type CustomsPricing } from "@/lib/shipping/agency-customs-pricing";
 import { supabase } from "@/lib/supabase";
 import { searchCustomsCatalog, type CustomsCatalogArticle } from "@/lib/shipping/customs-catalog";
 
@@ -12,7 +12,7 @@ const button = "min-h-11 rounded-xl border border-slate-300 px-3 py-2 text-sm fo
 export default function StandardCustomsCatalog({ storeId, pricing, onSelect, onSaved }: {
   storeId: string;
   pricing: CustomsPricing;
-  onSelect?: (description: string, amount: number) => void;
+  onSelect?: (description: string, amount: number, selection: CustomsCatalogSelection) => void;
   onSaved: () => void;
 }) {
   const [query, setQuery] = useState("");
@@ -112,7 +112,7 @@ export default function StandardCustomsCatalog({ storeId, pricing, onSelect, onS
               className="w-full rounded-lg px-2 py-2.5 text-left hover:bg-slate-50 focus-visible:outline-2 disabled:opacity-60"
               onClick={() => {
                 if (onSelect) {
-                  onSelect(article.name.slice(0, 160), typeof rate === "number" ? rate / 100 : 0);
+                  onSelect(article.name.slice(0, 160), typeof rate === "number" ? rate / 100 : 0, { article: article.id, quantity: 1 });
                   return;
                 }
                 setSelected(article);

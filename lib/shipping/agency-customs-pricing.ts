@@ -1,5 +1,11 @@
 import type { ZasCustomsValue } from "./wf-zas-customs-data";
 
+export type CustomsCatalogSelection = {
+  article: string;
+  quantity: number;
+  mode?: "air" | "sea" | "express";
+};
+
 export type CustomsPricing = {
   parentName: string | null;
   useModes: boolean;
