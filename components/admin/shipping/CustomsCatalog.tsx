@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import type { CustomsPricing } from "@/lib/shipping/agency-customs-pricing";
+import type { CustomsCatalogSelection, CustomsPricing } from "@/lib/shipping/agency-customs-pricing";
 import StandardCustomsCatalog from "./StandardCustomsCatalog";
 import WfZasCustomsCatalog from "./WfZasCustomsCatalog";
 
@@ -10,7 +10,7 @@ export default function CustomsCatalog({ storeId, transportMode, allowModalities
   storeId: string;
   transportMode?: string | null;
   allowModalities?: boolean;
-  onSelect?: (description: string, amount: number) => void;
+  onSelect?: (description: string, amount: number, selection: CustomsCatalogSelection) => void;
 }) {
   const [result, setResult] = useState<{ storeId: string; allowModalities: boolean; pricing?: CustomsPricing; error?: string }>();
   const [version, setVersion] = useState(0);

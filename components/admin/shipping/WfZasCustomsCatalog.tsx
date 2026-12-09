@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { effectiveCustomsPrice, type CustomsPricing } from "@/lib/shipping/agency-customs-pricing";
+import { effectiveCustomsPrice, type CustomsCatalogSelection, type CustomsPricing } from "@/lib/shipping/agency-customs-pricing";
 import { supabase } from "@/lib/supabase";
 import { wfZasCustomsData, wfZasFixedSaleReferences, type ZasCustomsValue } from "@/lib/shipping/wf-zas-customs-data";
 
@@ -29,7 +29,7 @@ export default function WfZasCustomsCatalog({ storeId, pricing, transportMode, o
   storeId: string;
   pricing: CustomsPricing;
   transportMode?: string | null;
-  onSelect?: (description: string, amount: number) => void;
+  onSelect?: (description: string, amount: number, selection: CustomsCatalogSelection) => void;
   onSaved: () => void;
 }) {
   const [browseMode, setBrowseMode] = useState<Mode>("sea");
@@ -145,7 +145,7 @@ export default function WfZasCustomsCatalog({ storeId, pricing, transportMode, o
         const suggestedCents = (!linked && prices.get(key(name, mode))?.ownPrice == null ? fixedSale : null) ?? (fixed ? value : null);
         const priceCents = Math.round(Number(unitPrice) * 100);
         const total = Math.round(priceCents * units) / 100;
-        const canAdd = /^\d+(?:\.\d{1,2})?$/.test(unitPrice) && units >= 0.01 && units <= 999
+        const canAdd = /^\d+(?:\.\d{1,2})?$/.test(unitPrice) && units >= 0.01 && units <= 999 && Math.abs(Math.round(units * 100) / 100 - units) < 1e-8
           && (!linked || !fixed || priceCents >= value) && (unit !== "U" || Number.isInteger(units)) && total > 0 && total <= 1_000_000;
         return <li key={id} className="space-y-1 py-2">
           <div className="flex items-start justify-between gap-3">
@@ -197,7 +197,7 @@ export default function WfZasCustomsCatalog({ storeId, pricing, transportMode, o
             </label>
             <button type="button" className="rounded border px-2 py-1 text-sm font-bold disabled:opacity-50"
               disabled={!canAdd}
-              onClick={() => onSelect((units === 1 ? name : `${units} × ${name}`).slice(0, 160), total)}>
+              onClick={() => onSelect((units === 1 ? name : `${units} × ${name}`).slice(0, 160), total, { article: name, quantity: units, mode })}>
               {canAdd ? `Agregar ${money.format(total)}` : "Agregar cargo"}
             </button>
           </div> : <button type="button" className="rounded border px-2 py-1 text-sm"

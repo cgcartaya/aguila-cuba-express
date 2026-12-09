@@ -21,7 +21,9 @@ type Charge = {
   code: string; label: string; scope: "recipient" | "invoice"; municipalityId: string | null; municipalityName: string | null;
   cents: number; active: boolean; parentCode: string | null; minCents: number | null;
 };
-type Config = { canEdit: boolean; parentName: string | null; charges: Charge[]; municipalities: { id: string; name: string; province: string }[] };
+type DeliveryMode = "all" | "selected" | "off";
+type DeliveryCoverage = { mode: DeliveryMode; municipalityIds: string[] };
+type Config = { deliveryCoverage: DeliveryCoverage | null; canEdit: boolean; parentName: string | null; charges: Charge[]; municipalities: { id: string; name: string; province: string }[] };
 type Draft = { key: string; code: string; label: string; scope: Charge["scope"]; municipalityId: string; price: string; active: boolean;
   inherited: boolean; minCents: number | null };
 
@@ -50,6 +52,7 @@ function toDrafts(config: Config): Draft[] {
 function AutoCharges({ store }: { store: AccessStore }) {
   const [config, setConfig] = useState<Config | null>(null);
   const [drafts, setDrafts] = useState<Draft[]>([]);
+  const [coverage, setCoverage] = useState<DeliveryCoverage | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -60,6 +63,7 @@ function AutoCharges({ store }: { store: AccessStore }) {
       if (cause) { setError(cause.message); return; }
       setConfig(data as Config);
       setDrafts(toDrafts(data as Config));
+      setCoverage((data as Config).deliveryCoverage ?? null);
     });
     return () => { active = false; };
   }, [store.id]);
@@ -72,6 +76,9 @@ function AutoCharges({ store }: { store: AccessStore }) {
   }]);
 
   async function save() {
+    if (coverage?.mode === "selected" && !coverage.municipalityIds.length) {
+      return setError("Selecciona al menos un municipio para cobrar delivery.");
+    }
     const items = [];
     for (const item of drafts) {
       const cents = toCents(item.price);
@@ -82,11 +89,14 @@ function AutoCharges({ store }: { store: AccessStore }) {
     }
     setSaving(true);
     setError("");
-    const { data, error: cause } = await supabase.rpc("save_folio_auto_charges", { p_store: store.id, p_items: items });
+    const { data, error: cause } = await supabase.rpc("save_folio_auto_charges_with_coverage", {
+      p_store: store.id, p_items: items, p_mode: coverage?.mode ?? null, p_municipalities: coverage?.municipalityIds ?? [],
+    });
     setSaving(false);
     if (cause) return setError(cause.message);
     setConfig(data as Config);
     setDrafts(toDrafts(data as Config));
+    setCoverage((data as Config).deliveryCoverage ?? null);
     toast.success("Cargos automáticos guardados. Se aplican a las facturas nuevas.");
   }
 
@@ -99,16 +109,46 @@ function AutoCharges({ store }: { store: AccessStore }) {
         <div>
           <h2 className="text-lg font-black text-[#061b3a]">{scope === "recipient" ? "Delivery por destinatario" : "Cargos por factura"}</h2>
           <p className="text-sm text-slate-600">{scope === "recipient"
-            ? "Una vez por cada destinatario en Cuba con envíos en la factura. Si el destinatario es de un municipio con cargo propio (p. ej. Isla de la Juventud), se cobra ese en lugar del general."
+            ? "Cuando se aplica, se cobra una vez por destinatario. Se usa la tarifa de su municipio o la de Resto de municipios."
             : "Un cargo propio de tu agencia que se suma una vez a cada factura, sea cual sea el servicio (p. ej. \"Cargo por servicio\"). Es todo tuyo."}</p>
         </div>
         {/* En una agencia hija el delivery siempre es el de su agencia principal. */}
         {canEdit && !(scope === "recipient" && config?.parentName) &&
           <button type="button" className={button} onClick={() => add(scope)}><Plus size={16} aria-hidden="true" />Agregar</button>}
       </div>
+      {scope === "recipient" && <div className="mt-4 space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+        <label className="block max-w-sm space-y-1 text-sm font-semibold">
+          <span>Aplicar puerta a puerta</span>
+          <select className={input} value={coverage?.mode ?? ""} disabled={!canEdit || saving}
+            onChange={event => {
+              const mode = event.target.value as DeliveryMode;
+              setCoverage({ mode, municipalityIds: mode === "selected" ? coverage?.municipalityIds ?? [] : [] });
+            }}>
+            {!config?.deliveryCoverage && <option value="" disabled>Según tarifas activas</option>}
+            <option value="all">Todos los municipios de Cuba</option>
+            <option value="selected">Solo municipios seleccionados</option>
+            <option value="off">Desactivado</option>
+          </select>
+        </label>
+        {coverage?.mode === "selected" && <fieldset disabled={!canEdit || saving}>
+          <legend className="text-sm font-semibold">Municipios que cobran delivery</legend>
+          <div className="mt-2 grid max-h-48 gap-2 overflow-auto sm:grid-cols-2">
+            {config?.municipalities.map(m => <label key={m.id} className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={coverage.municipalityIds.includes(m.id)}
+                onChange={event => {
+                  const checked = event.target.checked;
+                  setCoverage(current => current?.mode === "selected" ? {
+                    ...current, municipalityIds: checked ? [...current.municipalityIds, m.id] : current.municipalityIds.filter(id => id !== m.id),
+                  } : current);
+                }} />
+              {m.name} ({m.province})
+            </label>)}
+          </div>
+        </fieldset>}
+      </div>}
       <div className="mt-3 space-y-2">
         {inherited > 0 && <p className="rounded-xl bg-sky-50 px-3 py-2 text-xs text-sky-900">{inherited === 1 ? "Hay 1 cargo" : `Hay ${inherited} cargos`} de {config?.parentName}
-          que se cobran solos. Su precio lo pones en Facturación → <Link className="font-bold underline" href="/admin/facturacion/precios-agencia">Precios de mi agencia principal</Link>.</p>}
+          que se cobran cuando aplica el delivery. Su precio lo pones en Facturación → <Link className="font-bold underline" href="/admin/facturacion/precios-agencia">Precios de mi agencia principal</Link>.</p>}
         {rows.length === 0 && !inherited && <p className="text-sm text-slate-500">{scope === "recipient" ? "Sin delivery automático." : "Sin cargos por factura."}</p>}
         {rows.map(item => {
           const cents = toCents(item.price);
