@@ -1,9 +1,10 @@
 "use client";
 
-import { CalendarCheck, Check, Eye, Printer, Receipt, Send, Undo2, X } from "lucide-react";
+import { CalendarCheck, Check, Download, Eye, Paperclip, Printer, Receipt, Send, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { toast } from "@/lib/ui/toast";
+import { settlementFileName, settlementPdf } from "@/lib/billing/settlement-pdf";
 
 // Cierres de cuenta (liquidaciones) entre la agencia principal y una hija.
 //   Principal: cierra la cuenta hasta una fecha, ve el desglose, confirma o rechaza los pagos que reporta la hija.
@@ -19,6 +20,7 @@ export type SettlementRow = {
 type Report = {
   id: string; cents: number; paidOn: string; method: string; reference: string | null; notes: string | null;
   status: "pending" | "confirmed" | "rejected"; reportedAt: string; reportedBy: string | null; reviewedAt: string | null; reviewNote: string | null;
+  proofPath: string | null;
 };
 type Overview = {
   parentName: string; childName: string; canManage: boolean; balanceCents: number; lastUntil: string | null;
@@ -67,6 +69,15 @@ const STATUS: Record<Status, { label: string; tone: string }> = {
 };
 const MODE_LABEL: Record<string, string> = { sea: "Marítimo", air: "Aéreo", other: "Otros envíos" };
 const UNIT_LABEL: Record<string, string> = { lb: "lb", unidad: "ud.", unit: "ud.", destinatario: "destinatario(s)", recipient: "destinatario(s)" };
+
+const PROOF_BUCKET = "agency-payment-proofs";
+const PROOF_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp"];
+
+async function openProof(path: string) {
+  const { data, error } = await supabase.storage.from(PROOF_BUCKET).createSignedUrl(path, 600);
+  if (error || !data?.signedUrl) return toast.error(error?.message ?? "No se pudo abrir el comprobante.");
+  window.open(data.signedUrl, "_blank", "noopener");
+}
 
 const input = "w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm";
 const button = "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50";
@@ -119,7 +130,7 @@ export function SettlementsPanel({ parentId, childId, mode, onChanged }: {
     {manage && <CloseForm parentId={parentId} childId={childId} childName={data.childName} lastUntil={data.lastUntil}
       onClosed={value => { refresh(); setDetailId(value.id); }} />}
 
-    {mode === "child" && <ReportForm childId={childId} parentName={data.parentName}
+    {mode === "child" && <ReportForm parentId={parentId} childId={childId} parentName={data.parentName}
       suggestedCents={latest?.remainingCents ?? 0} settlementId={latest?.remainingCents ? latest.id : null} onSent={refresh} />}
 
     <Reports reports={data.reports} manage={manage} parentId={parentId} parentName={data.parentName} onChanged={refresh} />
@@ -277,17 +288,26 @@ function UndoButton({ parentId, childId, until, onDone }: { parentId: string; ch
   </span> : <button type="button" className={button} onClick={() => setAsking(true)}><Undo2 size={14} aria-hidden="true" />Deshacer último cierre</button>;
 }
 
-function ReportForm({ childId, parentName, suggestedCents, settlementId, onSent }: {
-  childId: string; parentName: string; suggestedCents: number; settlementId: string | null; onSent: (value?: Overview) => void;
+function ReportForm({ parentId, childId, parentName, suggestedCents, settlementId, onSent }: {
+  parentId: string; childId: string; parentName: string; suggestedCents: number; settlementId: string | null; onSent: (value?: Overview) => void;
 }) {
   const [amount, setAmount] = useState(suggestedCents > 0 ? (suggestedCents / 100).toFixed(2) : "");
   const [paidOn, setPaidOn] = useState(todayNY());
   const [method, setMethod] = useState("");
   const [reference, setReference] = useState("");
   const [notes, setNotes] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [fileKey, setFileKey] = useState(0);
   const [id, setId] = useState(() => crypto.randomUUID());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  function pickFile(next: File | null) {
+    setError("");
+    if (next && !PROOF_TYPES.includes(next.type)) { setFile(null); setFileKey(k => k + 1); return setError("El comprobante debe ser una foto (JPG, PNG, WEBP) o un PDF."); }
+    if (next && next.size > 10 * 1024 * 1024) { setFile(null); setFileKey(k => k + 1); return setError("El comprobante no puede pasar de 10 MB."); }
+    setFile(next);
+  }
 
   async function send() {
     const cents = Math.round(Number(amount.replace(",", ".")) * 100);
@@ -295,9 +315,16 @@ function ReportForm({ childId, parentName, suggestedCents, settlementId, onSent 
     if (!method.trim()) return setError("Indica cómo pagaste.");
     setBusy(true);
     setError("");
+    let proofPath: string | null = null;
+    if (file) {
+      const extension = (file.name.split(".").pop() || "pdf").toLowerCase().replace(/[^a-z0-9]/g, "");
+      proofPath = `${parentId}/${childId}/${id}/comprobante.${extension || "pdf"}`;
+      const upload = await supabase.storage.from(PROOF_BUCKET).upload(proofPath, file, { contentType: file.type, upsert: false });
+      if (upload.error && !/exists/i.test(upload.error.message)) { setBusy(false); return setError(`No se pudo subir el comprobante: ${upload.error.message}`); }
+    }
     const { data, error: cause } = await supabase.rpc("report_parent_child_payment", {
       p_child: childId, p_id: id, p_cents: cents, p_paid_on: paidOn, p_method: method.trim(),
-      p_reference: reference.trim() || null, p_notes: notes.trim() || null, p_settlement: settlementId,
+      p_reference: reference.trim() || null, p_notes: notes.trim() || null, p_settlement: settlementId, p_proof_path: proofPath,
     });
     setBusy(false);
     if (cause) return setError(cause.message);
@@ -305,6 +332,8 @@ function ReportForm({ childId, parentName, suggestedCents, settlementId, onSent 
     setId(crypto.randomUUID());
     setReference("");
     setNotes("");
+    setFile(null);
+    setFileKey(k => k + 1);
     onSent(data as Overview);
   }
 
@@ -317,7 +346,12 @@ function ReportForm({ childId, parentName, suggestedCents, settlementId, onSent 
       <label className="text-xs font-bold text-slate-600">Forma de pago<input className={input} list="report-methods" value={method} placeholder="Zelle, efectivo, transferencia…" onChange={e => setMethod(e.target.value)} /></label>
       <label className="text-xs font-bold text-slate-600">Referencia o confirmación<input className={input} value={reference} onChange={e => setReference(e.target.value)} /></label>
     </div>
-    <label className="mt-2 block text-xs font-bold text-slate-600">Nota (opcional)<input className={input} value={notes} maxLength={300} onChange={e => setNotes(e.target.value)} /></label>
+    <div className="mt-2 grid gap-2 sm:grid-cols-2">
+      <label className="text-xs font-bold text-slate-600">Comprobante (foto o PDF, recomendado)
+        <input key={fileKey} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" className={input + " file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-1 file:font-bold"}
+          onChange={e => pickFile(e.target.files?.[0] ?? null)} /></label>
+      <label className="text-xs font-bold text-slate-600">Nota (opcional)<input className={input} value={notes} maxLength={300} onChange={e => setNotes(e.target.value)} /></label>
+    </div>
     <datalist id="report-methods"><option value="Zelle" /><option value="Efectivo" /><option value="Transferencia" /><option value="Cheque" /></datalist>
     {error && <p role="alert" className="mt-2 rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">{error}</p>}
     <button type="button" className={buttonDark + " mt-3"} disabled={busy} onClick={() => void send()}><Send size={16} aria-hidden="true" />{busy ? "Enviando…" : "Reportar pago"}</button>
@@ -354,6 +388,8 @@ function Reports({ reports, manage, parentId, parentName, onChanged }: {
           <p className="text-xs text-slate-500">Pagado el {dateText(item.paidOn)} · reportado por {item.reportedBy ?? "la agencia"}
             {item.notes ? ` · ${item.notes}` : ""}{item.reviewNote ? ` · ${parentName}: ${item.reviewNote}` : ""}</p>
         </div>
+        {item.proofPath ? <button type="button" className={button} onClick={() => void openProof(item.proofPath!)}><Paperclip size={14} aria-hidden="true" />Ver comprobante</button>
+          : <span className="text-xs text-slate-400">Sin comprobante</span>}
         {manage && item.status === "pending" && (rejecting?.id === item.id
           ? <span className="flex flex-wrap gap-2"><input className={input + " w-56"} placeholder="Motivo del rechazo" value={rejecting.note} aria-label="Motivo del rechazo"
               onChange={e => setRejecting({ id: item.id, note: e.target.value })} />
@@ -397,12 +433,19 @@ export function SettlementDetail({ settlementId, onClose }: { settlementId: stri
     win.onload = () => { win.focus(); win.print(); };
   }
 
+  function download() {
+    if (!data) return;
+    const pdf = settlementPdf({ ...data, statusLabel: STATUS[data.status].label });
+    pdf.save(settlementFileName(data));
+  }
+
   const b = data?.breakdown;
   return <div className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-slate-950/50 p-3 sm:p-6" role="dialog" aria-modal="true" aria-label="Liquidación">
     <div className="w-full max-w-4xl rounded-2xl bg-white shadow-2xl">
       <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
         <h2 className="text-lg font-black text-slate-950">Liquidación</h2>
         <div className="flex gap-2">
+          <button type="button" className={buttonDark} disabled={!data} onClick={download}><Download size={16} aria-hidden="true" />Descargar PDF</button>
           <button type="button" className={button} disabled={!data} onClick={print}><Printer size={16} aria-hidden="true" />Imprimir</button>
           <button type="button" className={button} onClick={onClose} aria-label="Cerrar"><X size={18} aria-hidden="true" /></button>
         </div>
