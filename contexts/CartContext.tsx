@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   ReactNode,
 } from "react";
@@ -208,37 +209,51 @@ export function CartProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cartLoaded, cartStorageKey, store?.id, syncInventory, feePercent]);
 
-  // Actualización visual en tiempo real. No reserva productos: solo refleja
-  // cambios ya confirmados en la base de datos. La autoridad final sigue
-  // siendo reserve_product_inventory al crear la orden.
+  // Antes había aquí una suscripción Realtime a `products` por cada visitante,
+  // que era la mayor carga de la base de datos. Ahora el stock se vuelve a
+  // consultar al regresar a la pestaña (máx. 1 vez por minuto). La autoridad
+  // final sigue siendo reserve_product_inventory al crear la orden.
+  const cartRef = useRef(cart);
+  useEffect(() => {
+    cartRef.current = cart;
+  }, [cart]);
+
   useEffect(() => {
     if (!store?.id) return;
+    const storeId = store.id;
+    let lastCheck = Date.now();
 
-    const channel = supabase
-      .channel(`storefront-stock-${store.id}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "products",
-          filter: `store_id=eq.${store.id}`,
-        },
-        (payload) => {
-          const product = payload.new as { id?: string; stock?: number };
-          if (!product.id) return;
-          syncInventory([
-            {
+    const refreshStock = () => {
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - lastCheck < 60_000) return;
+      lastCheck = Date.now();
+
+      const productIds = cartRef.current
+        .filter((item) => item.type === "product")
+        .map((item) => item.id.replace("product-", ""));
+      if (productIds.length === 0) return;
+
+      void supabase
+        .from("products")
+        .select("id, stock")
+        .eq("store_id", storeId)
+        .in("id", productIds)
+        .then(({ data }) => {
+          if (!data) return;
+          syncInventory(
+            data.map((product) => ({
               productId: String(product.id),
               stock: Number(product.stock || 0),
-            },
-          ]);
-        }
-      )
-      .subscribe();
+            }))
+          );
+        });
+    };
 
+    document.addEventListener("visibilitychange", refreshStock);
+    window.addEventListener("focus", refreshStock);
     return () => {
-      void supabase.removeChannel(channel);
+      document.removeEventListener("visibilitychange", refreshStock);
+      window.removeEventListener("focus", refreshStock);
     };
   }, [store?.id, syncInventory]);
 
