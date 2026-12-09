@@ -54,8 +54,11 @@ const card = "space-y-3 rounded-xl border border-slate-200 bg-white p-4 print:hi
 const eventLabels = {
   issued: "Emisión", edited: "Edición de conceptos", payment: "Abono registrado", refund: "Reembolso al cliente",
   cancelled: "Cancelación", reopened: "Reapertura", document_edited: "Edición de la presentación", supplier_cost_changed: "Cambio de costo de proveedor",
-  payment_edited: "Corrección de pago", supplier_changed: "Cambio de proveedor",
+  payment_edited: "Corrección de pago", supplier_changed: "Cambio de proveedor", service_cancelled: "Servicio cancelado con penalidad",
 };
+// Servicios que se pueden cancelar dejando una penalidad (vuelos, autos, hoteles…).
+const cancellableKinds = new Set(["flight_cuba", "flight_international", "flight_domestic", "hotel", "hotel_cuba", "car_rental",
+  "cruise", "group_travel", "passport", "immigration", "other"]);
 type FolioEvent = {
   id: number;
   action: keyof typeof eventLabels;
@@ -93,6 +96,9 @@ export default function LuxuryFolioControls({
   const [showRefund, setShowRefund] = useState(false);
   // Pago que se está corrigiendo (fecha, cuenta, forma, referencia o importe).
   const [correcting, setCorrecting] = useState<string | null>(null);
+  // Servicio que se cancela con penalidad (por su clave de finanzas).
+  const [cancelLine, setCancelLine] = useState<string | null>(null);
+  const [penalty, setPenalty] = useState("");
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ error?: boolean; message: string } | null>(null);
   // Los éxitos se avisan flotando; los errores se quedan junto a la acción.
@@ -179,6 +185,7 @@ export default function LuxuryFolioControls({
     setShowRefund(false);
     setStatusAction(null);
     setFeedback(null);
+    setCancelLine(null);
     setCorrecting(payment.id);
     setAmount((payment.cents / 100).toFixed(2));
     setMethodId(payment.methodId ?? "");
@@ -207,6 +214,51 @@ export default function LuxuryFolioControls({
     setCorrecting(null);
     setReason("");
     setFeedback({ message: "Pago corregido. El cambio quedó en el historial." });
+    onUpdate?.(data);
+  }
+
+  const cancellable = (invoice?.lines ?? []).filter(line => line.financeKey && cancellableKinds.has(line.kind)
+    && !line.serviceCancelled && line.cents > 0);
+  const cancelTarget = cancellable.find(line => line.financeKey === cancelLine);
+  const penaltyCents = /^\d+(?:\.\d{1,2})?$/.test(penalty) ? Math.round(Number(penalty) * 100) : Number.NaN;
+  const cancelRefundCents = invoice && cancelTarget && Number.isFinite(penaltyCents)
+    ? Math.max(0, paidCents - (invoice.total_cents - cancelTarget.cents + penaltyCents)) : 0;
+
+  function startCancel() {
+    setShowPayment(false);
+    setShowRefund(false);
+    setCorrecting(null);
+    setStatusAction(null);
+    setFeedback(null);
+    setCancelLine(cancellable[0]?.financeKey ?? null);
+    setPenalty("0.00");
+    setReason("");
+    setMethodId("");
+    setPublicMethod("");
+    setReceivedOn(easternToday());
+    setReference("");
+    paymentId.current = null;
+  }
+
+  async function cancelService() {
+    if (!invoice || !cancelTarget?.financeKey) return;
+    if (!Number.isFinite(penaltyCents) || penaltyCents < 0 || penaltyCents > cancelTarget.cents) {
+      throw new Error(`La penalidad debe estar entre $0 y ${money.format(cancelTarget.cents / 100)}.`);
+    }
+    if (reason.trim().length < 3) throw new Error("Escribe el motivo de la cancelación.");
+    if (cancelRefundCents > 0) paymentId.current ??= crypto.randomUUID();
+    const { data, error } = await supabase.rpc("cancel_luxury_folio_service", {
+      p_store: storeId, p_id: invoice.id, p_revision: invoice.revision, p_line: cancelTarget.financeKey,
+      p_penalty_cents: penaltyCents, p_reason: reason.trim(),
+      p_refund: cancelRefundCents > 0
+        ? { id: paymentId.current, cents: cancelRefundCents, methodId, publicMethod, receivedOn, reference } : null,
+    }).single<Folio>();
+    if (error || !data) throw new Error(error?.message || "No se pudo cancelar el servicio.");
+    paymentId.current = null;
+    setCancelLine(null);
+    setReason("");
+    setFeedback({ message: cancelRefundCents > 0
+      ? `Servicio cancelado. Reembolso de ${money.format(cancelRefundCents / 100)} registrado.` : "Servicio cancelado con su penalidad." });
     onUpdate?.(data);
   }
 
@@ -291,6 +343,7 @@ export default function LuxuryFolioControls({
           }
           setShowRefund(false);
           setCorrecting(null);
+          setCancelLine(null);
           setShowPayment(!showPayment);
         }}>{showPayment ? "Ocultar abono" : "Registrar abono"}</button>}
       {canRefund && <button type="button" className={button} disabled={busy}
@@ -308,8 +361,11 @@ export default function LuxuryFolioControls({
             setReason("");
           }
           setCorrecting(null);
+          setCancelLine(null);
           setShowRefund(!showRefund);
         }}>{showRefund ? "Ocultar reembolso" : "Registrar reembolso"}</button>}
+      {open && settings.canManage && cancellable.length > 0 && <button type="button" className={button} disabled={busy}
+        onClick={() => cancelLine ? setCancelLine(null) : startCancel()}>{cancelLine ? "Ocultar cancelación" : "Cancelar un servicio"}</button>}
       {settings.canManage && !invoice.is_test && !invoice.cancelled_at && <button type="button" className={button} disabled={busy}
         onClick={() => { setShowPayment(false); setShowRefund(false); setReason(""); setStatusAction(closed ? "reopened" : "cancelled"); setFeedback(null); }}>
         {closed ? "Reabrir folio" : "Cancelar factura"}
@@ -386,6 +442,46 @@ export default function LuxuryFolioControls({
       <div className="flex gap-2">
         <button className={button} disabled={busy || !reason.trim()}>{statusAction === "reopened" ? "Confirmar reapertura" : "Confirmar cancelación"}</button>
         <button type="button" className={button} disabled={busy} onClick={() => setStatusAction(null)}>Volver</button>
+      </div>
+    </form>}
+    {cancelLine && <form className="grid gap-3 border-t pt-3 sm:grid-cols-2 lg:grid-cols-3" onSubmit={event => void submit(event, cancelService)}>
+      <p className="text-sm text-slate-700 sm:col-span-2 lg:col-span-3">
+        El servicio queda en la factura como «Penalidad por cancelación» con el importe que se retiene. Si lo cobrado supera el nuevo total, se registra el reembolso del resto.
+        Si el proveedor cobra una penalidad distinta, ajusta su costo en el folio.
+      </p>
+      <label className="text-sm font-bold sm:col-span-2">Servicio
+        <select className={input} value={cancelLine} required onChange={event => setCancelLine(event.target.value)}>
+          {cancellable.map(line => <option key={line.financeKey} value={line.financeKey}>{line.description} · {money.format(line.cents / 100)}</option>)}
+        </select>
+      </label>
+      <label className="text-sm font-bold">Penalidad que se retiene (USD)
+        <input className={input} type="number" required min="0" step="0.01" max={(cancelTarget?.cents ?? 0) / 100} value={penalty}
+          onChange={event => setPenalty(event.target.value)} />
+      </label>
+      <label className="text-sm font-bold sm:col-span-2 lg:col-span-3">Motivo
+        <input className={input} required minLength={3} maxLength={300} value={reason} onChange={event => setReason(event.target.value)} />
+      </label>
+      {cancelRefundCents > 0 && <>
+        <p className="text-sm font-bold text-amber-900 sm:col-span-2 lg:col-span-3">Reembolso al cliente: {money.format(cancelRefundCents / 100)}</p>
+        <label className="text-sm font-bold">Cuenta de donde sale el dinero
+          <select className={input} value={methodId} required onChange={event => setMethodId(event.target.value)}>
+            <option value="">Seleccionar</option>{activeMethods.map(method => <option key={method.id} value={method.id}>{method.name}</option>)}
+          </select>
+        </label>
+        <label className="text-sm font-bold">Forma visible al cliente
+          <select className={input} value={publicMethod} required onChange={event => setPublicMethod(event.target.value)}>
+            <option value="">Seleccionar</option>{publicPaymentMethods.map(method => <option key={method}>{method}</option>)}
+          </select>
+        </label>
+        <label className="text-sm font-bold">Fecha del reembolso
+          <input className={input} type="date" required min={earliestFolioPaymentDate(issuedOn)} max={easternToday()} value={receivedOn} onChange={event => setReceivedOn(event.target.value)} />
+        </label>
+        <label className="text-sm font-bold">Referencia (opcional)
+          <input className={input} maxLength={120} value={reference} onChange={event => setReference(event.target.value)} />
+        </label>
+      </>}
+      <div className="flex gap-2 sm:col-span-2 lg:col-span-3">
+        <button className={button} disabled={busy}>Confirmar cancelación del servicio</button>
       </div>
     </form>}
     {correctingPayment && <form className="grid gap-3 border-t pt-3 sm:grid-cols-2 lg:grid-cols-3" onSubmit={event => void submit(event, correctPayment)}>

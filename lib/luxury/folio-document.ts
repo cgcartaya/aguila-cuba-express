@@ -77,6 +77,9 @@ export type FolioDocumentLine = {
   guide?: string;
   hbl?: string;
   boxWeightLb?: number;
+  realWeightLb?: number;
+  volumetricLb?: number;
+  volumetricNote?: string;
   cargoType?: "general" | "durable" | "electronics";
   giftDiscount?: boolean;
   returningOffer?: boolean;
@@ -253,6 +256,8 @@ export function folioLineDetails(line: FolioDocumentLine, { fullCard = false } =
   if (line.guide) details.push(`Guía · ${line.guide}`);
   if (line.hbl) details.push(`HBL · ${line.hbl}`);
   if (line.boxWeightLb !== undefined) details.push(`Peso real · ${line.boxWeightLb} lb`);
+  if (line.volumetricLb !== undefined) details.push(`Peso real ${line.realWeightLb ?? 0} lb · volumétrico ${line.volumetricLb} lb (se cobra el mayor)`
+    + (line.volumetricNote ? ` · ${line.volumetricNote}` : ""));
   if (line.destination) {
     const recipient = line.recipientId ? undefined : line.destination;
     if (recipient) details.push(`Destinatario · ${recipient}`);

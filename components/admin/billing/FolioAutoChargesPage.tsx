@@ -8,6 +8,7 @@ import type { AccessStore } from "@/lib/admin/access";
 import { supabase } from "@/lib/supabase";
 import { toast } from "@/lib/ui/toast";
 import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
+import FolioVolumetricItemsPanel from "@/components/admin/billing/FolioVolumetricItemsPanel";
 
 // Facturación → Cargos automáticos. Se añaden solos en cada factura nueva:
 //   * Delivery por destinatario: una vez por cada destinatario en Cuba con envíos. Se usa el del
@@ -152,6 +153,7 @@ function AutoCharges({ store }: { store: AccessStore }) {
           className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-[#061b3a] px-4 text-sm font-bold text-white hover:bg-[#0b2a55] disabled:opacity-50">
           {saving ? "Guardando…" : "Guardar cargos"}</button>
       </div>}
+      <FolioVolumetricItemsPanel storeId={store.id} canEdit={canEdit} />
     </>}
   </main>;
 }

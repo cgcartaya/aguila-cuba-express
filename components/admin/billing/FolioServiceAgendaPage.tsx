@@ -17,7 +17,7 @@ type AgendaRow = {
 
 const panel = "rounded-2xl border border-slate-200 bg-white p-4 sm:p-5";
 const field = "mt-1 block min-h-11 rounded-lg border border-slate-300 bg-white px-3 py-2";
-const detailKeys = ["Pasajeros", "Huéspedes", "Aerolínea", "Itinerario", "Localizador", "Hotel", "Crucero", "Paquete", "Número de reserva", "Confirmación"];
+const detailKeys = ["Tipo de viaje", "Pasajeros", "Huéspedes", "Aerolínea", "Itinerario", "Localizador", "Equipaje", "Hotel", "Crucero", "Paquete", "Número de reserva", "Confirmación"];
 
 function addDays(day: string, days: number) {
   const date = new Date(`${day}T12:00:00Z`);
