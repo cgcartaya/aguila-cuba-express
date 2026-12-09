@@ -17,6 +17,7 @@ import {
 
 import { getStores } from "@/lib/services/stores"
 import MarkPaidButton from "@/components/admin/saas/MarkPaidButton"
+import EnterStoreButton from "@/components/admin/saas/EnterStoreButton"
 import LiveOpsDashboard from "@/components/admin/saas/live/LiveOpsDashboard"
 import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
@@ -291,6 +292,7 @@ export default async function AdminSaasDashboardPage() {
                         WhatsApp
                       </a>
                     )}
+                    <EnterStoreButton store={store} />
                     <Link
                       href={`/admin/stores/${store.id}/edit`}
                       className="inline-flex items-center gap-2 rounded-xl bg-[#071a3d] px-3 py-2 text-xs font-black text-white"

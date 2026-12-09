@@ -109,17 +109,28 @@ export default function StoreAdminShell({ children }: { children: ReactNode }) {
         )}
 
         {isSuperAdmin && (
-          <div className="sticky top-0 z-30 hidden h-14 border-b border-slate-200 bg-white/95 px-6 backdrop-blur xl:flex xl:items-center xl:justify-between">
+          <div
+            className="sticky top-0 z-30 hidden h-14 border-b px-6 backdrop-blur xl:flex xl:items-center xl:justify-between"
+            style={{ backgroundColor: tint(theme.primary, 0.1), borderColor: tint(theme.primary, 0.22) }}
+          >
             <div className="flex min-w-0 items-center gap-3">
-              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-blue-50 text-blue-700">
-                <Store size={16} />
+              <span
+                className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-xl bg-white"
+                style={{ color: theme.accentOnWhite, boxShadow: `0 0 0 1px ${tint(theme.primary, 0.25)}` }}
+              >
+                {activeStore?.logo_url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={activeStore.logo_url} alt="" className="h-full w-full object-contain p-1" />
+                ) : (
+                  <Store size={16} />
+                )}
               </span>
 
               <div className="min-w-0">
-                <p className="text-[10px] font-black uppercase tracking-[0.14em] text-slate-400">
-                  Tienda activa
+                <p className="text-[10px] font-black uppercase tracking-[0.14em] text-slate-500">
+                  {activeStore ? "Estás dentro de" : "Ninguna tienda elegida"}
                 </p>
-                <p className="truncate text-sm font-black text-[#061b3a]">
+                <p className="truncate text-sm font-black" style={{ color: theme.accentOnWhite }}>
                   {accessLoading ? "Cargando tienda..." : storeName}
                 </p>
               </div>
@@ -131,7 +142,7 @@ export default function StoreAdminShell({ children }: { children: ReactNode }) {
                 className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-black text-[#061b3a] transition hover:bg-slate-50"
               >
                 <Rocket size={15} />
-                Panel SaaS
+                Volver al panel SaaS
               </Link>
 
               <StoreSwitcher compact />

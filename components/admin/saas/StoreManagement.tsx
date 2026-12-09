@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import EnterStoreButton from "@/components/admin/saas/EnterStoreButton";
 import { useEffect, useState } from "react";
 import {
   Building2,
@@ -513,6 +514,7 @@ export default function StoreManagement() {
                     <td className="pr-3">{moduleIcons(s)}</td>
                     <td className="pr-4">
                       <div className="flex items-center justify-end gap-2">
+                        <EnterStoreButton store={s} />
                         <Link
                           className="rounded-lg border border-indigo-100 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-600"
                           href={`/admin/stores/${s.id}/edit`}
@@ -547,12 +549,15 @@ export default function StoreManagement() {
                   {billing(s)}
                   {moduleIcons(s)}
                 </div>
-                <Link
-                  className="mt-4 block rounded-lg bg-indigo-50 p-2 text-center text-sm font-bold text-indigo-600"
-                  href={`/admin/stores/${s.id}/edit`}
-                >
-                  Editar tienda
-                </Link>
+                <div className="mt-4 grid gap-2 sm:grid-cols-2">
+                  <EnterStoreButton store={s} variant="block" />
+                  <Link
+                    className="block rounded-lg bg-indigo-50 p-2 text-center text-sm font-bold text-indigo-600"
+                    href={`/admin/stores/${s.id}/edit`}
+                  >
+                    Editar tienda
+                  </Link>
+                </div>
               </article>
             ))}
           </div>
