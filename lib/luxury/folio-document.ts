@@ -12,6 +12,8 @@ export type FolioDocumentDetails = {
   identification?: string;
   notes?: string;
   terms?: string;
+  /** Valor declarado del contenido, en USD ("50.00"). */
+  declaredValue?: string;
   showRates?: boolean;
   showTracking?: boolean;
   showTiming?: boolean;
@@ -98,23 +100,31 @@ type FolioIssuerStore = BrandingStore & {
   secondary_color?: string | null;
 };
 
-type FolioIssuerSettings = { phone?: string | null; whatsapp?: string | null; address?: string | null; city?: string | null };
+type FolioIssuerSettings = { phone?: string | null; whatsapp?: string | null; email?: string | null; address?: string | null; city?: string | null };
 
 export function usesLegacyFolioBrand(store: FolioIssuerStore) {
   return !store.parent_store_id && (store.slug === "wf-cago" || store.slug === "luxury-travel-point");
 }
 
+/** Luxury usa su marca fija; las demás agencias (WF incluida) imprimen sus colores y contactos. */
+export function folioIssuerNeedsSettings(store: FolioIssuerStore) {
+  return !usesLegacyFolioBrand(store) || store.slug === "wf-cago";
+}
+
 export function folioIssuer(store: FolioIssuerStore, settings?: FolioIssuerSettings | null) {
-  if (usesLegacyFolioBrand(store)) return { agency: store.slug === "wf-cago" ? "wf-cago" as const : null };
+  if (usesLegacyFolioBrand(store) && store.slug !== "wf-cago") return { agency: null };
+  const wf = usesLegacyFolioBrand(store);
   return {
-    agency: null,
+    agency: wf ? "wf-cago" as const : null,
     issuer: {
       name: store.name?.trim() || "Agencia de envíos",
-      logoUrl: store.logo_url?.trim() || null,
-      origin: publicStoreOrigin(store) || publicStoreOrigin({ subdomain: store.slug }),
+      logoUrl: wf ? wfFolioLogo : store.logo_url?.trim() || null,
+      origin: wf ? wfCargoOrigin : publicStoreOrigin(store) || publicStoreOrigin({ subdomain: store.slug }),
       primary: normalizeHex(store.primary_color, "#102743"),
       secondary: normalizeHex(store.secondary_color, "#A57318"),
-      phone: settings?.phone?.trim() || settings?.whatsapp?.trim() || null,
+      phone: settings?.phone?.trim() || null,
+      whatsapp: settings?.whatsapp?.trim() || null,
+      email: settings?.email?.trim() || null,
       address: [settings?.address?.trim(), settings?.city?.trim()].filter(Boolean).join(", "),
     },
   };
@@ -127,12 +137,34 @@ export type FolioBrand = {
   primary: string;
   secondary: string;
   phone: string | null;
+  whatsapp?: string | null;
+  email?: string | null;
   address: string;
 };
 
 export function folioIssuerContact(issuer: FolioBrand) {
-  return [issuer.origin && new URL(issuer.origin).host, issuer.phone && `Tel. ${issuer.phone}`, issuer.address]
-    .filter((line): line is string => Boolean(line));
+  const phones = [issuer.phone && `Tel. ${issuer.phone}`, issuer.whatsapp && issuer.whatsapp !== issuer.phone && `WhatsApp ${issuer.whatsapp}`]
+    .filter(Boolean).join(" · ");
+  const web = [issuer.email, issuer.origin && new URL(issuer.origin).host].filter(Boolean).join(" · ");
+  return [phones, web, issuer.address].filter((line): line is string => Boolean(line));
+}
+
+const transportNames: [RegExp, string][] = [[/a[eé]reo/i, "Aéreo"], [/mar[ií]timo/i, "Marítimo"]];
+
+/** Resumen de envíos para el encabezado: modalidad, bultos y libras. Null si la factura no tiene envíos. */
+export function folioShipmentSummary(invoice: Pick<FolioDocument, "lines" | "packages">) {
+  const shipments = invoice.lines.filter(line => line.kind === "shipment");
+  if (!shipments.length) return null;
+  const modes = transportNames.filter(([pattern]) => shipments.some(line => pattern.test(line.description))).map(([, name]) => name);
+  const packages = invoice.packages ?? [];
+  const packageWeight = packages.reduce((sum, item) => sum + (Number(item.weightLb) || 0), 0);
+  const lineWeight = shipments.reduce((sum, line) => sum + (line.unit === "lb" ? Number(line.units) || 0 : 0), 0);
+  const weight = packageWeight > 0 ? packageWeight : lineWeight;
+  return {
+    mode: modes.length ? modes.join(" y ") : "Envío",
+    pieces: packages.length || shipments.length,
+    weightLb: weight > 0 ? Math.round(weight * 100) / 100 : null,
+  };
 }
 
 export type FolioDocument = {
@@ -164,6 +196,8 @@ export type FolioDocumentPackage = {
   code: string;
   contents: string | null;
   weightLb: number | string | null;
+  /** HAWB que asignó el proveedor a este bulto. */
+  providerHawb?: string | null;
 };
 
 const travelServices = new Set<string>(travelServiceKinds);

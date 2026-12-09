@@ -16,6 +16,24 @@ export default function FolioServicesSettings({ storeId, settings, onUpdate }: {
   const [error, setError] = useState("");
   const [note, setNote] = useState(settings.remittanceNote ?? "");
   const [noteStatus, setNoteStatus] = useState("");
+  const [terms, setTerms] = useState(settings.shippingTerms ?? "");
+  const [termsStatus, setTermsStatus] = useState("");
+  async function saveTerms() {
+    if (saving) return;
+    setSaving("shipping-terms");
+    setError("");
+    setTermsStatus("");
+    try {
+      const { error: cause } = await supabase.rpc("set_billing_shipping_terms", { p_store: storeId, p_terms: terms });
+      if (cause) throw new Error(cause.message);
+      await onUpdate();
+      setTermsStatus("Condiciones guardadas. Se imprimirán en las próximas facturas con envíos.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "No se pudieron guardar las condiciones.");
+    } finally {
+      setSaving("");
+    }
+  }
   async function saveNote() {
     if (saving) return;
     setSaving("remittance-note");
@@ -69,7 +87,16 @@ export default function FolioServicesSettings({ storeId, settings, onUpdate }: {
         disabled={Boolean(saving) || note === (settings.remittanceNote ?? "")} onClick={() => void saveNote()}>Guardar nota</button>
       {noteStatus && <p role="status" className="text-sm text-emerald-700">{noteStatus}</p>}
     </div>}
-    {saving && saving !== "remittance-note" && <p role="status" className="mt-2 text-sm">Guardando servicio…</p>}
+    {settings.profile === "standard" && <div className="mt-4 space-y-2 border-t pt-4">
+      <label className="block text-sm font-bold" htmlFor="shipping-terms">Condiciones del servicio en las facturas con envíos</label>
+      <p className="text-sm text-slate-600">Avisos al cliente, responsabilidad, reclamaciones… Se copian a cada factura con envíos al emitirla; en cada factura puedes cambiarlas y anotar el valor declarado.</p>
+      <textarea id="shipping-terms" className="min-h-40 w-full rounded-lg border border-slate-300 p-3 text-sm" maxLength={12000}
+        value={terms} disabled={Boolean(saving)} onChange={event => { setTerms(event.target.value); setTermsStatus(""); }} />
+      <button type="button" className="min-h-11 rounded-lg border border-slate-300 px-3 py-2 font-bold disabled:opacity-50"
+        disabled={Boolean(saving) || terms === (settings.shippingTerms ?? "")} onClick={() => void saveTerms()}>Guardar condiciones</button>
+      {termsStatus && <p role="status" className="text-sm text-emerald-700">{termsStatus}</p>}
+    </div>}
+    {saving && saving !== "remittance-note" && saving !== "shipping-terms" && <p role="status" className="mt-2 text-sm">Guardando servicio…</p>}
     {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
   </details>;
 }
