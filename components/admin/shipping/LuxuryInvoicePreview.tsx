@@ -20,7 +20,6 @@ import {
 import FolioServicesSettings from "./FolioServicesSettings";
 import LuxuryFolioSupplierCosts from "./LuxuryFolioSupplierCosts";
 import CustomsCatalog from "./CustomsCatalog";
-import WfZasCustomsCatalog from "./WfZasCustomsCatalog";
 import PhysicalProductsEditor from "./PhysicalProductsEditor";
 import { normalizeCustomsCharges, type CustomsCharge } from "@/lib/shipping/customs-charges";
 import type { PhysicalProductLine } from "@/lib/shipping/remittance-delivery";
@@ -839,13 +838,9 @@ export default function LuxuryInvoicePreview({
         <button type="button" className="rounded-lg border px-3 py-2 font-bold" disabled={customs.length >= 99}
           onClick={() => setCustoms(current => [...current, { description: "", amount: 0 }])}>Añadir cargo manual</button>
       </div>
-      {showCustomsCatalog && customs.length < 99 && (
-        wf && (!customsCountry || customsCountry === cubaId)
-          ? <WfZasCustomsCatalog key={customsRate?.transport_mode} storeId={picker.storeId} transportMode={customsRate?.transport_mode}
-            onSelect={addCatalogCharge} />
-          : <CustomsCatalog key={picker.storeId} storeId={picker.storeId}
-            onSelect={(article, amount) => addCatalogCharge(article.name, amount ?? 0)} />
-      )}
+      {showCustomsCatalog && customs.length < 99 &&
+        <CustomsCatalog storeId={picker.storeId} transportMode={customsRate?.transport_mode}
+          allowModalities={!customsCountry || customsCountry === cubaId} onSelect={addCatalogCharge} />}
     </div>
   );
 
