@@ -1,7 +1,7 @@
 import { jsPDF } from "jspdf";
 import QRCode from "qrcode";
 import { code128Widths } from "./code128";
-import { folioRecipientContact, folioRecipientGeography, type FolioDocument, type FolioDocumentLine } from "../luxury/folio-document";
+import { folioRecipientContact, type FolioDocument, type FolioDocumentLine } from "../luxury/folio-document";
 
 /** Un bulto (caja) de un folio, tal como lo devuelven las RPC de billing_folio_packages. */
 export type FolioPackage = {
@@ -77,6 +77,28 @@ export async function createPackageLabelsPdf({ invoice, packages, agencyName, or
   }
   const divider = (y: number) => pdf.setLineWidth(0.7).line(left, y, left + width, y);
 
+  /** Banda negra con la provincia en grande (y el municipio al lado), para clasificar los bultos a simple vista. */
+  function provinceBand(contact: { province?: string | null; municipality?: string | null }, y: number) {
+    const height = 24;
+    const province = contact.province?.trim().toUpperCase();
+    if (!province) {
+      pdf.setDrawColor(0, 0, 0).setLineWidth(1.2).rect(left, y, width, height, "S");
+      text("PROVINCIA NO REGISTRADA", y + 16, 11, { bold: true, x: left + 8, width: width - 16 });
+      return;
+    }
+    pdf.setFillColor(0, 0, 0).rect(left, y, width, height, "F");
+    pdf.setTextColor(255, 255, 255);
+    const municipality = contact.municipality?.trim();
+    const showMunicipality = Boolean(municipality);
+    pdf.setFont("helvetica", "bold").setFontSize(16);
+    const provinceWidth = Math.min(pdf.getTextWidth(province), width - 16);
+    text(province, y + 17, 16, { bold: true, x: left + 8, width: width - 16 });
+    if (showMunicipality && provinceWidth < width - 70) {
+      text(`· ${municipality}`, y + 16, 10, { x: left + 8 + provinceWidth + 6, width: width - 22 - provinceWidth });
+    }
+    pdf.setTextColor(0, 0, 0);
+  }
+
   function barcode(value: string, y: number, height: number) {
     const widths = code128Widths(value);
     const modules = widths.reduce((sum, item) => sum + item, 0);
@@ -110,8 +132,8 @@ export async function createPackageLabelsPdf({ invoice, packages, agencyName, or
     // Destinatario
     text("PARA", 174, 8, { bold: true });
     text(contact.name ?? "", 191, 15, { bold: true, maxLines: 2 });
-    text(contact.address ?? "", 226, 10, { maxLines: 2 });
-    text(folioRecipientGeography(contact), 252, 10, { maxLines: 2 });
+    text(contact.address ?? "", 224, 10, { maxLines: 2 });
+    provinceBand(contact, 242);
     if (contact.phone) text(`Tel. ${contact.phone}`, 278, 11, { bold: true });
     text(`De: ${invoice.customer_name}`, 293, 9);
     divider(301);

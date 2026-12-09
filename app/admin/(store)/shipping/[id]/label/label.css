@@ -17,7 +17,7 @@
 .package-recipient { padding: 3mm 0; border-bottom: 1pt solid #000; }
 .package-label h2 { font-size: 14pt; font-weight: 900; margin: 1mm 0 2mm; text-transform: uppercase; }
 .package-address { white-space: pre-line; margin-bottom: 1.5mm !important; }
-.package-destination { font-size: 11pt; font-weight: 900; text-transform: uppercase; margin-bottom: 1mm !important; }
+.package-destination { font-size: 12pt; font-weight: 900; text-transform: uppercase; margin-bottom: 1.5mm !important; padding: 1.2mm 2mm; background: #000; color: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .package-route { padding: 2.5mm 0; border-bottom: 1pt solid #000; }
 .package-route p + p { margin-top: 1mm; }
 .package-label-contents { padding-top: 2.5mm; }
