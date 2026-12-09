@@ -25,7 +25,8 @@ export default function StoreSwitcher({
 
     async function loadStores() {
       const data = await getStores();
-      setStores(data);
+      // Solo tiendas activas: las desactivadas no deben aparecer en el selector.
+      setStores(data.filter((item) => item.is_active !== false));
     }
 
     loadStores();
