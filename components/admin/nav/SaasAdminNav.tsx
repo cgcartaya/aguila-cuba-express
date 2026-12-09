@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import {
   BarChart3,
   Building2,
+  Users,
   Receipt,
   History,
   KeyRound,
@@ -27,6 +28,7 @@ type AdminLink = {
 const mainLinks: AdminLink[] = [
   { href: "/admin/saas", label: "Dashboard general", icon: LayoutDashboard },
   { href: "/admin/stores", label: "Tiendas", icon: Building2 },
+  { href: "/admin/saas/usuarios", label: "Usuarios", icon: Users },
   { href: "/admin/stores/billing", label: "Facturación", icon: Receipt },
 ];
 
