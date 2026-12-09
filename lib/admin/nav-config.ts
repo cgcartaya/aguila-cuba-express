@@ -271,6 +271,7 @@ export function getVisibleAdminSections(
         | "module_shipping_enabled"
         | "module_billing_enabled"
         | "has_child_agencies"
+        | "has_parent_agency_history"
         | "parent_store_id"
         | "module_pickups_enabled"
         | "module_menu_enabled"
@@ -300,7 +301,7 @@ export function getVisibleAdminSections(
         }
         if (link.href === billingHref || link.href.startsWith(billingHref + "/")) {
           if (link.href === billingHref + "/agencias") return Boolean(store?.has_child_agencies) && canUseBilling(store, membership, isSuperAdmin);
-          if (link.href === billingHref + "/cuenta-principal") return Boolean(store?.parent_store_id) && canManageBilling(store, membership, isSuperAdmin);
+          if (link.href === billingHref + "/cuenta-principal") return Boolean(store?.parent_store_id || store?.has_parent_agency_history) && canManageBilling(store, membership, isSuperAdmin);
           if (link.href === billingHref + "/precios-agencia") return Boolean(store?.parent_store_id) && canUseBilling(store, membership, isSuperAdmin);
           if (link.href === billingHref + "/proveedores") return providers.folios;
           if ([billingHref + "/finanzas", billingHref + "/formas-de-pago", billingHref + "/cargos"].includes(link.href))

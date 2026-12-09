@@ -15,10 +15,13 @@ import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 
 type Movement =
   | { kind: "charge"; date: string; folioId: string; folio: number; customer: string; totalCents: number; cents: number }
+  | { kind: "adjustment"; date: string; id: string; cents: number; reason: string; sourceId: string; sourceKind: "charge" | "payment"; actor: string | null; actorName?: string | null }
   | { kind: "payment"; date: string; id: string; cents: number; method: string; reference: string | null; notes: string | null; voided: boolean; voidReason: string | null };
 export type Statement = {
   linked?: boolean; parentId?: string; parentName: string; childName: string; canRecord: boolean;
-  openingCents: number; balanceCents: number; chargesCents: number; paymentsCents: number; movements: Movement[];
+  from?: string; until?: string; closedAt?: string;
+  adjustmentsCents?: number;
+  openingCents: number; closingCents: number; balanceCents: number; chargesCents: number; paymentsCents: number; movements: Movement[];
 };
 
 const money = (cents: number | null | undefined) =>
@@ -30,9 +33,17 @@ const button = "inline-flex min-h-10 items-center justify-center gap-2 rounded-x
 const buttonDark = "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-[#061b3a] px-4 text-sm font-bold text-white hover:bg-[#0b2a55] disabled:opacity-50";
 
 /** Vista del estado de cuenta. `parentId` + `childId` para la principal; solo `childId` para la hija. */
-export function AgencyStatementView({ parentId, childId, onChanged }: { parentId?: string; childId: string; onChanged?: () => void }) {
-  const [from, setFrom] = useState("");
-  const [until, setUntil] = useState("");
+export function AgencyStatementView({
+  parentId, childId, initialFrom = "", initialUntil = "", readOnly = false, onChanged, onFolio,
+}: {
+  parentId?: string; childId: string; initialFrom?: string; initialUntil?: string; readOnly?: boolean;
+  onChanged?: () => void; onFolio?: (id: string) => void;
+}) {
+  const [from, setFrom] = useState(initialFrom);
+  const [until, setUntil] = useState(initialUntil);
+  const [closing, setClosing] = useState<Statement | null>(null);
+  const [months, setMonths] = useState<{ month: string }[]>([]);
+  const [month, setMonth] = useState("");
   const [data, setData] = useState<Statement | null>(null);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
@@ -55,12 +66,116 @@ export function AgencyStatementView({ parentId, childId, onChanged }: { parentId
     return () => { active = false; };
   }, [parentId, childId, from, until, reload]);
 
+  const accountParent = parentId || data?.parentId;
+  useEffect(() => {
+    if (!accountParent) return;
+    let active = true;
+    void supabase.rpc("list_parent_child_closings", { p_parent: accountParent, p_child: childId })
+      .then(({ data: value, error: cause }) => {
+        if (!active) return;
+        if (cause) setError(cause.message);
+        else setMonths(value ?? []);
+      });
+    return () => { active = false; };
+  }, [accountParent, childId, reload]);
+
+  async function loadClosing(save: boolean, selectedMonth: string) {
+    if (!accountParent || !selectedMonth || saving) return;
+    setSaving(true);
+    setError("");
+    const { data: value, error: cause } = await supabase.rpc(
+      save ? "save_parent_child_closing" : "get_parent_child_closing",
+      { p_parent: accountParent, p_child: childId, p_month: selectedMonth },
+    );
+    setSaving(false);
+    if (cause || !value) return setError(cause?.message ?? "El cierre no está disponible.");
+    setClosing(value as Statement);
+    if (save) setReload(value => value + 1);
+  }
+
+  const visible = closing ?? data;
+  const canRecord = !readOnly && !closing && Boolean(data?.canRecord && parentId);
   // Saldo después de cada movimiento (los pagos anulados no cuentan).
-  const rows = useMemo(() => (data?.movements ?? []).reduce<{ movement: Movement; balance: number }[]>((list, movement) => {
-    const previous = list.length ? list[list.length - 1].balance : Number(data?.openingCents ?? 0);
-    const change = movement.kind === "charge" ? Number(movement.cents) : movement.voided ? 0 : -Number(movement.cents);
-    return [...list, { movement, balance: previous + change }];
-  }, []), [data]);
+  const rows = useMemo(() => {
+    let balance = Number(visible?.openingCents ?? 0);
+    const entries: { movement: Movement; balance: number }[] = [];
+    for (const movement of visible?.movements ?? []) {
+      const change = movement.kind === "payment" ? (movement.voided ? 0 : -Number(movement.cents)) : Number(movement.cents);
+      balance += change;
+      entries.push({ movement, balance });
+    }
+    return entries;
+  }, [visible]);
+
+  function exportCsv() {
+    if (!visible) return;
+    const csvCell = (value: string | number) => {
+      const text = String(value);
+      const safe = typeof value === "string" && /^[\s]*[=+@-]/.test(text) ? "'" + text : text;
+      return '"' + safe.replaceAll('"', '""') + '"';
+    };
+    const entries = [
+      ["Estado de cuenta", visible.childName, visible.parentName, visible.from ?? from, visible.until ?? until],
+      ["Saldo inicial (USD)", Number(visible.openingCents) / 100],
+      ["Cargos (USD)", Number(visible.chargesCents) / 100],
+      ["Abonos (USD)", Number(visible.paymentsCents) / 100],
+      ["Ajustes (USD)", Number(visible.adjustmentsCents ?? 0) / 100],
+      ["Saldo al corte (USD)", Number(visible.closingCents) / 100],
+      ["Fecha", "Movimiento", "Cliente o referencia", "Cargo (USD)", "Abono (USD)", "Ajuste (USD)", "Saldo (USD)"],
+      ...rows.map(({ movement, balance }) => movement.kind === "charge"
+        ? [movement.date, folioNumber(movement.folio), movement.customer, movement.cents / 100, "", "", balance / 100]
+        : movement.kind === "payment"
+          ? [movement.date, movement.method, movement.reference ?? "", "", movement.voided ? 0 : movement.cents / 100, "", balance / 100]
+          : [movement.date, movement.actorName ? `${movement.reason} · ${movement.actorName}` : movement.reason, movement.sourceId, "", "", movement.cents / 100, balance / 100]),
+    ];
+    const url = URL.createObjectURL(new Blob(["\uFEFF", entries.map(row => row.map(csvCell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `estado-de-cuenta-${visible.until ?? until ?? today()}.csv`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function exportPdf() {
+    if (!visible) return;
+    try {
+      const { jsPDF } = await import("jspdf");
+      const pdf = new jsPDF({ unit: "pt", format: "letter" });
+      const left = 40;
+      const right = pdf.internal.pageSize.getWidth() - left;
+      const bottom = pdf.internal.pageSize.getHeight() - left;
+      let y = 48;
+      const write = (line: string, size = 10) => {
+        pdf.setFontSize(size);
+        for (const part of pdf.splitTextToSize(line, right - left) as string[]) {
+          if (y + size > bottom) {
+            pdf.addPage();
+            y = 48;
+          }
+          pdf.text(part, left, y);
+          y += size + 5;
+        }
+      };
+      write(closing ? "Cierre de estado de cuenta" : "Estado de cuenta", 18);
+      write(`${visible.childName} · ${visible.parentName}`, 13);
+      write(`${visible.from || from || "Inicio"} a ${visible.until || until || today()}`);
+      write(`Saldo inicial ${money(visible.openingCents)}  ·  Cargos ${money(visible.chargesCents)}  ·  Abonos ${money(visible.paymentsCents)}`);
+      write(`Ajustes ${money(visible.adjustmentsCents)}  ·  Saldo al corte ${money(visible.closingCents)}`);
+      if (!closing) write(`Saldo actual ${money(visible.balanceCents)}`);
+      y += 10;
+      write("Movimientos", 13);
+      for (const { movement, balance } of rows) {
+        const description = movement.kind === "charge"
+          ? `Factura ${folioNumber(movement.folio)} · ${movement.customer}`
+          : movement.kind === "adjustment" ? [movement.reason, movement.actorName].filter(Boolean).join(" · ")
+          : `Abono · ${movement.method}${movement.reference ? ` · ${movement.reference}` : ""}${movement.voided ? " (anulado)" : ""}`;
+        write(`${movement.date}  ·  ${description}  ·  ${money(movement.cents)}  ·  Saldo ${money(balance)}`);
+      }
+      pdf.save(`estado-de-cuenta-${visible.until || until || today()}.pdf`);
+    } catch {
+      setError("No se pudo exportar el PDF.");
+    }
+  }
 
   async function record() {
     if (!parentId) return;
@@ -69,13 +184,12 @@ export function AgencyStatementView({ parentId, childId, onChanged }: { parentId
     if (!payment.method.trim()) return setError("Indica la forma de pago.");
     setSaving(true);
     setError("");
-    const { data: value, error: cause } = await supabase.rpc("record_parent_child_payment", {
+    const { error: cause } = await supabase.rpc("record_parent_child_payment", {
       p_parent: parentId, p_child: childId, p_id: paymentId, p_cents: cents, p_received_on: payment.receivedOn,
       p_method: payment.method.trim(), p_reference: payment.reference.trim() || null, p_notes: payment.notes.trim() || null,
     });
     setSaving(false);
     if (cause) return setError(cause.message);
-    setData(value as Statement);
     setPayment({ amount: "", receivedOn: today(), method: payment.method, reference: "", notes: "" });
     setPaymentId(crypto.randomUUID());
     toast.success(`Pago de ${money(cents)} registrado.`);
@@ -102,20 +216,40 @@ export function AgencyStatementView({ parentId, childId, onChanged }: { parentId
       <label className="text-xs font-bold text-slate-600">Desde<input type="date" className={input} value={from} max={until || undefined} onChange={e => setFrom(e.target.value)} /></label>
       <label className="text-xs font-bold text-slate-600">Hasta<input type="date" className={input} value={until} min={from || undefined} onChange={e => setUntil(e.target.value)} /></label>
       {(from || until) && <button type="button" className={button} onClick={() => { setFrom(""); setUntil(""); }}>Todo el historial</button>}
-      <button type="button" className={button} onClick={() => window.print()}><Printer size={16} aria-hidden="true" />Imprimir</button>
+      <button type="button" className={button} disabled={!visible} onClick={() => void exportPdf()}><Printer size={16} aria-hidden="true" />Exportar PDF</button>
+      <button type="button" className={button} disabled={!visible} onClick={exportCsv}>Exportar CSV</button>
     </div>
+    {accountParent && (months.length > 0 || canRecord) && <div className="flex flex-wrap items-end gap-2 print:hidden">
+      {months.length > 0 && <label className="text-xs font-bold text-slate-600">Cierres emitidos
+        <select className={input} value={closing?.from ?? ""} disabled={saving}
+          onChange={event => event.target.value ? void loadClosing(false, event.target.value) : setClosing(null)}>
+          <option value="">Estado de cuenta actual</option>
+          {months.map(entry => <option key={entry.month} value={entry.month}>{entry.month.slice(0, 7)}</option>)}
+        </select>
+      </label>}
+      {canRecord && <>
+        <label className="text-xs font-bold text-slate-600">Mes a cerrar
+          <input className={input} type="month" value={month} onChange={event => setMonth(event.target.value)} />
+        </label>
+        <button type="button" className={button} disabled={!month || saving}
+          onClick={() => void loadClosing(true, month + "-01")}>Emitir cierre</button>
+      </>}
+    </div>}
     {error && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{error}</p>}
-    {!data ? !error && <p className="text-sm text-slate-500">Cargando estado de cuenta…</p> : <>
-      <p className="hidden text-lg font-black print:block">Estado de cuenta · {data.childName} con {data.parentName}{from || until ? ` · ${from || "inicio"} a ${until || "hoy"}` : ""}</p>
-      <dl className="grid gap-3 sm:grid-cols-4">
-        <Box label="Saldo inicial" value={money(data.openingCents)} />
-        <Box label={`Parte de ${data.parentName}`} value={money(data.chargesCents)} />
-        <Box label="Pagos recibidos" value={money(data.paymentsCents)} />
-        <Box label="Saldo pendiente hoy" value={money(data.balanceCents)} tone={Number(data.balanceCents) > 0 ? "due" : "ok"} />
+    {!visible ? !error && <p className="text-sm text-slate-500">Cargando estado de cuenta…</p> : <>
+      <p className="hidden text-lg font-black print:block">Estado de cuenta · {visible.childName} con {visible.parentName}{(visible.from || from || until) ? ` · ${visible.from || from || "inicio"} a ${visible.until || until || "hoy"}` : ""}</p>
+      {closing && <p className="font-semibold">Cierre emitido · {closing.from?.slice(0, 7)}</p>}
+      <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <Box label="Saldo inicial" value={money(visible.openingCents)} />
+        <Box label={`Parte de ${visible.parentName}`} value={money(visible.chargesCents)} />
+        <Box label="Pagos recibidos" value={money(visible.paymentsCents)} />
+        {Boolean(visible.adjustmentsCents) && <Box label="Ajustes del período" value={money(visible.adjustmentsCents)} />}
+        <Box label="Saldo al corte" value={money(visible.closingCents)} tone={Number(visible.closingCents) > 0 ? "due" : "ok"} />
+        {!closing && <Box label="Saldo pendiente hoy" value={money(visible.balanceCents)} />}
       </dl>
 
-      {data.canRecord && parentId && <section className="rounded-2xl border border-slate-200 bg-white p-4 print:hidden" aria-label="Registrar pago">
-        <h3 className="text-sm font-black text-slate-900">Registrar pago de {data.childName}</h3>
+      {canRecord && <section className="rounded-2xl border border-slate-200 bg-white p-4 print:hidden" aria-label="Registrar pago">
+        <h3 className="text-sm font-black text-slate-900">Registrar pago de {visible.childName}</h3>
         <div className="mt-2 grid gap-2 sm:grid-cols-[8rem_10rem_1fr_1fr_auto] sm:items-end">
           <label className="text-xs font-bold text-slate-600">Importe (USD)<input className={input} inputMode="decimal" value={payment.amount}
             onChange={e => setPayment(current => ({ ...current, amount: e.target.value }))} /></label>
@@ -134,21 +268,25 @@ export function AgencyStatementView({ parentId, childId, onChanged }: { parentId
         <table className="w-full min-w-[44rem] text-left text-sm">
           <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
             <tr><th className="px-4 py-2">Fecha</th><th className="px-4 py-2">Movimiento</th><th className="px-4 py-2 text-right">Cargo</th>
-              <th className="px-4 py-2 text-right">Pago</th><th className="px-4 py-2 text-right">Saldo</th>{data.canRecord && parentId && <th className="px-4 py-2 print:hidden" />}</tr>
+              <th className="px-4 py-2 text-right">Pago</th><th className="px-4 py-2 text-right">Ajuste</th><th className="px-4 py-2 text-right">Saldo</th>{canRecord && <th className="px-4 py-2 print:hidden" />}</tr>
           </thead>
           <tbody>
-            {rows.length === 0 ? <tr><td colSpan={6} className="px-4 py-6 text-center text-slate-500">Sin movimientos en este período.</td></tr>
+            {rows.length === 0 ? <tr><td colSpan={canRecord ? 7 : 6} className="px-4 py-6 text-center text-slate-500">Sin movimientos en este período.</td></tr>
               : rows.map(({ movement, balance }) => <tr key={movement.kind === "charge" ? movement.folioId : movement.id}
                 className={"border-t border-slate-100 " + (movement.kind === "payment" && movement.voided ? "text-slate-400 line-through" : "")}>
                 <td className="px-4 py-2 whitespace-nowrap">{movement.date}</td>
                 <td className="px-4 py-2">{movement.kind === "charge"
-                  ? <>Factura <span className="font-mono">{folioNumber(movement.folio)}</span> · {movement.customer}</>
-                  : <>Pago · {movement.method}{movement.reference ? ` · ${movement.reference}` : ""}
+                  ? <>Factura {onFolio ? <button type="button" className="font-mono font-bold underline" onClick={() => onFolio(movement.folioId)}>{folioNumber(movement.folio)}</button> : <span className="font-mono">{folioNumber(movement.folio)}</span>} · {movement.customer}</>
+                  : movement.kind === "adjustment"
+                    ? <>{movement.reason}{movement.actorName && ` · ${movement.actorName}`}{onFolio && movement.sourceKind === "charge" && <button type="button"
+                      className="ml-2 font-bold underline" onClick={() => onFolio(movement.sourceId)}>Ver folio</button>}</>
+                    : <>Pago · {movement.method}{movement.reference ? ` · ${movement.reference}` : ""}
                     {movement.voided && <span className="ml-1 no-underline">(anulado: {movement.voidReason})</span>}</>}</td>
                 <td className="px-4 py-2 text-right tabular-nums">{movement.kind === "charge" ? money(movement.cents) : ""}</td>
                 <td className="px-4 py-2 text-right tabular-nums">{movement.kind === "payment" ? money(movement.cents) : ""}</td>
+                <td className="px-4 py-2 text-right tabular-nums">{movement.kind === "adjustment" ? money(movement.cents) : ""}</td>
                 <td className="px-4 py-2 text-right font-bold tabular-nums">{money(balance)}</td>
-                {data.canRecord && parentId && <td className="px-4 py-2 print:hidden">{movement.kind === "payment" && !movement.voided && (voiding?.id === movement.id
+                {canRecord && <td className="px-4 py-2 print:hidden">{movement.kind === "payment" && !movement.voided && (voiding?.id === movement.id
                   ? <span className="flex gap-1"><input className={input} placeholder="Motivo" value={voiding.reason} aria-label="Motivo de la anulación"
                       onChange={e => setVoiding({ id: movement.id, reason: e.target.value })} />
                     <button type="button" className={button} disabled={saving} onClick={() => void voidPayment()}>Anular</button>
@@ -159,7 +297,7 @@ export function AgencyStatementView({ parentId, childId, onChanged }: { parentId
           </tbody>
         </table>
       </section>
-      <p className="text-xs text-slate-500">Los cargos son la parte de {data.parentName} en cada factura de {data.childName} (envíos, cajas, delivery y cargos), con el precio del día de la factura. Las facturas anuladas no cuentan.</p>
+      <p className="text-xs text-slate-500">Los cargos son la parte de {visible.parentName} en cada factura de {visible.childName} (envíos, cajas, delivery y cargos), con el precio del día de la factura. Las facturas anuladas no cuentan.</p>
     </>}
   </div>;
 }
@@ -179,9 +317,31 @@ export default function MyParentStatementPage() {
 }
 
 function ChildStatement({ store }: { store: AccessStore }) {
+  const [accounts, setAccounts] = useState<{ id: string; name: string; active: boolean }[] | null>(null);
+  const [parent, setParent] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    void supabase.rpc("list_my_agency_accounts", { p_child: store.id }).then(({ data, error: cause }) => {
+      if (!active) return;
+      if (cause) return setError(cause.message);
+      setAccounts(data ?? []);
+    });
+    return () => { active = false; };
+  }, [store.id]);
+
+  const selected = parent || accounts?.[0]?.id;
   return <main className="mx-auto max-w-5xl space-y-5 p-4 pb-24 sm:p-6">
     <AdminPageHeader className="!mb-0 print:hidden" eyebrow="Facturación" icon={Receipt} title="Cuenta con mi agencia principal"
-      description="Lo que le toca a tu agencia principal de tus facturas, los pagos que te ha registrado y tu saldo." />
-    <AgencyStatementView childId={store.id} />
+      description="Cargos, abonos y cierres de tus agencias principales." />
+    {error && <p role="alert">{error}</p>}
+    {accounts && accounts.length > 1 && <label className="block max-w-sm text-sm font-bold print:hidden">Agencia principal
+      <select className={input} value={selected} onChange={event => setParent(event.target.value)}>
+        {accounts.map(account => <option key={account.id} value={account.id}>{account.name}{account.active ? "" : " · Vínculo finalizado"}</option>)}
+      </select>
+    </label>}
+    {selected && <AgencyStatementView key={selected} parentId={selected} childId={store.id} readOnly />}
+    {accounts?.length === 0 && <p className="text-sm text-slate-600">Esta agencia aún no tiene estados de cuenta con una principal.</p>}
   </main>;
 }

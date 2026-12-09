@@ -189,7 +189,7 @@ function Packages({ store }: { store: AccessStore }) {
               <td className="px-3 py-2"><p>{row.recipient_name || "—"}</p>
                 <p className="text-xs text-slate-500">{[row.municipality, row.province].filter(Boolean).join(", ")}</p></td>
               <td className="px-3 py-2"><p>{modeLabel[row.mode] ?? row.mode}</p><p className="text-xs text-slate-500">{row.service}</p></td>
-              <td className="px-3 py-2 text-right tabular-nums">{row.weight_lb ? pounds(row.weight_lb) : "—"}</td>
+              <td className="px-3 py-2 text-right tabular-nums">{row.weight_lb ? pounds(row.weight_lb) : "Peso sin registrar"}</td>
               <td className="max-w-48 px-3 py-2 text-xs text-slate-600"><span className="line-clamp-2 whitespace-pre-line">{row.contents || "—"}</span></td>
               <td className="px-3 py-2 font-mono text-xs">{row.provider_hawb || <span className="text-slate-500" style={{ fontFamily: "var(--font-inter), sans-serif" }}>Sin pasar</span>}</td>
               <td className="px-3 py-2">{row.dispatch_number
@@ -256,7 +256,7 @@ function DispatchDialog({ storeId, packages, onClose, onDone }: {
       p_on: on, p_delivered_to: to.trim(), p_notes: notes.trim() || null,
     });
     setBusy(false);
-    if (cause) { requestId.current = null; setError(cause.message); return; }
+    if (cause) { setError(cause.message); return; }
     onDone(data as Manifest);
   }
 
@@ -291,7 +291,7 @@ function printManifest(manifest: Manifest) {
     <td>#${escapeHtml(String(row.folio).padStart(6, "0"))}</td><td>${escapeHtml(row.agency_name)}</td>
     <td>${escapeHtml(row.customer_name)}</td>
     <td>${escapeHtml(row.recipient_name)}<br><small>${escapeHtml([row.municipality, row.province].filter(Boolean).join(", "))}</small></td>
-    <td>${escapeHtml(modeLabel[row.mode] ?? row.mode)}</td><td style="text-align:right">${escapeHtml(row.weight_lb ? pounds(row.weight_lb) : "—")}</td>
+    <td>${escapeHtml(modeLabel[row.mode] ?? row.mode)}</td><td style="text-align:right">${escapeHtml(row.weight_lb ? pounds(row.weight_lb) : "Peso sin registrar")}</td>
     <td>${escapeHtml(row.contents)}</td><td>${escapeHtml(row.provider_hawb)}</td></tr>`).join("");
   win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Salida ${escapeHtml(manifest.number)}</title><style>
     body{font-family:Arial,sans-serif;color:#0f172a;padding:24px}h1{margin:0}.meta{margin:8px 0 16px;color:#475569}

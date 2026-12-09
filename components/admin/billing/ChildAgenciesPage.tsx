@@ -16,9 +16,10 @@ import AdminPageHeader, { AdminHeaderStat, AdminHeaderStats } from "@/components
 // cada factura y pasa los bultos a su proveedor (SolvedCargo) con la extensión.
 
 type AgencySummary = {
-  storeId: string; name: string; slug: string; logoUrl: string | null; isActive: boolean; domain: string;
+  storeId: string; name: string; slug: string; logoUrl: string | null; isActive: boolean; linked: boolean; domain: string;
   defaultUnitCostUsd: number | null; balanceCents: number; folios: number; totalCents: number; paidCents: number; parentCents: number;
   packages: number; packagesSent: number;
+  customerCollectedCents: number; agencyPaidCents: number; closingCents: number;
 };
 type FolioRow = {
   id: string; folio: number; storeId: string; agencyName: string; agencySlug: string; issuedOn: string; createdAt: string;
@@ -59,7 +60,7 @@ function ChildAgencies({ parent }: { parent: AccessStore }) {
   const [agencyPage, setAgencyPage] = useState(0);
   const invoiceHeading = useRef<HTMLHeadingElement>(null);
   const [agencyFilter, setAgencyFilter] = useState("");
-  const [status, setStatus] = useState<"" | "pending" | "sent">("pending");
+  const [status, setStatus] = useState<"" | "pending" | "sent" | "no_packages">("");
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
@@ -98,16 +99,23 @@ function ChildAgencies({ parent }: { parent: AccessStore }) {
     return () => { active = false; };
   }, [parent.id, agencyFilter, from, until, status, query, page, reload]);
 
-  const totals = useMemo(() => (agencies ?? []).reduce((acc, item) => ({
-    folios: acc.folios + Number(item.folios), totalCents: acc.totalCents + Number(item.totalCents),
-    parentCents: acc.parentCents + Number(item.parentCents), pending: acc.pending + Number(item.packages) - Number(item.packagesSent),
-  }), { folios: 0, totalCents: 0, parentCents: 0, pending: 0 }), [agencies]);
+  const totals = useMemo(() => (agencies ?? [])
+    .filter(item => !agencyFilter || item.storeId === agencyFilter)
+    .reduce((acc, item) => ({
+      folios: acc.folios + Number(item.folios),
+      totalCents: acc.totalCents + Number(item.totalCents),
+      parentCents: acc.parentCents + Number(item.parentCents),
+      pending: acc.pending + Number(item.packages) - Number(item.packagesSent),
+      collected: acc.collected + Number(item.customerCollectedCents),
+      paid: acc.paid + Number(item.agencyPaidCents),
+      closing: acc.closing + Number(item.closingCents),
+    }), { folios: 0, totalCents: 0, parentCents: 0, pending: 0, collected: 0, paid: 0, closing: 0 }), [agencies, agencyFilter]);
 
   const refresh = () => { setRows(null); setReload(value => value + 1); };
 
   const agencyTerm = normalizeSearch(agencySearch);
   const matchingAgencies = (agencies ?? []).filter(item =>
-    [item.name, item.domain, item.slug].some(value => normalizeSearch(value ?? "").includes(agencyTerm)));
+    (!agencyFilter || item.storeId === agencyFilter) && [item.name, item.domain, item.slug].some(value => normalizeSearch(value ?? "").includes(agencyTerm)));
   const visibleAgencyPage = Math.min(agencyPage, Math.max(0, Math.ceil(matchingAgencies.length / AGENCY_PAGE) - 1));
   const agencyOffset = visibleAgencyPage * AGENCY_PAGE;
   const activeAgency = agencies?.find(item => item.storeId === agencyFilter);
@@ -127,7 +135,7 @@ function ChildAgencies({ parent }: { parent: AccessStore }) {
       invoiceHeading.current?.focus({ preventScroll: true });
       invoiceHeading.current?.scrollIntoView({ block: "start" });
     }}>Ver sus facturas</button>
-    <button type="button" className={button} onClick={() => setFeesFor(item)}><Settings2 size={16} aria-hidden="true" />Precios</button>
+    {item.linked && <button type="button" className={button} onClick={() => setFeesFor(item)}><Settings2 size={16} aria-hidden="true" />Precios</button>}
     <button type="button" className={button} onClick={() => setStatementFor(item)}><Receipt size={16} aria-hidden="true" />Estado de cuenta</button>
   </div>;
 
@@ -136,7 +144,7 @@ function ChildAgencies({ parent }: { parent: AccessStore }) {
     {item.logoUrl && <img src={item.logoUrl} alt="" className="h-10 w-10 shrink-0 rounded-lg object-contain" />}
     <div className="min-w-0">
       <p className="break-words font-black text-slate-950">{item.name}</p>
-      <p className="break-all text-xs font-normal text-slate-600">{item.domain}{!item.isActive && " · Inactiva"}</p>
+      <p className="break-all text-xs font-normal text-slate-600">{item.domain}{!item.isActive && " · Inactiva"}{!item.linked && " · Vínculo finalizado"}</p>
     </div>
   </div>;
 
@@ -147,12 +155,20 @@ function ChildAgencies({ parent }: { parent: AccessStore }) {
       stats={<AdminHeaderStats>
         <AdminHeaderStat label="Facturas del período" value={agencies ? String(totals.folios) : "—"} />
         <AdminHeaderStat label="Facturado por las agencias" value={agencies ? money(totals.totalCents) : "—"} />
+        <AdminHeaderStat label="Cobrado a clientes" value={agencies ? money(totals.collected) : "—"} />
+        <AdminHeaderStat label="Abonos de agencias" value={agencies ? money(totals.paid) : "—"} />
+        <AdminHeaderStat label="Saldo al corte" value={agencies ? money(totals.closing) : "—"} />
         <AdminHeaderStat label={`Parte de ${parent.name}`} value={agencies ? money(totals.parentCents) : "—"} tone="success" />
         <AdminHeaderStat label="Bultos por pasar a SolvedCargo" value={agencies ? String(totals.pending) : "—"} tone="warning" />
       </AdminHeaderStats>} />
     <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-      <label className="text-xs font-bold text-slate-600">Desde<input type="date" className={input} value={from} onChange={e => { setFrom(e.target.value); setPage(0); }} /></label>
-      <label className="text-xs font-bold text-slate-600">Hasta<input type="date" className={input} value={until} onChange={e => { setUntil(e.target.value); setPage(0); }} /></label>
+          <label className="text-xs font-bold text-slate-600">Agencia
+            <select className={input} value={agencyFilter} onChange={e => { if (agencyFilter !== e.target.value || page !== 0) setRows(null); setAgencyFilter(e.target.value); setPage(0); }}>
+              <option value="">Todas</option>
+              {(agencies ?? []).map(item => <option key={item.storeId} value={item.storeId}>{item.name}</option>)}
+            </select></label>
+      <label className="text-xs font-bold text-slate-600">Desde<input type="date" className={input} value={from} max={until || undefined} onChange={e => { setFrom(e.target.value); setPage(0); }} /></label>
+      <label className="text-xs font-bold text-slate-600">Hasta<input type="date" className={input} value={until} min={from || undefined} onChange={e => { setUntil(e.target.value); setPage(0); }} /></label>
       <button type="button" className={primaryButton} onClick={refresh}><RefreshCw size={16} aria-hidden="true" />Actualizar</button>
     </div>
 
@@ -223,15 +239,11 @@ function ChildAgencies({ parent }: { parent: AccessStore }) {
       </h2>
       <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-wrap items-end gap-2 border-b border-slate-100 p-4">
-          <label className="text-xs font-bold text-slate-600">Agencia
-            <select className={input} value={agencyFilter} onChange={e => { setAgencyFilter(e.target.value); setPage(0); }}>
-              <option value="">Todas</option>
-              {(agencies ?? []).map(item => <option key={item.storeId} value={item.storeId}>{item.name}</option>)}
-            </select></label>
           <label className="text-xs font-bold text-slate-600">SolvedCargo
             <select className={input} value={status} onChange={e => { setStatus(e.target.value as typeof status); setPage(0); }}>
               <option value="pending">Pendientes de pasar</option>
               <option value="sent">Ya pasadas</option>
+              <option value="no_packages">Sin bultos</option>
               <option value="">Todas</option>
             </select></label>
           <form className="flex min-w-0 basis-full items-end gap-2 sm:flex-1" onSubmit={e => { e.preventDefault(); setQuery(search.trim()); setPage(0); }}>
@@ -292,7 +304,7 @@ function ChildAgencies({ parent }: { parent: AccessStore }) {
       onClose={() => { setOpenFolio(null); refresh(); }} />}
     {feesFor && <AgencyOverridesDialog parent={parent} agency={feesFor} onClose={changed => { setFeesFor(null); if (changed) refresh(); }} />}
     {statementFor && <Dialog title={`Estado de cuenta · ${statementFor.name}`} onClose={() => { setStatementFor(null); refresh(); }}>
-      <AgencyStatementView parentId={parent.id} childId={statementFor.storeId} />
+      <AgencyStatementView parentId={parent.id} childId={statementFor.storeId} initialFrom={from} initialUntil={until} onChanged={refresh} onFolio={id => { setStatementFor(null); setOpenFolio(id); }} />
     </Dialog>}
     {priceList && <PriceListDialog parent={parent} onClose={changed => { setPriceList(false); if (changed) refresh(); }} />}
   </main>;

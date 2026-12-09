@@ -48,7 +48,7 @@ export default function ParentStoreCard({ storeId }: { storeId: string }) {
   const currentName = stores?.find(item => item.id === current)?.name;
 
   async function save(nextParent: string | null) {
-    if (!nextParent && !window.confirm(`¿Desvincular esta agencia de ${currentName}? ${currentName} dejará de ver sus facturas; el historial se conserva.`)) return;
+    if (!nextParent && !window.confirm(`¿Desvincular esta agencia de ${currentName}? ${currentName} conservará el historial de los folios emitidos durante el vínculo y podrá registrar los abonos pendientes.`)) return;
     setSaving(true);
     setMessage(null);
     const { error } = await supabase.rpc("saas_set_parent_store", {
