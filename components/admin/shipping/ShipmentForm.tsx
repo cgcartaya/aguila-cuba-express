@@ -3,7 +3,6 @@ import { operationContent, MONEY_DELIVERY_STATUSES, type ShipmentOperationType }
 import { normalizePackageBilling } from "@/lib/shipping/package-billing";
 import { shipmentInvoiceTotals } from "@/lib/shipping/invoice-totals";
 import CustomsCatalog from "./CustomsCatalog";
-import WfZasCustomsCatalog from "./WfZasCustomsCatalog";
 import PhysicalProductsEditor from "./PhysicalProductsEditor";
 import RemittanceProductsEditor from "./RemittanceProductsEditor";
 import { deliveryParts, productsTotal } from "@/lib/shipping/remittance-delivery";
@@ -509,17 +508,13 @@ export default function ShipmentForm(props: Props) {
         </button>
         <button type="button" disabled={customsCharges.length >= 100} className="rounded-xl border px-3 py-2 text-sm font-bold" onClick={() => set("customs_charges", [...customsCharges, { description: "", amount: 0 }])}>Añadir cargo manual</button>
       </div>
-      {showCustomsCatalog && customsCharges.length < 100 && (wf && countries.some(country => country.id === form.country_id && country.code === "CU")
-        ? <WfZasCustomsCatalog key={chosenTransport} storeId={storeId} transportMode={chosenTransport}
+      {showCustomsCatalog && customsCharges.length < 100 &&
+        <CustomsCatalog storeId={storeId} transportMode={chosenTransport}
+          allowModalities={countries.some(country => country.id === form.country_id && country.code === "CU")}
           onSelect={(description, amount) => {
             set("customs_charges", [...customsCharges, { description, amount }]);
             setShowCustomsCatalog(false);
-          }} />
-        : <CustomsCatalog key={storeId} storeId={storeId}
-        onSelect={(article, amount) => {
-          set("customs_charges", [...customsCharges, { description: article.name.slice(0, 160), amount: amount ?? 0 }]);
-          setShowCustomsCatalog(false);
-        }} />)}
+          }} />}
     </Section>}
 
     {(canUsePieces || hasPieces) && <Section title="Bultos del envío">

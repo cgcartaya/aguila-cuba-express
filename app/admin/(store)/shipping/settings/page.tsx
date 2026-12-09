@@ -27,7 +27,6 @@ import {
 
 import { ALVAREZ_STORE_ID, isAlvarezShippingService } from "@/lib/shipping/alvarez-policy";
 import { useAdminAccess } from "@/hooks/useAdminAccess";
-import WfZasCustomsCatalog from "@/components/admin/shipping/WfZasCustomsCatalog";
 import CustomsCatalog from "@/components/admin/shipping/CustomsCatalog";
 import { providerAccess, shippingProvidersHref } from "@/lib/admin/navigation-access";
 import { useStore } from "@/hooks/useStore";
@@ -904,8 +903,7 @@ function AgencyShippingSettings({ activeStore, canManageProviders }: {
           </Link>}
         </nav>
 
-        {section === "customs" && (activeStore.slug === "wf-cago"
-          ? <WfZasCustomsCatalog storeId={activeStore.id} canEdit /> : <CustomsCatalog storeId={activeStore.id} />)}
+        {section === "customs" && <CustomsCatalog storeId={activeStore.id} />}
 
         {message && (
           <div role={isError ? "alert" : "status"}
