@@ -70,7 +70,7 @@ export default function SupermarketProductCard({ product, onAddToCart }: Props) 
 
   return (
     <article className="flex h-full flex-col gap-1.5 rounded-xl border border-slate-200 bg-white p-2.5 transition hover:border-[var(--store-accent)] hover:shadow-md">
-      <Link href={href} className="relative block aspect-square w-full overflow-hidden rounded-lg bg-slate-50">
+      <Link prefetch={false} href={href} className="relative block aspect-square w-full overflow-hidden rounded-lg bg-slate-50">
         {hasImage ? (
           <Image
             src={imageUrl}
@@ -98,7 +98,7 @@ export default function SupermarketProductCard({ product, onAddToCart }: Props) 
         )}
       </Link>
 
-      <Link href={href}>
+      <Link prefetch={false} href={href}>
         <h3 className="line-clamp-2 min-h-[34px] text-[13px] font-semibold leading-tight text-slate-900 hover:underline">
           {product.name}
         </h3>

@@ -83,7 +83,7 @@ export default function StoreComboCard({ combo, storeSlug }: Props) {
 
   return (
     <article className="flex h-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white p-3 shadow-sm transition hover:-translate-y-1 hover:shadow-lg">
-      <Link
+      <Link prefetch={false}
         href={comboHref}
         className="relative mb-3 block h-[145px] w-full overflow-hidden rounded-xl bg-white"
       >
@@ -110,7 +110,7 @@ export default function StoreComboCard({ combo, storeSlug }: Props) {
         )}
       </Link>
 
-      <Link href={comboHref}>
+      <Link prefetch={false} href={comboHref}>
         <h3 className="line-clamp-2 min-h-[42px] text-sm font-black leading-tight text-slate-900">
           {combo.name}
         </h3>

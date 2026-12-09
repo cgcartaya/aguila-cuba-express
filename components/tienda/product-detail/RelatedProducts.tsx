@@ -74,7 +74,7 @@ export default function RelatedProducts({
               key={item.id}
               className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm transition hover:shadow-md"
             >
-              <Link href={productUrl}>
+              <Link prefetch={false} href={productUrl}>
                 <div className="relative h-36 overflow-hidden rounded-xl bg-slate-100">
                   <Image
                     src={mainImage}
@@ -87,7 +87,7 @@ export default function RelatedProducts({
                 </div>
               </Link>
 
-              <Link href={productUrl}>
+              <Link prefetch={false} href={productUrl}>
                 <h3 className="mt-3 line-clamp-2 min-h-[40px] text-sm font-bold text-slate-900">
                   {item.name}
                 </h3>
@@ -99,7 +99,7 @@ export default function RelatedProducts({
               </p>
 
               <div className="mt-3 space-y-2">
-                <Link
+                <Link prefetch={false}
                   href={productUrl}
                   className="block w-full rounded-xl border border-slate-200 py-2 text-center text-sm font-bold text-slate-900 transition hover:bg-slate-50"
                 >
