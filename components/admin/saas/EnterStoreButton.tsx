@@ -4,6 +4,7 @@ import { LogIn } from "lucide-react";
 
 import { useStore } from "@/contexts/StoreContext";
 import type { Store } from "@/lib/saas/store-types";
+import { logSuperAdminStoreEntry } from "@/lib/admin/super-admin-audit";
 
 /**
  * Abre el admin de una tienda como super admin, sin login.
@@ -23,8 +24,9 @@ export default function EnterStoreButton({
 
   if (store.is_active === false) return null;
 
-  function enter() {
+  async function enter() {
     setCurrentStore(store);
+    await logSuperAdminStoreEntry(store.id);
     window.location.assign("/admin");
   }
 
@@ -36,7 +38,7 @@ export default function EnterStoreButton({
   return (
     <button
       type="button"
-      onClick={enter}
+      onClick={() => void enter()}
       className={`${base} ${className}`}
       aria-label={`Entrar al admin de ${store.name}`}
     >

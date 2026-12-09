@@ -7,6 +7,7 @@ import { getStores } from "@/lib/services/stores";
 import { useStore } from "@/contexts/StoreContext";
 import { useAdminAccess } from "@/hooks/useAdminAccess";
 import { getStoreTheme } from "@/lib/admin/theme";
+import { logSuperAdminStoreEntry } from "@/lib/admin/super-admin-audit";
 
 import type { Store } from "@/lib/saas/store-types";
 
@@ -32,8 +33,9 @@ export default function StoreSwitcher({
     loadStores();
   }, [isSuperAdmin]);
 
-  function choose(selectedStore: Store) {
+  async function choose(selectedStore: Store) {
     setCurrentStore(selectedStore);
+    await logSuperAdminStoreEntry(selectedStore.id);
     window.location.reload();
   }
 
@@ -70,7 +72,7 @@ export default function StoreSwitcher({
       stores={stores}
       currentId={store?.id || ""}
       currentName={store?.name || ""}
-      onChoose={choose}
+      onChoose={(picked) => void choose(picked)}
     />
   );
 }

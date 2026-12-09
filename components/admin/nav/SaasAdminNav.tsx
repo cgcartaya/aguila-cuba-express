@@ -7,6 +7,7 @@ import {
   BarChart3,
   Building2,
   Users,
+  ScrollText,
   Receipt,
   History,
   KeyRound,
@@ -29,6 +30,7 @@ const mainLinks: AdminLink[] = [
   { href: "/admin/saas", label: "Dashboard general", icon: LayoutDashboard },
   { href: "/admin/stores", label: "Tiendas", icon: Building2 },
   { href: "/admin/saas/usuarios", label: "Usuarios", icon: Users },
+  { href: "/admin/saas/registro", label: "Registro de acciones", icon: ScrollText },
   { href: "/admin/stores/billing", label: "Facturación", icon: Receipt },
 ];
 
