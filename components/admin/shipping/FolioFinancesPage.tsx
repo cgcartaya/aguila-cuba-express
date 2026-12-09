@@ -31,7 +31,11 @@ type Schedule = {
     status: "overdue" | "soon" | "pending" }[];
 };
 const dueStatus = { overdue: "Vencido", soon: "Vence en 7 días o menos", pending: "Pendiente" } as const;
-type Expense = { id: string; description: string; category: string; cents: number; paid_on: string; method: string; reference?: string };
+type ExpenseType = "fixed" | "variable";
+type Expense = { id: string; description: string; category: string; cents: number; paid_on: string; method: string; reference?: string;
+  expense_type?: ExpenseType; template_id?: string | null };
+type ExpenseTemplate = { id: string; description: string; category: string; method: string | null; cents: number | null; active: boolean };
+const expenseTypeLabels: Record<ExpenseType, string> = { fixed: "Fijo", variable: "Variable" };
 const serviceNames: Record<string, string> = {
   remittance: "Remesas", product: "Tienda física", customs: "Aduana", pickup: "Recogida",
   delivery: "Delivery", service_fee: "Cargos por factura", packaging: "Envoltura y embalaje",
@@ -59,6 +63,7 @@ function FinanceReport({ storeId, wf }: { storeId: string; agencyName?: string; 
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
+  const [expenseTotals, setExpenseTotals] = useState<Record<ExpenseType, number> | null>(null);
   const [expenseError, setExpenseError] = useState("");
 
   useEffect(() => {
@@ -67,11 +72,19 @@ function FinanceReport({ storeId, wf }: { storeId: string; agencyName?: string; 
       setLoading(true);
       setError("");
       let query = supabase.from("luxury_operating_expenses")
-        .select("id,description,category,cents,paid_on,method,reference").eq("store_id", storeId);
+        .select("id,description,category,cents,paid_on,method,reference,expense_type,template_id").eq("store_id", storeId);
       if (range.from) query = query.gte("paid_on", range.from);
       if (range.until) query = query.lte("paid_on", range.until);
       const offset = expensePage * expensePageSize;
       const params = { p_store: storeId, p_from: range.from || null, p_until: range.until || null };
+      let totalsQuery = supabase.from("luxury_operating_expenses").select("expense_type,cents").eq("store_id", storeId);
+      if (range.from) totalsQuery = totalsQuery.gte("paid_on", range.from);
+      if (range.until) totalsQuery = totalsQuery.lte("paid_on", range.until);
+      void Promise.resolve(totalsQuery.limit(10000).returns<{ expense_type: ExpenseType; cents: number }[]>()).then(({ data }) => {
+        if (!active || !data) return;
+        setExpenseTotals(data.reduce((sum, row) => ({ ...sum, [row.expense_type]: sum[row.expense_type] + Number(row.cents) }),
+          { fixed: 0, variable: 0 } as Record<ExpenseType, number>));
+      });
       void Promise.all([
         supabase.rpc("get_luxury_finance_report", params),
         supabase.rpc("get_luxury_folio_schedule_report", params),
@@ -132,6 +145,7 @@ function FinanceReport({ storeId, wf }: { storeId: string; agencyName?: string; 
       }}>Todo el historial</button>
     </form>
     <ExpenseEntry storeId={storeId} version={version} onSaved={() => { setExpensePage(0); setVersion(value => value + 1); }} />
+    <FixedExpenses storeId={storeId} version={version} onSaved={() => { setExpensePage(0); setVersion(value => value + 1); }} />
     {error && <p role="alert" className="text-red-700">{error}</p>}
     {loading && <p role="status">Cargando movimientos…</p>}
     {report && !loading && !error && <>
@@ -199,8 +213,15 @@ function FinanceReport({ storeId, wf }: { storeId: string; agencyName?: string; 
         onCancel={() => setEditingExpense(null)}
         onSaved={() => { setEditingExpense(null); setVersion(value => value + 1); }} />}
       {expenseError && <p role="alert" className="text-sm text-red-700">{expenseError}</p>}
+      {expenseTotals && <dl className="grid gap-2 sm:grid-cols-2">
+        {(["fixed", "variable"] as const).map(kind => <div key={kind} className="rounded-xl border border-slate-200 bg-white p-3">
+          <dt className="text-sm">Gastos {kind === "fixed" ? "fijos" : "variables"} del período</dt>
+          <dd className="text-xl font-black tabular-nums">{financeMoney(expenseTotals[kind])}</dd>
+        </div>)}
+      </dl>}
       <FinanceTable title="Historial de gastos operativos" headers={["Fecha", "Categoría", "Descripción", "Pago", "Importe", ""]}
-        rows={expenses.map(row => [row.paid_on, row.category, row.description,
+        rows={expenses.map(row => [row.paid_on, <span key="category">{row.category}
+          <span className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-xs font-bold text-slate-600">{expenseTypeLabels[row.expense_type ?? "variable"]}</span></span>, row.description,
           [row.method, row.reference].filter(Boolean).join(" · "), financeMoney(row.cents),
           <span key="actions" className="flex gap-1">
             <button type="button" className="rounded border border-slate-300 px-2 py-1 text-xs font-bold" onClick={() => { setExpenseError(""); setEditingExpense(row); }}>Editar</button>
@@ -233,15 +254,18 @@ function FinanceTable({ title, headers, rows, children }: { title: string; heade
 
 const likePattern = (value: string) => value.replace(/[\\%_]/g, match => `\\${match}`);
 
-function ExpenseEntry({ storeId, onSaved, expense, onCancel, version }: {
-  storeId: string; onSaved: () => void; expense?: Expense; onCancel?: () => void; version: number;
+function ExpenseEntry({ storeId, onSaved, expense, template, onCancel, version }: {
+  storeId: string; onSaved: () => void; expense?: Expense; template?: ExpenseTemplate; onCancel?: () => void; version: number;
 }) {
   const editing = Boolean(expense);
-  const [description, setDescription] = useState(expense?.description ?? "");
-  const [category, setCategory] = useState(expense?.category ?? "");
+  const [description, setDescription] = useState(expense?.description ?? template?.description ?? "");
+  const [category, setCategory] = useState(expense?.category ?? template?.category ?? "");
   const [outflow, setOutflow] = useState(expense ? {
     date: expense.paid_on, amount: (expense.cents / 100).toFixed(2), method: expense.method, reference: expense.reference ?? "",
-  } : emptyOutflow());
+  } : template ? { ...emptyOutflow(template.cents ? (template.cents / 100).toFixed(2) : ""), method: template.method ?? "" } : emptyOutflow());
+  const [expenseType, setExpenseType] = useState<ExpenseType>(expense?.expense_type ?? (template ? "fixed" : "variable"));
+  // Al registrar un gasto fijo nuevo, se puede guardar para repetirlo cada mes.
+  const [remember, setRemember] = useState(false);
   const [reason, setReason] = useState("");
   const [suggestions, setSuggestions] = useState<{ categories: string[]; descriptions: string[] }>({ categories: [], descriptions: [] });
   const [busy, setBusy] = useState(false);
@@ -289,18 +313,40 @@ function ExpenseEntry({ storeId, onSaved, expense, onCancel, version }: {
         p_cents: cents, p_on: outflow.date, p_method: outflow.method, p_reference: outflow.reference,
       };
       if (expense) {
-        const { error } = await supabase.rpc("update_luxury_operating_expense", { ...fields, p_id: expense.id, p_reason: reason.trim() || null });
+        const { error } = await supabase.rpc("update_luxury_operating_expense", {
+          ...fields, p_id: expense.id, p_reason: reason.trim() || null, p_type: expenseType,
+        });
         if (error) throw new Error(error.message);
         onSaved();
         return;
       }
+      let templateId = template?.id ?? null;
+      if (!templateId && remember && expenseType === "fixed") {
+        const { data, error } = await supabase.rpc("save_luxury_expense_template", {
+          p_store: storeId, p_id: null, p_description: description.trim(), p_category: category.trim(),
+          p_method: outflow.method || null, p_cents: cents, p_active: true,
+        }).single<ExpenseTemplate>();
+        if (error || !data) throw new Error(error?.message || "No se pudo guardar el gasto fijo.");
+        templateId = data.id;
+      }
       id.current ??= crypto.randomUUID();
-      const { error } = await supabase.rpc("add_luxury_operating_expense", { ...fields, p_id: id.current });
+      const { error } = await supabase.rpc("record_luxury_operating_expense", {
+        ...fields, p_id: id.current, p_type: expenseType, p_template: templateId,
+      });
       if (error) throw new Error(error.message);
+      // El gasto fijo recuerda el último importe y forma de pago: el mes siguiente sale igual.
+      if (template && (template.cents !== cents || template.method !== outflow.method)) {
+        await supabase.rpc("save_luxury_expense_template", {
+          p_store: storeId, p_id: template.id, p_description: template.description, p_category: template.category,
+          p_method: outflow.method || null, p_cents: cents, p_active: true,
+        });
+      }
       id.current = null;
       setDescription("");
       setCategory("");
       setOutflow(emptyOutflow());
+      setExpenseType("variable");
+      setRemember(false);
       setFeedback({ error: false, text: "Gasto registrado." });
       onSaved();
     } catch (cause) {
@@ -324,6 +370,17 @@ function ExpenseEntry({ storeId, onSaved, expense, onCancel, version }: {
       <datalist id={`expense-categories-${editing ? "edit" : "new"}`}>{suggestions.categories.map(value => <option key={value} value={value} />)}</datalist>
       <datalist id={`expense-descriptions-${editing ? "edit" : "new"}`}>{suggestions.descriptions.map(value => <option key={value} value={value} />)}</datalist>
       <LuxuryOutflowFields value={outflow} onChange={value => { id.current = null; setOutflow(value); }} />
+      <label className="text-sm font-bold">Tipo de gasto
+        <select className={financeField} value={expenseType} disabled={Boolean(template)}
+          onChange={event => { id.current = null; setExpenseType(event.target.value as ExpenseType); }}>
+          <option value="fixed">Fijo (renta, póliza, Canva, teléfonos…)</option>
+          <option value="variable">Variable (diesel, promoción, compras…)</option>
+        </select>
+      </label>
+      {!editing && !template && expenseType === "fixed" && <label className="flex items-center gap-2 self-end text-sm font-bold">
+        <input type="checkbox" checked={remember} onChange={event => setRemember(event.target.checked)} />
+        Repetir cada mes (guardar como gasto fijo)
+      </label>}
       {editing && <label className="text-sm font-bold">Motivo (obligatorio si el mes está cerrado)
         <input className={financeField} maxLength={300} value={reason} onChange={event => setReason(event.target.value)} />
       </label>}
@@ -337,6 +394,11 @@ function ExpenseEntry({ storeId, onSaved, expense, onCancel, version }: {
     {feedback.text}
   </p>;
 
+  if (template) return <section className={financePanel} aria-label="Registrar gasto fijo">
+    <h2 className="font-bold">Registrar gasto fijo · {template.description}</h2>
+    <p className="text-sm text-slate-600">Revisa el importe de este mes y guarda.</p>
+    {form}{message}
+  </section>;
   if (expense) return <section className={financePanel} aria-label="Editar gasto operativo">
     <h2 className="font-bold">Editar gasto · {expense.paid_on} · {expense.description}</h2>
     <p className="text-sm text-slate-600">El cambio queda en el historial de gastos.</p>
@@ -346,4 +408,64 @@ function ExpenseEntry({ storeId, onSaved, expense, onCancel, version }: {
     <summary className="cursor-pointer font-bold">Registrar gasto operativo</summary>
     {form}{message}
   </details>;
+}
+
+function FixedExpenses({ storeId, version, onSaved }: { storeId: string; version: number; onSaved: () => void }) {
+  const [templates, setTemplates] = useState<ExpenseTemplate[]>([]);
+  const [registered, setRegistered] = useState<Record<string, { cents: number; paid_on: string }>>({});
+  const [selected, setSelected] = useState<ExpenseTemplate | null>(null);
+  const [error, setError] = useState("");
+  const month = easternMonth();
+
+  useEffect(() => {
+    let active = true;
+    void Promise.all([
+      supabase.from("luxury_expense_templates").select("id,description,category,method,cents,active").eq("store_id", storeId)
+        .eq("active", true).order("category").order("description").returns<ExpenseTemplate[]>(),
+      supabase.from("luxury_operating_expenses").select("template_id,cents,paid_on").eq("store_id", storeId)
+        .not("template_id", "is", null).gte("paid_on", `${month}-01`).lte("paid_on", `${month}-31`)
+        .returns<{ template_id: string; cents: number; paid_on: string }[]>(),
+    ]).then(([list, done]) => {
+      if (!active) return;
+      setError(list.error?.message || done.error?.message || "");
+      setTemplates(list.data ?? []);
+      setRegistered(Object.fromEntries((done.data ?? []).map(row => [row.template_id, { cents: Number(row.cents), paid_on: row.paid_on }])));
+    });
+    return () => { active = false; };
+  }, [storeId, version, month]);
+
+  async function deactivate(template: ExpenseTemplate) {
+    if (!window.confirm(`¿Dejar de repetir «${template.description}» cada mes? Los gastos ya registrados se conservan.`)) return;
+    const { error: cause } = await supabase.rpc("save_luxury_expense_template", {
+      p_store: storeId, p_id: template.id, p_description: template.description, p_category: template.category,
+      p_method: template.method, p_cents: template.cents, p_active: false,
+    });
+    if (cause) { setError(cause.message); return; }
+    setTemplates(current => current.filter(item => item.id !== template.id));
+  }
+
+  if (!templates.length && !error) return null;
+  const pending = templates.filter(template => !registered[template.id]).length;
+  return <details className={financePanel} open={pending > 0 || undefined}>
+    <summary className="cursor-pointer font-bold">Gastos fijos del mes ({month}) · {pending ? `${pending} por registrar` : "todos registrados"}</summary>
+    {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+    <ul className="divide-y">
+      {templates.map(template => <li key={template.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+        <span><strong>{template.description}</strong> · {template.category}
+          {template.cents ? ` · último ${financeMoney(template.cents)}` : ""}{template.method ? ` · ${template.method}` : ""}</span>
+        <span className="flex flex-wrap items-center gap-2">
+          {registered[template.id]
+            ? <span className="font-bold text-emerald-800">Registrado · {registered[template.id].paid_on} · {financeMoney(registered[template.id].cents)}</span>
+            : <button type="button" className={financeButton} onClick={() => setSelected(template)}>Registrar este mes</button>}
+          <button type="button" className="rounded border border-slate-300 px-2 py-1 text-xs font-bold" onClick={() => void deactivate(template)}>No repetir</button>
+        </span>
+      </li>)}
+    </ul>
+    {selected && <ExpenseEntry key={selected.id} storeId={storeId} version={version} template={selected}
+      onCancel={() => setSelected(null)} onSaved={() => { setSelected(null); onSaved(); }} />}
+  </details>;
+}
+
+function easternMonth() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit" }).format(new Date()).slice(0, 7);
 }

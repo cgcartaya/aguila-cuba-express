@@ -10,7 +10,7 @@ import { supabase } from "@/lib/supabase";
 import LuxuryFolioControls, { easternToday, earliestFolioPaymentDate, publicPaymentMethods, type FolioSettings, folioIsClosed } from "./LuxuryFolioControls";
 import { luxuryCountryRate, luxuryOfferRegularRate, quoteLuxuryBulto, remittanceFeeCents } from "@/lib/luxury/folio-pricing";
 import { decimalToCents, folioAdjustmentEligible, folioLineDiscountAllowed, folioLineDiscountBase } from "@/lib/luxury/folio-adjustments";
-import { lineChoices, lineTypes, luxuryFolioServices, type LineType, type LuxuryFolioService } from "@/lib/luxury/folio-services";
+import { lineChoices, lineTypes, luxuryFolioServices, type LineType, type LuxuryFolioService, flightTripTypes, emptyFlightBaggage, flightBaggageText, customServiceFields, type FlightBaggage } from "@/lib/luxury/folio-services";
 import LuxuryFolioDocumentActions from "./LuxuryFolioDocumentActions";
 import FolioOverview from "@/components/admin/billing/FolioOverview";
 import {
@@ -57,6 +57,12 @@ type Line = {
   giftUnitCostCents?: number;
   existingIndex?: number;
   financeKey?: string;
+  /** Peso volumétrico (solo aéreo): se cobra el mayor entre el peso real y el volumétrico. */
+  realWeightLb?: number;
+  volumetricLb?: number;
+  volumetricNote?: string;
+  /** Servicio cancelado: queda solo su penalidad. */
+  serviceCancelled?: boolean;
   cents?: number;
   productId?: string;
   providerId?: string;
@@ -216,6 +222,10 @@ export default function LuxuryInvoicePreview({
   const [boxWeight, setBoxWeight] = useState("");
   // Luxury: peso real de cada caja dorada (una entrada por caja).
   const [boxWeights, setBoxWeights] = useState<string[]>([""]);
+  // Peso volumétrico: artículos del catálogo de la agencia (TVs y otros) o cajas por medidas (pulgadas).
+  const [volumetricCatalog, setVolumetricCatalog] = useState<{ id: string; name: string; weight_lb: number }[]>([]);
+  const [volumetricItems, setVolumetricItems] = useState<{ key: string; itemId: string; qty: string }[]>([]);
+  const [volumetricBoxes, setVolumetricBoxes] = useState<{ key: string; l: string; w: string; h: string; qty: string }[]>([]);
   const [serviceDetails, setServiceDetails] = useState<Record<string, string>>({});
   const [localPickup, setLocalPickup] = useState(true);
   // Remesa: modalidad de entrega (USD, CUP con la tasa del momento, MLC o tarjeta clásica).
@@ -227,6 +237,8 @@ export default function LuxuryInvoicePreview({
   // Turismo: fecha de inicio (ida, entrada…) y de fin (regreso, salida…).
   const [serviceStart, setServiceStart] = useState("");
   const [serviceEnd, setServiceEnd] = useState("");
+  const [tripType, setTripType] = useState<(typeof flightTripTypes)[number]>("Ida y vuelta");
+  const [baggage, setBaggage] = useState<FlightBaggage>(emptyFlightBaggage);
   // Reembolso del excedente cuando al editar lo cobrado supera el nuevo total.
   const [refund, setRefund] = useState({ methodId: "", publicMethod: "", receivedOn: "", reference: "", reason: "" });
   const refundId = useRef<string | null>(null);
@@ -346,6 +358,15 @@ export default function LuxuryInvoicePreview({
   // La tasa de la última remesa en CUP sirve de punto de partida ("cambio del momento").
   useEffect(() => {
     let active = true;
+    void Promise.resolve(supabase.from("folio_volumetric_items").select("id,name,weight_lb").eq("store_id", picker.storeId)
+      .eq("active", true).order("sort").order("name").returns<{ id: string; name: string; weight_lb: number }[]>()).then(({ data }) => {
+      if (active) setVolumetricCatalog((data ?? []).map(item => ({ ...item, weight_lb: Number(item.weight_lb) })));
+    });
+    return () => { active = false; };
+  }, [picker.storeId]);
+
+  useEffect(() => {
+    let active = true;
     void Promise.resolve(supabase.from("luxury_service_folios").select("lines").eq("store_id", picker.storeId)
       .contains("lines", JSON.stringify([{ remittanceDelivery: { mode: "cup" } }]))
       .order("created_at", { ascending: false }).limit(1).returns<{ lines: Line[] }[]>()).then(({ data }) => {
@@ -435,6 +456,8 @@ export default function LuxuryInvoicePreview({
     setCardHolder("");
     setServiceStart("");
     setServiceEnd("");
+    setTripType("Ida y vuelta");
+    setBaggage(emptyFlightBaggage);
   }
 
   function clearDraft() {
@@ -464,6 +487,8 @@ export default function LuxuryInvoicePreview({
     setContents("");
     setBoxWeight("");
     setBoxWeights([""]);
+    setVolumetricItems([]);
+    setVolumetricBoxes([]);
     setServiceDetails({});
     setLocalPickup(true);
     resetServiceForm();
@@ -691,7 +716,25 @@ export default function LuxuryInvoicePreview({
     ? customs.reduce((total, charge) => total + Math.round(Number(charge.weight ?? 0) * 100), 0) / 100 : 0;
   const validCustomsWeight = !usesCustomsWeight || customs.every(charge =>
     !charge.weight || /^\d+(?:\.\d{1,2})?$/.test(charge.weight) && Number(charge.weight) <= 100000);
-  const quantity = usesCustomsWeight ? (Math.round(Number(units) * 100) + Math.round(customsWeight * 100)) / 100 : Number(units);
+  const realQuantity = usesCustomsWeight ? (Math.round(Number(units) * 100) + Math.round(customsWeight * 100)) / 100 : Number(units);
+  // Peso volumétrico: solo envíos aéreos por libra; en marítimo se cobra el peso normal.
+  const airPerLb = Boolean(service && !electronicsType && service.billing_mode === "per_lb" && /(^|-)(air|aereo)(-|$)/.test(service.code));
+  const volumetricParts = airPerLb ? [
+    ...volumetricItems.map(row => {
+      const item = volumetricCatalog.find(entry => entry.id === row.itemId);
+      const qty = Math.max(0, Math.trunc(Number(row.qty) || 0));
+      return item && qty ? { label: `${item.name} ×${qty}`, lb: Math.round(item.weight_lb * qty * 100) / 100 } : null;
+    }),
+    ...volumetricBoxes.map(row => {
+      const [l, w, h] = [Number(row.l), Number(row.w), Number(row.h)];
+      const qty = Math.max(0, Math.trunc(Number(row.qty) || 0));
+      if (!(l > 0 && w > 0 && h > 0) || !qty) return null;
+      return { label: `Caja ${l}×${w}×${h} in ×${qty}`, lb: Math.ceil(l * w * h / 166) * qty };
+    }),
+  ].filter((part): part is { label: string; lb: number } => part !== null) : [];
+  const volumetricLb = Math.round(volumetricParts.reduce((sum, part) => sum + part.lb, 0) * 100) / 100;
+  const volumetricApplies = airPerLb && volumetricLb > 0;
+  const quantity = volumetricApplies ? Math.max(realQuantity, volumetricLb) : realQuantity;
   const isOffer = !wf && Boolean(service?.code.startsWith("luxury-offer-"));
   const regularRate = rate && isOffer ? luxuryOfferRegularRate(rate, rates, availableServices) : undefined;
   const durable = Boolean(service?.code.endsWith("-durable"));
@@ -837,6 +880,8 @@ export default function LuxuryInvoicePreview({
     : !validProducts ? "la cantidad de cada producto debe estar entre 1 y 999." : "";
   const travelLine = Boolean(lineType) && isTravelService(lineType);
   const [startLabel, endLabel] = serviceDateLabels(lineType);
+  const flightLine = Boolean(lineType?.startsWith("flight_"));
+  const oneWay = flightLine && tripType === "Solo ida";
   const cardDigits = cardNumber.replace(/\D/g, "");
   const validCupRate = /^\d+(?:\.\d{1,4})?$/.test(cupRate) && Number(cupRate) > 0 && Number(cupRate) <= 100000;
   const remittanceDelivery: FolioRemittanceDelivery = remitMode === "cup" ? { mode: "cup", cupRate: Number(cupRate) }
@@ -875,6 +920,8 @@ export default function LuxuryInvoicePreview({
     setContents("");
     setBoxWeight("");
     setBoxWeights([""]);
+    setVolumetricItems([]);
+    setVolumetricBoxes([]);
     setServiceDetails({});
     setLocalPickup(true);
     resetServiceForm();
@@ -1266,6 +1313,47 @@ export default function LuxuryInvoicePreview({
           </label>)}
           {!validBoxWeights && <p className="text-sm text-slate-600 sm:col-span-3">Indica el peso de todas las cajas: la factura del proveedor suma el peso de las cajas doradas.</p>}
         </fieldset>}
+        {airPerLb && <details className="space-y-3 rounded-xl border border-slate-200 p-4 sm:col-span-2" open={volumetricApplies || undefined}>
+          <summary className="cursor-pointer font-bold">Peso volumétrico (solo aéreo)</summary>
+          <p className="text-sm text-slate-600">Por avión se cobra el mayor entre el peso real y el volumétrico. Agrega los artículos voluminosos
+            (por ejemplo, un TV) o mide la caja en pulgadas (largo × ancho × alto ÷ 166).</p>
+          {volumetricItems.map(row => <div key={row.key} className="flex flex-wrap items-end gap-2">
+            <label className="block min-w-48 flex-1 text-sm font-semibold">Artículo
+              <select className={field} value={row.itemId} onChange={event => setVolumetricItems(current =>
+                current.map(item => item.key === row.key ? { ...item, itemId: event.target.value } : item))}>
+                <option value="">Seleccionar</option>
+                {volumetricCatalog.map(item => <option key={item.id} value={item.id}>{item.name} · {item.weight_lb} lb</option>)}
+              </select>
+            </label>
+            <label className="block w-24 text-sm font-semibold">Cantidad
+              <input className={field} type="number" min="1" step="1" value={row.qty} onChange={event => setVolumetricItems(current =>
+                current.map(item => item.key === row.key ? { ...item, qty: event.target.value } : item))} />
+            </label>
+            <button type="button" className={button} onClick={() => setVolumetricItems(current => current.filter(item => item.key !== row.key))}>Quitar</button>
+          </div>)}
+          {volumetricBoxes.map(row => <div key={row.key} className="flex flex-wrap items-end gap-2">
+            {(["l", "w", "h"] as const).map(side => <label key={side} className="block w-24 text-sm font-semibold">
+              {side === "l" ? "Largo (in)" : side === "w" ? "Ancho (in)" : "Alto (in)"}
+              <input className={field} type="number" min="1" step="0.5" value={row[side]} onChange={event => setVolumetricBoxes(current =>
+                current.map(item => item.key === row.key ? { ...item, [side]: event.target.value } : item))} />
+            </label>)}
+            <label className="block w-24 text-sm font-semibold">Cajas
+              <input className={field} type="number" min="1" step="1" value={row.qty} onChange={event => setVolumetricBoxes(current =>
+                current.map(item => item.key === row.key ? { ...item, qty: event.target.value } : item))} />
+            </label>
+            <button type="button" className={button} onClick={() => setVolumetricBoxes(current => current.filter(item => item.key !== row.key))}>Quitar</button>
+          </div>)}
+          <div className="flex flex-wrap gap-2">
+            {volumetricCatalog.length > 0 && <button type="button" className={button}
+              onClick={() => setVolumetricItems(current => [...current, { key: crypto.randomUUID(), itemId: "", qty: "1" }])}>+ Artículo del catálogo</button>}
+            <button type="button" className={button}
+              onClick={() => setVolumetricBoxes(current => [...current, { key: crypto.randomUUID(), l: "", w: "", h: "", qty: "1" }])}>+ Caja por medidas</button>
+          </div>
+          {!volumetricCatalog.length && <p className="text-sm text-slate-600">Tu agencia aún no tiene artículos en el catálogo: un administrador los agrega en Facturación → Cargos automáticos.</p>}
+          {volumetricApplies && <p className="text-sm font-bold" aria-live="polite">
+            Peso real {realQuantity || 0} lb · volumétrico {volumetricLb} lb → se cobran {quantity} lb.
+          </p>}
+        </details>}
         <label className="block text-sm font-bold">Número de guía (opcional)
           <input className={field} value={guide} maxLength={80} onChange={event => setGuide(event.target.value)} />
         </label>
@@ -1313,6 +1401,8 @@ export default function LuxuryInvoicePreview({
                 cargoType: durable ? "durable" : offerAllowsDurable ? cargoType : fixed ? undefined : "general",
                 guide: guide.trim(), hbl: hbl.trim(), contents: contents.trim() || undefined,
                 boxWeightLb: fixed && boxWeight ? Number(boxWeight) : undefined,
+                ...(volumetricApplies ? { realWeightLb: realQuantity, volumetricLb,
+                  volumetricNote: volumetricParts.map(part => `${part.label} = ${part.lb} lb`).join(" · ").slice(0, 300) } : {}),
                 ...(offer ? { ...offer, returningOffer: true } : {}) };
               // Luxury: una línea por caja dorada, cada una con su peso real.
               const shipments = luxuryBoxes
@@ -1350,17 +1440,39 @@ export default function LuxuryInvoicePreview({
           <input className={field} type="number" min={freePickup ? "0" : "0.01"} step="0.01" value={freePickup ? "0.00" : amount}
             disabled={freePickup} onChange={event => setAmount(event.target.value)} />
         </label>
-        {structuredService?.fields.filter(label => !(travelLine && label === "Fechas")).map(label => <label key={label} className="block text-sm font-bold">{label}
+        {structuredService?.fields.filter(label => !(travelLine && label === "Fechas") && !customServiceFields.has(label)).map(label => <label key={label} className="block text-sm font-bold">{label}
           <input className={field} value={serviceDetails[label] ?? ""} maxLength={160}
             onChange={event => setServiceDetails(current => ({ ...current, [label]: event.target.value }))} />
         </label>)}
         {travelLine && <>
+          {flightLine && <label className="block text-sm font-bold">Tipo de viaje
+            <select className={field} value={tripType} onChange={event => {
+              const next = event.target.value as (typeof flightTripTypes)[number];
+              setTripType(next);
+              if (next === "Solo ida") setServiceEnd("");
+            }}>
+              {flightTripTypes.map(option => <option key={option}>{option === "Solo ida" ? "Solo ida (OW)" : "Ida y vuelta (RT)"}</option>)}
+            </select>
+          </label>}
           <label className="block text-sm font-bold">{startLabel}
             <input className={field} type="date" required value={serviceStart} onChange={event => setServiceStart(event.target.value)} />
           </label>
-          <label className="block text-sm font-bold">{endLabel} (opcional)
+          {!oneWay && <label className="block text-sm font-bold">{endLabel} (opcional)
             <input className={field} type="date" min={serviceStart || undefined} value={serviceEnd} onChange={event => setServiceEnd(event.target.value)} />
-          </label>
+          </label>}
+          {flightLine && <fieldset className="space-y-2 rounded-xl border border-slate-200 p-3 sm:col-span-2">
+            <legend className="px-1 text-sm font-bold">Equipaje incluido en el boleto</legend>
+            <div className="flex flex-wrap items-center gap-4 text-sm">
+              <label className="flex items-center gap-2"><input type="checkbox" checked={baggage.personal}
+                onChange={event => setBaggage(current => ({ ...current, personal: event.target.checked }))} />Artículo personal</label>
+              <label className="flex items-center gap-2"><input type="checkbox" checked={baggage.carryOn}
+                onChange={event => setBaggage(current => ({ ...current, carryOn: event.target.checked }))} />Carry-on</label>
+              <label className="flex items-center gap-2">Maletas facturadas
+                <input className="w-20 rounded-lg border border-slate-300 px-2 py-1" type="number" min="0" max="9" step="1" value={baggage.checked}
+                  onChange={event => setBaggage(current => ({ ...current, checked: Math.max(0, Math.min(9, Math.trunc(Number(event.target.value) || 0))) }))} />
+              </label>
+            </div>
+          </fieldset>}
           <p className="text-sm text-slate-600 sm:col-span-2">El servicio cuenta en los ingresos del mes de {startLabel.toLowerCase()} y aparece en la Agenda de servicios de ese día.</p>
         </>}
         {lineType === "remittance" && <>
@@ -1401,11 +1513,16 @@ export default function LuxuryInvoicePreview({
           onClick={() => {
             const label = structuredService?.label ?? lineTypes[lineType as keyof typeof lineTypes];
             const description = [lineType === "other" ? "" : label, freePickup ? "Lehigh Acres" : "", notes.trim()].filter(Boolean).join(" · ");
-            const details = Object.fromEntries(Object.entries(serviceDetails).map(([key, value]) => [key, value.trim()]).filter(([, value]) => value));
+            const details: Record<string, string> = Object.fromEntries(Object.entries(serviceDetails)
+              .filter(([key]) => !customServiceFields.has(key)).map(([key, value]) => [key, value.trim()]).filter(([, value]) => value));
+            if (flightLine) {
+              details["Tipo de viaje"] = tripType;
+              if (flightBaggageText(baggage)) details["Equipaje"] = flightBaggageText(baggage);
+            }
             addLines({ kind: lineType, notes: notes.trim(), description, units: 1, unit: "servicio",
               unitPrice: freePickup ? 0 : (lineType === "discount" ? -principal : principal) / 100,
               serviceDetails: lineType === "pickup" ? { Zona: freePickup ? "Lehigh Acres" : notes.trim() } : details,
-              ...(travelLine ? { serviceOn: serviceStart, serviceEnd: serviceEnd || undefined } : {}),
+              ...(travelLine ? { serviceOn: serviceStart, serviceEnd: (!oneWay && serviceEnd) || undefined } : {}),
               ...(lineType === "remittance" ? {
                 recipientId: recipient?.id, destination: recipient ? [recipient.name, recipient.address].filter(Boolean).join(" · ") : undefined,
                 cents: principal + remittanceFee, remittanceFeeCents: wf ? undefined : remittanceFee,
@@ -1452,10 +1569,10 @@ export default function LuxuryInvoicePreview({
                 <input className={field} type="date" required value={line.serviceOn ?? ""}
                   onChange={event => updateLine(line.id, { serviceOn: event.target.value })} />
               </label>
-              <label className="block text-sm font-semibold">{serviceDateLabels(line.kind)[1]} (opcional)
+              {line.serviceDetails?.["Tipo de viaje"] !== "Solo ida" && <label className="block text-sm font-semibold">{serviceDateLabels(line.kind)[1]} (opcional)
                 <input className={field} type="date" min={line.serviceOn || undefined} value={line.serviceEnd ?? ""}
                   onChange={event => updateLine(line.id, { serviceEnd: event.target.value })} />
-              </label>
+              </label>}
             </div> : <label className="mt-2 block max-w-xs text-sm font-semibold">{line.kind === "shipment" && tripId
               ? "Fecha estimada de entrega" : "Fecha del servicio (opcional)"}
               <input className={field} type="date" value={line.serviceOn ?? ""} onChange={event => {
@@ -1805,7 +1922,7 @@ function HistoryValues({ values, preserveRepeated = false, serviceLabels = [] }:
 }
 
 type PriceDetail = Pick<Line, "units" | "unitPrice" | "cents" | "returningOffer" | "offerRate" | "offerLimitLb" | "offerCents"
-  | "gift" | "giftDiscount" | "discountCents" | "additionalCents" | "handlingCents" | "remittanceFeeCents" | "guide" | "hbl" | "boxWeightLb" | "serviceDetails" | "cargoType"
+  | "gift" | "giftDiscount" | "discountCents" | "additionalCents" | "handlingCents" | "remittanceFeeCents" | "guide" | "hbl" | "boxWeightLb" | "serviceDetails" | "cargoType" | "realWeightLb" | "volumetricLb" | "volumetricNote"
   | "remittanceDelivery">;
 
 function LinePriceDetail({ line, fullCard = true }: { line: PriceDetail; fullCard?: boolean }) {
@@ -1824,6 +1941,8 @@ function LinePriceDetail({ line, fullCard = true }: { line: PriceDetail; fullCar
     {line.guide && <p>Guía · {line.guide}</p>}
     {line.hbl && <p>HBL · {line.hbl}</p>}
     {line.boxWeightLb !== undefined && <p>Peso real · {line.boxWeightLb} lb</p>}
+    {line.volumetricLb !== undefined && <p>Peso real {line.realWeightLb ?? 0} lb · volumétrico {line.volumetricLb} lb (se cobra el mayor)
+      {line.volumetricNote ? ` · ${line.volumetricNote}` : ""}</p>}
   </div>;
 }
 
