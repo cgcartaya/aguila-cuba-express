@@ -1,3 +1,4 @@
+import type { USDeliveryAddress } from "@/lib/checkout/distance-delivery";
 import type { DeliveryZone } from "@/lib/services/settings";
 
 export type CheckoutForm = {
@@ -20,6 +21,8 @@ export type CheckoutForm = {
   delivery_formatted_address: string;
   delivery_distance_meters: number | null;
   delivery_quoted_fee: number | null;
+  us_delivery_address?: USDeliveryAddress;
+  delivery_minimum_order?: number | null;
   notes: string;
 };
 

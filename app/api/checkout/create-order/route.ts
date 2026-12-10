@@ -58,7 +58,11 @@ import { sendCustomerOrderConfirmationEmail } from "@/lib/notifications/customer
 import { getPlatformOrderFixedFee } from "@/lib/config/features";
 import {
   calculateDistanceDeliveryFee,
+  DeliveryQuoteError,
+  deliveryMinimumShortfall,
   getDrivingRoute,
+  quoteUSDistanceDelivery,
+  type USDeliveryAddress,
   normalizeDistanceSettings,
   validCoordinate,
   normalizeCubanAddress,
@@ -104,6 +108,7 @@ type CreateOrderBody = {
     recipient_phone?: string;
     recipient_phone_alt?: string;
     city?: string;
+    us_delivery_address?: USDeliveryAddress;
     municipality?: string;
     province?: string;
     reference?: string;
@@ -244,11 +249,20 @@ export async function POST(request: Request) {
     // de esta tienda, nunca con un indicador enviado desde el navegador.
     const { data: checkoutConfig, error: checkoutConfigError } = await supabaseAdmin
       .from("checkout_settings")
-      .select("blocks")
+      .select("blocks,enabled_delivery,enabled_cuba,delivery_mile_tiers,delivery_address_mode,show_delivery_price,fixed_delivery_fee,delivery_origin_address,delivery_origin_latitude,delivery_origin_longitude,distance_base_km,distance_base_fee,distance_additional_fee_per_km,max_delivery_distance_km")
       .eq("store_id", storeId)
       .maybeSingle();
     if (checkoutConfigError) return fail("No se pudo validar la configuración del checkout.", 500);
     const isWfCargo = store.checkout_boxes_and_combos === true;
+    const hasMileTiers = checkoutConfig?.delivery_address_mode === "distance" && checkoutConfig.delivery_mile_tiers != null;
+    const isUSDistanceDelivery = hasMileTiers && body.method === "delivery";
+    if (hasMileTiers && !(
+      (isUSDistanceDelivery && checkoutConfig.enabled_delivery && !body.productShipping && !isWfCargo) ||
+      (body.method === "cuba" && checkoutConfig.enabled_cuba)
+    )) {
+      return fail("Selecciona un método de entrega habilitado para esta tienda.", 422);
+    }
+    const isDistanceDelivery = !isWfCargo && !body.productShipping && body.method === "delivery" && checkoutConfig?.delivery_address_mode === "distance";
     const customerRequired = isWfCargo || checkoutConfig?.blocks?.customer !== false;
     if (customerRequired && (!customerName || !customerPhone || !email)) {
       return fail("Faltan datos obligatorios del cliente.");
@@ -269,7 +283,7 @@ export async function POST(request: Request) {
     }
 
     const isYoyo = store.checkout_local_delivery_choice === true;
-    const isLocalDelivery = !isWfCargo && !body.productShipping && Boolean(body.isLocalDelivery);
+    const isLocalDelivery = !isWfCargo && !body.productShipping && (hasMileTiers ? isUSDistanceDelivery : Boolean(body.isLocalDelivery));
 
     // Fee de plataforma (Perla): se calcula SIEMPRE en el servidor a
     // partir de la configuración real de la tienda, nunca confiando en
@@ -603,17 +617,26 @@ export async function POST(request: Request) {
     let deliveryLongitude: number | null = null;
     let deliveryRouteProvider: string | null = null;
 
-    const { data: checkoutDeliverySettings } = await supabaseAdmin
-      .from("checkout_settings")
-      .select("delivery_address_mode,show_delivery_price,fixed_delivery_fee,delivery_origin_address,delivery_origin_latitude,delivery_origin_longitude,distance_base_km,distance_base_fee,distance_additional_fee_per_km,max_delivery_distance_km")
-      .eq("store_id", storeId)
-      .maybeSingle();
-    const isDistanceDelivery =
-      !isWfCargo && !body.productShipping && body.method === "delivery" && checkoutDeliverySettings?.delivery_address_mode === "distance";
-
     const fruitWeights = new Map<string, number>();
     let productShippingQuote: Awaited<ReturnType<typeof quoteCartShipping>> | null = null;
-    if (wfComboDelivery) {
+    let usDeliveryAddress: Awaited<ReturnType<typeof quoteUSDistanceDelivery>>["address"] | null = null;
+    let distanceMinimumOrder = 0;
+    if (isUSDistanceDelivery) {
+      try {
+        const quote = await quoteUSDistanceDelivery(checkoutConfig, form.us_delivery_address);
+        usDeliveryAddress = quote.address;
+        deliveryLatitude = quote.address.latitude;
+        deliveryLongitude = quote.address.longitude;
+        deliveryDistanceMeters = Math.round(quote.distanceMeters);
+        deliveryRouteProvider = quote.provider;
+        deliveryFee = quote.fee;
+        distanceMinimumOrder = quote.minimumOrder;
+        zoneName = "Tarifa por tramos en millas";
+      } catch (error) {
+        if (error instanceof DeliveryQuoteError) return fail(error.message, error.status);
+        return fail("No se pudo verificar la ruta de entrega. Inténtalo de nuevo.", 502);
+      }
+    } else if (wfComboDelivery) {
       deliveryFee = getWfCargoComboDeliveryFee(preparedItems, clean(form.province, 120));
       zoneName = deliveryFee > 0 ? "Combos de alimentos · Domicilio" : "Combos de alimentos · Transporte incluido";
     } else if (boxProductsOnly) {
@@ -634,7 +657,7 @@ export async function POST(request: Request) {
       deliveryFee = productShippingQuote.amount;
       zoneName = productShippingQuote.destination;
     } else if (isDistanceDelivery) {
-      const settings = normalizeDistanceSettings(checkoutDeliverySettings as Record<string, unknown>);
+      const settings = normalizeDistanceSettings(checkoutConfig as Record<string, unknown>);
       deliveryLatitude = validCoordinate(form.delivery_latitude, -90, 90);
       deliveryLongitude = validCoordinate(form.delivery_longitude, -180, 180);
       if (deliveryLatitude == null || deliveryLongitude == null) {
@@ -655,8 +678,8 @@ export async function POST(request: Request) {
       deliveryFee = calculateDistanceDeliveryFee(deliveryDistanceMeters, settings);
       zoneName = "Tarifa por distancia";
     } else if (isYoyo && isLocalDelivery) {
-      deliveryFee = checkoutDeliverySettings?.show_delivery_price
-        ? money(checkoutDeliverySettings.fixed_delivery_fee)
+      deliveryFee = checkoutConfig?.show_delivery_price
+        ? money(checkoutConfig.fixed_delivery_fee)
         : 0;
     } else {
       const zoneId = clean(body.zoneId, 64);
@@ -686,6 +709,14 @@ export async function POST(request: Request) {
       preparedItems.reduce((sum, item) => sum + item.subtotal, 0)
     );
 
+    const distanceShortfall = isUSDistanceDelivery ? deliveryMinimumShortfall(subtotal, distanceMinimumOrder) : 0;
+    if (distanceShortfall > 0) {
+      return fail(
+        `La compra mínima es de $${distanceMinimumOrder.toFixed(2)}. Te faltan $${distanceShortfall.toFixed(2)}.`,
+        422
+      );
+    }
+
     const minimumOrderExemptForAll =
       preparedItems.length > 0 &&
       preparedItems.every((item) => item.minimum_order_exempt === true);
@@ -710,7 +741,7 @@ export async function POST(request: Request) {
     }
 
     if (
-      !productShippingQuote && (deliveryIncludedForAllItems ||
+      !isUSDistanceDelivery && !productShippingQuote && (deliveryIncludedForAllItems ||
       (deliveryZoneId && zoneFreeDeliveryFrom > 0 && subtotal >= zoneFreeDeliveryFrom))
     ) {
       deliveryFee = 0;
@@ -770,9 +801,10 @@ export async function POST(request: Request) {
     const total = money(Math.max(subtotal + deliveryFee - discountAmount, 0) + managementFee);
 
     const customerIsRecipient = isLocalDelivery || isDistanceDelivery;
-    const city = boxProductsOnly ? "" : customerIsRecipient
+    const city = usDeliveryAddress?.city ?? (boxProductsOnly ? "" : customerIsRecipient
       ? clean(form.city, 120)
-      : clean(form.municipality, 120);
+      : clean(form.municipality, 120));
+    const exactAddress = usDeliveryAddress?.formattedAddress ?? clean(form.exact_address, 300);
 
     // Cliente (el comprador, no el destinatario en Cuba): se busca por
     // teléfono dentro de la tienda; si no existe, se crea.
@@ -849,8 +881,8 @@ export async function POST(request: Request) {
       discount_code: discountCode,
       discount_amount: discountAmount,
       total,
-      country: boxProductsOnly ? null : productShippingQuote?.country || (isLocalDelivery ? "Estados Unidos" : "Cuba"),
-      state: boxProductsOnly ? null : productShippingQuote ? productShippingQuote.province : isLocalDelivery ? null : clean(form.province || "Cienfuegos", 120),
+      country: boxProductsOnly ? null : productShippingQuote?.country || (usDeliveryAddress || isLocalDelivery ? "Estados Unidos" : "Cuba"),
+      state: usDeliveryAddress?.state ?? (boxProductsOnly ? null : productShippingQuote ? productShippingQuote.province : isLocalDelivery ? null : clean(form.province || "Cienfuegos", 120)),
       municipality: productShippingQuote?.municipality || city,
       delivery_zone_id: deliveryZoneId,
       zone_name: zoneName,
@@ -859,9 +891,9 @@ export async function POST(request: Request) {
       delivery_distance_meters: deliveryDistanceMeters,
       delivery_route_provider: deliveryRouteProvider,
       delivery_formatted_address: isDistanceDelivery
-        ? clean(form.delivery_formatted_address || form.exact_address, 300)
+        ? usDeliveryAddress?.formattedAddress ?? clean(form.delivery_formatted_address || form.exact_address, 300)
         : null,
-      exact_address: boxProductsOnly ? null : clean(form.exact_address, 300),
+      exact_address: boxProductsOnly ? null : exactAddress,
       recipient_name: boxProductsOnly ? null : customerIsRecipient
         ? customerName
         : clean(form.recipient_name, 150),
@@ -871,7 +903,7 @@ export async function POST(request: Request) {
       recipient_phone_alt: boxProductsOnly || customerIsRecipient
         ? null
         : clean(form.recipient_phone_alt, 40),
-      address: boxProductsOnly ? "" : clean(form.exact_address, 300),
+      address: boxProductsOnly ? "" : exactAddress,
       notes: [
         form.reference ? `Referencia: ${clean(form.reference, 200)}` : "",
         clean(form.notes, 500),
@@ -894,7 +926,7 @@ export async function POST(request: Request) {
 
     // Cada entrega confirmada mejora el catálogo local de esa tienda. Es
     // una ayuda para búsquedas futuras y nunca bloquea la creación del pedido.
-    if (isDistanceDelivery && deliveryLatitude != null && deliveryLongitude != null) {
+    if (isDistanceDelivery && !isUSDistanceDelivery && deliveryLatitude != null && deliveryLongitude != null) {
       const displayAddress = clean(form.delivery_formatted_address || form.exact_address, 300);
       const normalizedAddress = normalizeCubanAddress(displayAddress);
       if (normalizedAddress) {
@@ -1132,6 +1164,11 @@ export async function POST(request: Request) {
         order_number: publicOrderNumber,
         zelle_info: zelleInfo,
         shipping_details: productShippingQuote,
+        ...(usDeliveryAddress && {
+          delivery_formatted_address: usDeliveryAddress.formattedAddress,
+          delivery_distance_meters: deliveryDistanceMeters,
+          delivery_city: usDeliveryAddress.city,
+        }),
         subtotal,
         delivery_fee: deliveryFee,
         customer_management_fee: managementFee,

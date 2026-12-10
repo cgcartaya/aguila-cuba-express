@@ -253,9 +253,9 @@ export function OrderSummary({
           </div>
         )}
 
-        {selectedZone && totals.subtotal < totals.minimumOrder && (
+        {totals.missingAmount > 0 && (selectedZone || onAddProducts) && (
           <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm font-bold text-amber-900">
-            <p>La compra mínima para esta zona es de <Price usd={totals.minimumOrder} />.</p>
+            <p>La compra mínima es de <Price usd={totals.minimumOrder} />.</p>
             <p className="mt-1">Te faltan <Price usd={totals.missingAmount} />.</p>
             {onAddProducts && (
               <button type="button" onClick={onAddProducts} className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 font-black text-white shadow-sm hover:bg-blue-700">

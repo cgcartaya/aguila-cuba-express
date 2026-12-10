@@ -35,6 +35,8 @@ import { CustomerInfoForm } from "@/components/checkout/CustomerInfoForm";
 import { RecipientInfoForm } from "@/components/checkout/RecipientInfoForm";
 import { DeliveryAddressForm } from "@/components/checkout/DeliveryAddressForm";
 import { LocalDeliveryAddressForm } from "@/components/checkout/LocalDeliveryAddressForm";
+import { USDistanceDeliveryAddressForm } from "@/components/checkout/USDistanceDeliveryAddressForm";
+import { METERS_PER_MILE, deliveryMinimumShortfall } from "@/lib/checkout/distance-delivery";
 import { DistanceDeliveryAddressForm } from "@/components/checkout/DistanceDeliveryAddressForm";
 import { CheckoutMethodSelector } from "@/components/checkout/CheckoutMethodSelector";
 import { OrderSummary } from "@/components/checkout/OrderSummary";
@@ -190,6 +192,8 @@ export default function CheckoutPage() {
   const [businessWhatsapp, setBusinessWhatsapp] = useState("");
   const [checkoutSettings, setCheckoutSettings] = useState<CheckoutSettings | null>(null);
   const [method, setMethod] = useState<CheckoutMethod>("cuba");
+  const hasMileTiers = checkoutSettings?.delivery_address_mode === "distance" && checkoutSettings.delivery_mile_tiers != null;
+  const usesUSDistanceDelivery = hasMileTiers && method === "delivery";
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const submittingRef = useRef(false);
@@ -205,7 +209,7 @@ export default function CheckoutPage() {
       ? freshComboIds.includes(getOriginalCartItemId(item.id))
       : isXpressFreshProduct(checkoutRuleMap[getOriginalCartItemId(item.id)]?.category ?? item.category)
   );
-  const productShipping = useProductShipping(isWfCargo ? undefined : store?.id, shippingItems, freshExpressRequired);
+  const productShipping = useProductShipping(isWfCargo || usesUSDistanceDelivery ? undefined : store?.id, shippingItems, freshExpressRequired);
   const [appliedDiscount, setAppliedDiscount] = useState<AppliedDiscount | null>(null);
   // Telefono con el que se valido el bono. Si el cliente lo cambia despues
   // de aplicarlo, el bono deja de ser valido para ese numero y hay que
@@ -325,8 +329,13 @@ export default function CheckoutPage() {
             const restored = { ...current, ...draft.form };
             return store.checkout_boxes_and_combos ? restored : alignDeliveryProvince(restored, zones);
           });
-          if (draft.step === 1 || draft.step === 2 || draft.step === 3) setStep(draft.step);
-          if (draft.method === "cuba" || draft.method === "delivery") setMethod(draft.method);
+          const draftMethodAllowed = !hasMileTiers ||
+            (draft.method === "delivery" && checkoutSettings?.enabled_delivery) ||
+            (draft.method === "cuba" && checkoutSettings?.enabled_cuba);
+          if (draftMethodAllowed) {
+            if (draft.step === 1 || draft.step === 2 || draft.step === 3) setStep(draft.step);
+            if (draft.method === "cuba" || draft.method === "delivery") setMethod(draft.method);
+          }
           if (draft.payWith === "whatsapp" || (draft.payWith === "card" && cardPaymentAvailable)) setPayWith(draft.payWith);
         } else {
           clearCheckoutDraft(store.slug);
@@ -337,7 +346,8 @@ export default function CheckoutPage() {
     } finally {
       setDraftReady(true);
     }
-  }, [cardPaymentAvailable, draftReady, loadingCheckout, store?.slug, store?.checkout_boxes_and_combos, zones]);
+  }, [cardPaymentAvailable, checkoutSettings?.enabled_cuba, checkoutSettings?.enabled_delivery, draftReady,
+    hasMileTiers, loadingCheckout, store?.slug, store?.checkout_boxes_and_combos, zones]);
 
   // Guarda los datos después de cada cambio. sessionStorage permite ir y
   // volver dentro de la misma pestaña sin dejar datos personales permanentes.
@@ -540,15 +550,16 @@ export default function CheckoutPage() {
         0
       );
       const shippingCost = Number(form.delivery_quoted_fee || 0);
+      const minimumOrder = usesUSDistanceDelivery ? form.delivery_minimum_order ?? 0 : 0;
       return {
         subtotal,
-        minimumOrder: 0,
+        minimumOrder,
         baseDeliveryFee: shippingCost,
         freeDeliveryFrom: 0,
         hasFreeDelivery: shippingCost === 0,
         shippingCost,
         finalTotal: subtotal + shippingCost,
-        missingAmount: 0,
+        missingAmount: deliveryMinimumShortfall(subtotal, minimumOrder),
         minimumOrderExempt: false,
         deliveryIncludedForAllItems: false,
       };
@@ -575,7 +586,7 @@ export default function CheckoutPage() {
       minimumOrderExempt: false,
       deliveryIncludedForAllItems: false,
     };
-  }, [wfComboDelivery, wfComboDeliveryFee, productShipping.enabled, productShipping.quote, cart, checkoutSettings, cubaTotals, form.delivery_quoted_fee, isYoyo, method, usesDistanceDelivery]);
+  }, [wfComboDelivery, wfComboDeliveryFee, productShipping.enabled, productShipping.quote, cart, checkoutSettings, cubaTotals, form.delivery_quoted_fee, form.delivery_minimum_order, isYoyo, method, usesDistanceDelivery, usesUSDistanceDelivery]);
 
   const managementFee = customerManagementFee(freshExpress, freshExpressRequired);
   const discountAmount = Math.min(appliedDiscount?.discountAmount || 0, totals.finalTotal);
@@ -646,6 +657,10 @@ export default function CheckoutPage() {
       comboProvinces.some((province) => province === form.province);
     if (boxProductsOnly) return cart.length > 0 && customerComplete;
     if (productShipping.enabled) return cart.length > 0 && customerComplete && productShipping.ready && Boolean(form.recipient_name.trim()) && Boolean(form.recipient_phone.trim()) && Boolean(form.exact_address.trim());
+    if (usesUSDistanceDelivery) {
+      return cart.length > 0 && customerComplete && form.delivery_minimum_order != null &&
+        form.delivery_quoted_fee != null && totals.missingAmount === 0;
+    }
     if (usesDistanceDelivery) {
       return cart.length > 0 && customerComplete &&
         Boolean(form.city.trim()) && Boolean(form.exact_address.trim()) &&
@@ -661,7 +676,7 @@ export default function CheckoutPage() {
     }
     return cart.length > 0 && customerComplete &&
       Boolean(form.city.trim()) && Boolean(form.exact_address.trim());
-  }, [boxProductsOnly, isWfCargo, wfComboDelivery, wfMixedCart, comboProvinces, comboMunicipalities, productShipping.enabled, productShipping.ready, cart, form, isYoyo, method, selectedZone, totals, usesDistanceDelivery, checkoutSettings?.blocks.customer]);
+  }, [boxProductsOnly, isWfCargo, wfComboDelivery, wfMixedCart, comboProvinces, comboMunicipalities, productShipping.enabled, productShipping.ready, cart, form, isYoyo, method, selectedZone, totals, usesDistanceDelivery, usesUSDistanceDelivery, checkoutSettings?.blocks.customer]);
 
   const missingCheckoutFields = useMemo(() => {
     const missing: Array<{ name: keyof CheckoutForm; label: string }> = [];
@@ -694,6 +709,10 @@ export default function CheckoutPage() {
     } else if (isYoyo && method === "delivery" && !usesDistanceDelivery) {
       requireField("city", "ciudad");
       requireField("exact_address", "dirección de entrega");
+    } else if (usesUSDistanceDelivery) {
+      if (form.delivery_minimum_order == null || form.delivery_quoted_fee == null) {
+        missing.push({ name: "us_delivery_address", label: "dirección de EE. UU. verificada" });
+      }
     } else if (usesDistanceDelivery) {
       requireField("city", "ciudad");
       requireField("exact_address", "dirección de entrega");
@@ -711,7 +730,7 @@ export default function CheckoutPage() {
     }
 
     return missing;
-  }, [boxProductsOnly, isWfCargo, wfComboDelivery, comboProvinces, comboMunicipalities, productShipping.enabled, form, isYoyo, method, selectedZone, usesDistanceDelivery, checkoutSettings?.blocks.customer]);
+  }, [boxProductsOnly, isWfCargo, wfComboDelivery, comboProvinces, comboMunicipalities, productShipping.enabled, form, isYoyo, method, selectedZone, usesDistanceDelivery, usesUSDistanceDelivery, checkoutSettings?.blocks.customer]);
 
   // Mismo array de missingCheckoutFields, solo separado por a qué paso
   // pertenece cada campo — así el paso 1 (datos del cliente) y el paso 2
@@ -760,7 +779,7 @@ export default function CheckoutPage() {
       return;
     }
 
-    if (nextStep === 3 && selectedZone && totals.subtotal < totals.minimumOrder) {
+    if (nextStep === 3 && (selectedZone || usesUSDistanceDelivery) && totals.missingAmount > 0) {
       setShowMinimumAlert(true);
     }
 
@@ -914,6 +933,9 @@ export default function CheckoutPage() {
       delivery_fee: number;
       customer_management_fee?: number;
       shipping_details: ProductShippingQuote | null;
+      delivery_formatted_address?: string;
+      delivery_distance_meters?: number;
+      delivery_city?: string;
       discount_amount: number;
       total: number;
     };
@@ -970,9 +992,13 @@ Ver pedido:
 ${orderUrl}`);
   }
 
-  function buildDistanceWhatsappMessage(orderNumber: string, orderUrl: string) {
+  function buildDistanceWhatsappMessage(orderNumber: string, orderUrl: string, order: Awaited<ReturnType<typeof createOrderSecure>>) {
     const products = cart.map((item) => `*${item.quantity}x* ${item.name}: $${(Number(item.price) * item.quantity).toFixed(2)}`).join("\n");
-    return encodeURIComponent(`${store?.name || "Tienda"}\nPEDIDO NUEVO\nOrden: ${orderNumber}\n\nCLIENTE\nNombre: ${form.name}\nTeléfono: ${form.phone}\nEmail: ${form.email}\n\nENTREGA\nCiudad: ${form.city}\nDirección: ${form.exact_address}${form.reference ? `\nReferencia: ${form.reference}` : ""}\nDistancia por carretera: ${form.delivery_distance_meters != null ? (form.delivery_distance_meters / 1000).toFixed(2) : "-"} km\n\nPRODUCTOS\n${products}\n\nRESUMEN\nSubtotal: $${totals.subtotal.toFixed(2)}\nDelivery: $${totals.shippingCost.toFixed(2)}\nTOTAL: $${finalTotalWithDiscount.toFixed(2)}\n\nVer pedido:\n${orderUrl}`);
+    const meters = order.delivery_distance_meters ?? form.delivery_distance_meters;
+    const distance = meters == null ? "-" : usesUSDistanceDelivery
+      ? `${(meters / METERS_PER_MILE).toFixed(2)} millas`
+      : `${(meters / 1000).toFixed(2)} km`;
+    return encodeURIComponent(`${store?.name || "Tienda"}\nPEDIDO NUEVO\nOrden: ${orderNumber}\n\nCLIENTE\nNombre: ${form.name}\nTeléfono: ${form.phone}\nEmail: ${form.email}\n\nENTREGA\nCiudad: ${order.delivery_city ?? form.city}\nDirección: ${order.delivery_formatted_address ?? form.exact_address}${form.reference ? `\nReferencia: ${form.reference}` : ""}\nDistancia por carretera: ${distance}\n\nPRODUCTOS\n${products}\n\nRESUMEN\nSubtotal: $${Number(order.subtotal).toFixed(2)}\nDelivery: $${Number(order.delivery_fee).toFixed(2)}\nTOTAL: $${Number(order.total).toFixed(2)}\n\nVer pedido:\n${orderUrl}`);
   }
 
   function continueToWhatsappStep(params: {
@@ -1047,7 +1073,7 @@ ${orderUrl}`);
       );
     }
 
-    if (totals.subtotal < totals.minimumOrder) {
+    if (totals.missingAmount > 0) {
       showCheckoutError(
         `La compra mínima para esta zona es de $${totals.minimumOrder.toFixed(2)}. Te faltan $${totals.missingAmount.toFixed(2)}.`
       );
@@ -1120,7 +1146,7 @@ ${orderUrl}`);
         : order.shipping_details
         ? encodeURIComponent(`${store.name}\nPEDIDO NUEVO\nOrden: ${orderNumber}\n\nCLIENTE\n${form.name}\n${form.phone}\n${form.email}\n\nDESTINATARIO\n${form.recipient_name}\n${form.recipient_phone}\n${form.exact_address}\n\nENVÍO POR PESO\n${order.shipping_details.service_name} · ${order.shipping_details.transport_mode}\nDestino: ${order.shipping_details.destination}\nPeso: ${order.shipping_details.weight_lb.toFixed(3)} lb\n\nPRODUCTOS\n${cart.map(item => `${item.quantity}x ${item.name}`).join("\n")}\n\nSubtotal: $${Number(order.subtotal).toFixed(2)}\nEnvío: $${Number(order.delivery_fee).toFixed(2)}${customerManagementFeeLines(Number(order.customer_management_fee)).map(({ label, amount }) => `\n${label}: $${amount.toFixed(2)}`).join("")}\nDescuento: $${Number(order.discount_amount).toFixed(2)}\nTOTAL: $${Number(order.total).toFixed(2)}\nVer pedido: ${orderUrl}`)
         : usesDistanceDelivery
-        ? buildDistanceWhatsappMessage(orderNumber, orderUrl)
+        ? buildDistanceWhatsappMessage(orderNumber, orderUrl, order)
         : isYoyo
         ? buildYoyoWhatsappMessage(orderNumber, orderUrl)
         : buildWhatsappOrderMessage({
@@ -1216,7 +1242,7 @@ ${orderUrl}`);
               <div className="min-w-0 space-y-6 pb-2">
                 {step === 1 && (
                   <>
-                    {!productShipping.enabled && isYoyo && settings && (
+                    {!productShipping.enabled && (isYoyo || hasMileTiers) && settings && (
                       <CheckoutMethodSelector
                         value={method}
                         enabledDelivery={settings.enabled_delivery}
@@ -1266,7 +1292,15 @@ ${orderUrl}`);
                           <textarea name="exact_address" value={form.exact_address} onChange={handleChange} className="mt-1 block w-full rounded-xl border p-3" />
                         </label>
                       </div>
-                    ) : productShipping.enabled ? (<label className="block rounded-2xl border bg-white p-5 font-semibold">Dirección completa del destinatario<textarea name="exact_address" value={form.exact_address} onChange={handleChange} className="mt-2 w-full rounded-xl border p-3" placeholder="Calle, número, reparto, municipio y provincia del destino seleccionado" /></label>) : showAddress && usesDistanceDelivery ? (
+                    ) : productShipping.enabled ? (<label className="block rounded-2xl border bg-white p-5 font-semibold">Dirección completa del destinatario<textarea name="exact_address" value={form.exact_address} onChange={handleChange} className="mt-2 w-full rounded-xl border p-3" placeholder="Calle, número, reparto, municipio y provincia del destino seleccionado" /></label>) : usesUSDistanceDelivery ? (
+                      <USDistanceDeliveryAddressForm
+                        form={form}
+                        totals={totals}
+                        storeId={store?.id || ""}
+                        showNotes={showNotes}
+                        onPatch={updateDeliveryLocation}
+                      />
+                    ) : showAddress && usesDistanceDelivery ? (
                       <DistanceDeliveryAddressForm
                         form={form}
                         storeId={store?.id || ""}
@@ -1330,7 +1364,7 @@ ${orderUrl}`);
                 )}
                 <OrderSummary
                   cart={cart}
-                  selectedZone={boxProductsOnly ? null : selectedZone}
+                  selectedZone={boxProductsOnly || usesUSDistanceDelivery ? null : selectedZone}
                   municipality={boxProductsOnly ? "" : method === "delivery" ? form.city : form.municipality}
                   totals={totals}
                   managementFee={managementFee}
@@ -1345,7 +1379,7 @@ ${orderUrl}`);
                   onApplyDiscount={applyDiscount}
                   onRemoveDiscount={removeDiscount}
                   showCoupon={showCoupon}
-                  showDelivery={!boxProductsOnly && (productShipping.enabled || showDelivery)}
+                  showDelivery={!boxProductsOnly && (productShipping.enabled || showDelivery || usesUSDistanceDelivery)}
                   deliveryLabel={wfComboDelivery ? "Domicilio" : productShipping.enabled ? (freshExpress ? "Envío por peso + delivery" : "Envío por peso") : "Delivery"}
                   deliveryRequiresZone={!isWfCargo && !productShipping.enabled && method === "cuba"}
                   deliveryPendingMessage={productShipping.enabled && !productShipping.ready
@@ -1354,16 +1388,18 @@ ${orderUrl}`);
                       : "Selecciona el destino"
                     : undefined}
                   locationLabel={
-                    !boxProductsOnly && method === "delivery" && form.city
-                      ? `Entrega en ${form.city}`
-                      : undefined
+                    usesUSDistanceDelivery && form.delivery_distance_meters != null
+                      ? `${form.delivery_formatted_address} · ${(form.delivery_distance_meters / METERS_PER_MILE).toFixed(2)} millas por carretera`
+                      : !boxProductsOnly && method === "delivery" && form.city
+                        ? `Entrega en ${form.city}`
+                        : undefined
                   }
                   cardPaymentAvailable={cardPaymentAvailable}
                   cardSurchargeRate={cardSurchargeRate}
                   payWith={payWith}
                   onChangePayWith={setPayWith}
                   onAddProducts={
-                    selectedZone && totals.subtotal < totals.minimumOrder
+                    (selectedZone || usesUSDistanceDelivery) && totals.missingAmount > 0
                       ? () => setShowMinimumUpsell(true)
                       : undefined
                   }

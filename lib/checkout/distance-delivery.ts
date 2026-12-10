@@ -88,7 +88,7 @@ export async function getDrivingRoute(
         const payload = await response.json();
         const summary = payload?.routes?.[0]?.summary;
         const distanceMeters = Number(summary?.distance);
-        if (Number.isFinite(distanceMeters) && distanceMeters > 0) {
+        if (summary?.distance != null && Number.isFinite(distanceMeters) && distanceMeters >= 0) {
           return {
             distanceMeters,
             durationSeconds: Number.isFinite(Number(summary?.duration))
@@ -114,7 +114,7 @@ export async function getDrivingRoute(
   const payload = await response.json();
   const route = payload?.routes?.[0];
   const distanceMeters = Number(route?.distance);
-  if (payload?.code !== "Ok" || !Number.isFinite(distanceMeters) || distanceMeters <= 0) {
+  if (payload?.code !== "Ok" || route?.distance == null || !Number.isFinite(distanceMeters) || distanceMeters < 0) {
     throw new Error("No encontramos una ruta en automóvil hasta esa ubicación.");
   }
   return {
@@ -141,4 +141,133 @@ export function normalizeCubanAddress(value: unknown) {
     .replace(/[^a-z0-9]+/g, " ")
     .trim()
     .slice(0, 240);
+}
+
+export const METERS_PER_MILE = 1609.344;
+
+export type DeliveryMileTier = {
+  upToMiles: number;
+  fee: number;
+  minimumOrder: number;
+};
+
+export type USDeliveryAddress = {
+  street: string;
+  city: string;
+  state: string;
+  zip: string;
+};
+
+export function validDeliveryMileTiers(value: unknown): value is DeliveryMileTier[] {
+  return Array.isArray(value) && value.length > 0 && value.every((tier, index) =>
+    tier && Number.isFinite(tier.upToMiles) &&
+    tier.upToMiles > (index === 0 ? 0 : value[index - 1]?.upToMiles) &&
+    Number.isFinite(tier.fee) && tier.fee >= 0 && tier.fee === Number(tier.fee.toFixed(2)) &&
+    Number.isFinite(tier.minimumOrder) && tier.minimumOrder >= 0 && tier.minimumOrder === Number(tier.minimumOrder.toFixed(2))
+  );
+}
+
+export function getDeliveryMileTier(distanceMeters: number, tiers: DeliveryMileTier[]) {
+  return tiers.find(({ upToMiles }) => distanceMeters <= upToMiles * METERS_PER_MILE);
+}
+
+export function deliveryMinimumShortfall(subtotal: number, minimumOrder: number) {
+  return Math.max(0, Math.round(minimumOrder * 100) - Math.round(subtotal * 100)) / 100;
+}
+
+export class DeliveryQuoteError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+type VerifiedUSDeliveryAddress = USDeliveryAddress & {
+  formattedAddress: string;
+  latitude: number;
+  longitude: number;
+};
+
+async function verifyUSDeliveryAddress(input: Partial<USDeliveryAddress> | undefined): Promise<VerifiedUSDeliveryAddress> {
+  const field = (value: unknown) => typeof value === "string" ? value.trim() : "";
+  const street = field(input?.street);
+  const city = field(input?.city);
+  const state = field(input?.state).toUpperCase();
+  const zip = field(input?.zip);
+  if (!/^\d+[a-z]?\s+\S/i.test(street) || street.length > 160 ||
+      !city || city.length > 100 || !/^[A-Z]{2}$/.test(state) ||
+      !/^\d{5}(-\d{4})?$/.test(zip)) {
+    throw new DeliveryQuoteError("Ingresa el número y la calle, la ciudad, el estado de dos letras y un ZIP válido de EE. UU.", 422);
+  }
+
+  const apiKey = process.env.GOOGLE_MAPS_SERVER_API_KEY;
+  if (!apiKey) throw new DeliveryQuoteError("La verificación de direcciones no está disponible.", 503);
+
+  const response = await fetch("https://addressvalidation.googleapis.com/v1:validateAddress", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Goog-Api-Key": apiKey },
+    body: JSON.stringify({
+      address: { regionCode: "US", addressLines: [street], locality: city, administrativeArea: state, postalCode: zip },
+    }),
+    signal: AbortSignal.timeout(8000),
+    cache: "no-store",
+  });
+  if (!response.ok) throw new DeliveryQuoteError("No pudimos verificar la dirección. Inténtalo de nuevo.", 502);
+
+  const { result } = await response.json();
+  const verdict = result?.verdict;
+  const postal = result?.address?.postalAddress;
+  const latitude = result?.geocode?.location?.latitude;
+  const longitude = result?.geocode?.location?.longitude;
+  const components: Array<{
+    componentType: string;
+    confirmationLevel: string;
+    replaced?: boolean;
+  }> =
+    result?.address?.addressComponents ?? [];
+  const addressComplete = verdict?.addressComplete ||
+    (result?.address?.missingComponentTypes?.length === 1 &&
+      result.address.missingComponentTypes[0] === "subpremise");
+  if (!addressComplete ||
+      !["PREMISE", "SUB_PREMISE"].includes(verdict?.validationGranularity) ||
+      !["PREMISE", "SUB_PREMISE"].includes(verdict?.geocodeGranularity) ||
+      !["street_number", "route"].every((type) => components.some((component) =>
+        component.componentType === type && component.confirmationLevel === "CONFIRMED" && !component.replaced
+      )) ||
+      postal?.regionCode !== "US" || postal.administrativeArea !== state ||
+      postal.postalCode?.slice(0, 5) !== zip.slice(0, 5) || !postal.locality ||
+      !postal.addressLines?.[0] || !result.address.formattedAddress ||
+      !Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+    throw new DeliveryQuoteError("No pudimos verificar esa dirección. Revisa el número, la calle, la ciudad, el estado y el ZIP.", 422);
+  }
+
+  return {
+    street: postal.addressLines[0],
+    city: postal.locality,
+    state: postal.administrativeArea,
+    zip: postal.postalCode,
+    formattedAddress: result.address.formattedAddress,
+    latitude,
+    longitude,
+  };
+}
+
+export async function quoteUSDistanceDelivery(row: Record<string, unknown>, input: Partial<USDeliveryAddress> | undefined) {
+  const tiers = row.delivery_mile_tiers;
+  const { delivery_origin_latitude: latitude, delivery_origin_longitude: longitude } = normalizeDistanceSettings(row);
+  if (!validDeliveryMileTiers(tiers) || row.delivery_origin_latitude == null ||
+      row.delivery_origin_longitude == null || latitude == null || longitude == null ||
+      Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
+    throw new DeliveryQuoteError("La tienda todavía no configuró los tramos o el punto de salida.", 409);
+  }
+
+  const address = await verifyUSDeliveryAddress(input);
+  const route = await getDrivingRoute({ latitude, longitude }, address);
+  const tier = getDeliveryMileTier(route.distanceMeters, tiers);
+  if (!tier) {
+    throw new DeliveryQuoteError(
+      `Esta dirección está fuera de cobertura. El máximo es de ${tiers[tiers.length - 1].upToMiles} millas por carretera.`,
+      422
+    );
+  }
+  return { ...route, address, fee: tier.fee, minimumOrder: tier.minimumOrder };
 }

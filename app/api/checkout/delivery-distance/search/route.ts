@@ -54,10 +54,10 @@ export async function POST(request: Request) {
 
     const { data: settings } = await supabaseAdmin
       .from("checkout_settings")
-      .select("delivery_address_mode,delivery_origin_address,delivery_origin_latitude,delivery_origin_longitude,distance_base_km,distance_base_fee,distance_additional_fee_per_km,max_delivery_distance_km")
+      .select("delivery_mile_tiers,delivery_address_mode,delivery_origin_address,delivery_origin_latitude,delivery_origin_longitude,distance_base_km,distance_base_fee,distance_additional_fee_per_km,max_delivery_distance_km")
       .eq("store_id", storeId)
       .maybeSingle();
-    if (!settings || settings.delivery_address_mode !== "distance") {
+    if (!settings || settings.delivery_address_mode !== "distance" || settings.delivery_mile_tiers != null) {
       return NextResponse.json({ error: "Búsqueda no disponible." }, { status: 409 });
     }
 
