@@ -39,7 +39,7 @@ export type ShippingTrip = {
   completed_at: string | null;
   driver_name: string | null;
   vehicle: string | null;
-  transport_mode: "ground" | "air" | "sea" | "mixed" | "other";
+  transport_mode: "ground" | "air" | "sea" | "express" | "mixed" | "other";
   manifest_notes: string | null;
   is_active: boolean;
   is_default: boolean;

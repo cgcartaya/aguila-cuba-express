@@ -35,7 +35,7 @@ function formatDate(value: string | null) {
 }
 
 function transportLabel(mode: string) {
-  return ({ air: "Aéreo", sea: "Marítimo", ground: "Terrestre", mixed: "Mixto", other: "Otro" } as Record<string, string>)[mode] || "Otro";
+  return ({ air: "Aéreo", sea: "Marítimo", express: "Express", ground: "Terrestre", mixed: "Mixto", other: "Otro" } as Record<string, string>)[mode] || "Otro";
 }
 
 function statusClass(status: string) {

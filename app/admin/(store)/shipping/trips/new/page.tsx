@@ -42,7 +42,7 @@ export default function NewShippingTripPage() {
           description="Puedes mantener varios viajes abiertos al mismo tiempo y decidir cuál será el predeterminado." />
       <div className="grid gap-5 p-6 md:grid-cols-2 md:p-8">
         <Input label="Nombre del viaje" value={form.name} onChange={(v)=>field("name",v)} placeholder="Ej. Viaje agosto 2026" required />
-        <Select label="Tipo de transporte" value={form.transport_mode} onChange={(v)=>field("transport_mode",v as ShippingTripInput["transport_mode"])} options={[['ground','Terrestre'],['air','Aéreo'],['sea','Marítimo'],['mixed','Mixto'],['other','Otro']]} />
+        <Select label="Tipo de transporte" value={form.transport_mode} onChange={(v)=>field("transport_mode",v as ShippingTripInput["transport_mode"])} options={[['ground','Terrestre'],['air','Aéreo'],['sea','Marítimo'],['express','Express'],['mixed','Mixto'],['other','Otro']]} />
         <Input label="Origen" value={form.origin} onChange={(v)=>field("origin",v)} />
         <Input label="Destino" value={form.destination} onChange={(v)=>field("destination",v)} />
         <Input label="Fecha de salida" type="datetime-local" value={form.departure_date} onChange={(v)=>field("departure_date",v)} />

@@ -46,7 +46,7 @@ function formatDate(value?: string | null) {
 }
 
 function modeLabel(mode: ShippingTrip["transport_mode"]) {
-  return { air: "Aéreo", sea: "Marítimo", ground: "Terrestre", mixed: "Mixto", other: "Otro" }[mode];
+  return { air: "Aéreo", sea: "Marítimo", express: "Express", ground: "Terrestre", mixed: "Mixto", other: "Otro" }[mode];
 }
 
 
