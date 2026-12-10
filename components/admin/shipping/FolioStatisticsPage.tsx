@@ -29,7 +29,15 @@ const serviceLabels: Record<string, string> = {
 const panel = "rounded-2xl border border-slate-200 bg-white p-4 sm:p-5";
 type PackageMode = { mode: string; folios: number; packages: number; weightLb: number; billedLb: number };
 type PackageService = { mode: string; service: string; folios: number; packages: number; weightLb: number };
-type PackageStatistics = { folios: number; packages: number; weightLb: number; modes: PackageMode[]; services: PackageService[] };
+type PackageFolio = { folio: number; modes: string[]; packages: number; weightLb: number };
+type PackageStatistics = {
+  folios: number;
+  packages: number;
+  weightLb: number;
+  modes: PackageMode[];
+  services: PackageService[];
+  folioDetails?: PackageFolio[];
+};
 const modeLabels: Record<string, string> = { sea: "Marítimo", air: "Aéreo", other: "Otros envíos" };
 const pounds = (value: number) => new Intl.NumberFormat("es-US", { maximumFractionDigits: 2 }).format(Number(value) || 0) + " lb";
 
@@ -225,6 +233,33 @@ function PackagesReport({ storeId, range }: { storeId: string; range: { from: st
           </tbody>
         </table>
       </div>
+      {data.folioDetails && <details className="rounded-xl border border-slate-200 p-3">
+        <summary className="cursor-pointer font-bold text-[#061b3a]">
+          Ver folios incluidos ({data.folios})
+        </summary>
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full text-left text-sm" aria-label="Folios incluidos en bultos y libras">
+            <thead className="text-xs uppercase tracking-wide text-slate-500">
+              <tr>
+                <th scope="col" className="py-2 pr-3">Folio</th>
+                <th scope="col" className="py-2 pr-3">Vía</th>
+                <th scope="col" className="py-2 pr-3 text-right">Bultos</th>
+                <th scope="col" className="py-2 text-right">Libras</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.folioDetails.map(item => <tr key={item.folio} className="border-t border-slate-100">
+                <th scope="row" className="py-2 pr-3 font-semibold tabular-nums">
+                  #{String(item.folio).padStart(6, "0")}
+                </th>
+                <td className="py-2 pr-3">{item.modes.map(mode => modeLabels[mode] ?? mode).join(" / ")}</td>
+                <td className="py-2 pr-3 text-right tabular-nums">{item.packages}</td>
+                <td className="py-2 text-right tabular-nums">{pounds(item.weightLb)}</td>
+              </tr>)}
+            </tbody>
+          </table>
+        </div>
+      </details>}
     </>}
   </section>;
 }
