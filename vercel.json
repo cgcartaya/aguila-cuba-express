@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "codex/corral-delivery-mile-tiers": false,
+      "codex/corral-census-address": false,
       "feat/agency-provider-directory": false,
       "codex/provider-shipping-rate-assignments": false,
       "codex/simplify-shipping-rate-settings": false,

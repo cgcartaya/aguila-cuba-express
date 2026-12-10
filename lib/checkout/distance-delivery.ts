@@ -60,9 +60,10 @@ export function calculateDistanceDeliveryFee(
 
 export async function getDrivingRoute(
   origin: { latitude: number; longitude: number },
-  destination: { latitude: number; longitude: number }
+  destination: { latitude: number; longitude: number },
+  options: { osrmOnly?: boolean } = {}
 ): Promise<DeliveryRoute> {
-  const orsKey = process.env.OPENROUTESERVICE_API_KEY;
+  const orsKey = options.osrmOnly ? undefined : process.env.OPENROUTESERVICE_API_KEY;
   if (orsKey) {
     try {
       const response = await fetch(
@@ -187,6 +188,25 @@ type VerifiedUSDeliveryAddress = USDeliveryAddress & {
   longitude: number;
 };
 
+type CensusAddressMatch = {
+  matchedAddress: string;
+  coordinates: { x: number; y: number };
+  addressComponents: { city: string; state: string; zip: string; fromAddress: string; toAddress: string };
+};
+
+const streetAbbreviations: Record<string, string> = {
+  STREET: "ST", AVENUE: "AVE", BOULEVARD: "BLVD", ROAD: "RD", DRIVE: "DR",
+  COURT: "CT", PLACE: "PL", LANE: "LN", TERRACE: "TER", CIRCLE: "CIR",
+  HIGHWAY: "HWY", PARKWAY: "PKWY", WAY: "WAY", TRAIL: "TRL",
+  NORTH: "N", SOUTH: "S", EAST: "E", WEST: "W",
+  NORTHEAST: "NE", NORTHWEST: "NW", SOUTHEAST: "SE", SOUTHWEST: "SW",
+};
+
+function normalizeStreet(street: string) {
+  return street.toUpperCase().replace(/[.']/g, "").split(/\s+/)
+    .map((word) => streetAbbreviations[word] ?? word).join(" ");
+}
+
 async function verifyUSDeliveryAddress(input: Partial<USDeliveryAddress> | undefined): Promise<VerifiedUSDeliveryAddress> {
   const field = (value: unknown) => typeof value === "string" ? value.trim() : "";
   const street = field(input?.street);
@@ -199,55 +219,50 @@ async function verifyUSDeliveryAddress(input: Partial<USDeliveryAddress> | undef
     throw new DeliveryQuoteError("Ingresa el número y la calle, la ciudad, el estado de dos letras y un ZIP válido de EE. UU.", 422);
   }
 
-  const apiKey = process.env.GOOGLE_MAPS_SERVER_API_KEY;
-  if (!apiKey) throw new DeliveryQuoteError("La verificación de direcciones no está disponible.", 503);
-
-  const response = await fetch("https://addressvalidation.googleapis.com/v1:validateAddress", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Goog-Api-Key": apiKey },
-    body: JSON.stringify({
-      address: { regionCode: "US", addressLines: [street], locality: city, administrativeArea: state, postalCode: zip },
-    }),
+  const zip5 = zip.slice(0, 5);
+  const params = new URLSearchParams({
+    street, city, state, zip: zip5, benchmark: "Public_AR_Current", format: "json",
+  });
+  const response = await fetch(`https://geocoding.geo.census.gov/geocoder/locations/address?${params}`, {
     signal: AbortSignal.timeout(8000),
     cache: "no-store",
   });
   if (!response.ok) throw new DeliveryQuoteError("No pudimos verificar la dirección. Inténtalo de nuevo.", 502);
 
   const { result } = await response.json();
-  const verdict = result?.verdict;
-  const postal = result?.address?.postalAddress;
-  const latitude = result?.geocode?.location?.latitude;
-  const longitude = result?.geocode?.location?.longitude;
-  const components: Array<{
-    componentType: string;
-    confirmationLevel: string;
-    replaced?: boolean;
-  }> =
-    result?.address?.addressComponents ?? [];
-  const addressComplete = verdict?.addressComplete ||
-    (result?.address?.missingComponentTypes?.length === 1 &&
-      result.address.missingComponentTypes[0] === "subpremise");
-  if (!addressComplete ||
-      !["PREMISE", "SUB_PREMISE"].includes(verdict?.validationGranularity) ||
-      !["PREMISE", "SUB_PREMISE"].includes(verdict?.geocodeGranularity) ||
-      !["street_number", "route"].every((type) => components.some((component) =>
-        component.componentType === type && component.confirmationLevel === "CONFIRMED" && !component.replaced
-      )) ||
-      postal?.regionCode !== "US" || postal.administrativeArea !== state ||
-      postal.postalCode?.slice(0, 5) !== zip.slice(0, 5) || !postal.locality ||
-      !postal.addressLines?.[0] || !result.address.formattedAddress ||
-      !Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+  const matches: CensusAddressMatch[] | undefined = result?.addressMatches;
+  if (!Array.isArray(matches)) {
+    throw new DeliveryQuoteError("No pudimos verificar la dirección. Inténtalo de nuevo.", 502);
+  }
+
+  const houseNumber = Number(street.match(/^\d+/)?.[0]);
+  const matchingAddresses = matches.filter(({ matchedAddress, addressComponents, coordinates }) => {
+    const matchedStreet = matchedAddress?.split(",")[0]?.trim();
+    const from = Number(addressComponents?.fromAddress);
+    const to = Number(addressComponents?.toAddress);
+    // Census locates a number along a street segment using its address range.
+    return matchedStreet && normalizeStreet(matchedStreet) === normalizeStreet(street) &&
+      addressComponents?.city?.toUpperCase() === city.toUpperCase() &&
+      addressComponents.state === state && addressComponents.zip === zip5 &&
+      /^\d+$/.test(addressComponents.fromAddress) && /^\d+$/.test(addressComponents.toAddress) &&
+      houseNumber >= Math.min(from, to) && houseNumber <= Math.max(from, to) &&
+      (from % 2 !== to % 2 || houseNumber % 2 === from % 2) &&
+      Number.isFinite(coordinates?.y) && Math.abs(coordinates.y) <= 90 &&
+      Number.isFinite(coordinates?.x) && Math.abs(coordinates.x) <= 180;
+  });
+  if (matchingAddresses.length !== 1) {
     throw new DeliveryQuoteError("No pudimos verificar esa dirección. Revisa el número, la calle, la ciudad, el estado y el ZIP.", 422);
   }
 
+  const [match] = matchingAddresses;
   return {
-    street: postal.addressLines[0],
-    city: postal.locality,
-    state: postal.administrativeArea,
-    zip: postal.postalCode,
-    formattedAddress: result.address.formattedAddress,
-    latitude,
-    longitude,
+    street: match.matchedAddress.split(",")[0].trim(),
+    city: match.addressComponents.city,
+    state,
+    zip: zip5,
+    formattedAddress: `${match.matchedAddress}, USA`,
+    latitude: match.coordinates.y,
+    longitude: match.coordinates.x,
   };
 }
 
@@ -261,7 +276,7 @@ export async function quoteUSDistanceDelivery(row: Record<string, unknown>, inpu
   }
 
   const address = await verifyUSDeliveryAddress(input);
-  const route = await getDrivingRoute({ latitude, longitude }, address);
+  const route = await getDrivingRoute({ latitude, longitude }, address, { osrmOnly: true });
   const tier = getDeliveryMileTier(route.distanceMeters, tiers);
   if (!tier) {
     throw new DeliveryQuoteError(
