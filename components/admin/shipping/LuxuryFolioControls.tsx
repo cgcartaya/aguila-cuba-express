@@ -56,7 +56,7 @@ const button = "min-h-11 rounded-lg border border-slate-300 bg-white px-3 py-2 f
 const card = "space-y-3 rounded-xl border border-slate-200 bg-white p-4 print:hidden";
 const eventLabels = {
   issued: "Emisión", edited: "Edición de conceptos", payment: "Abono registrado", refund: "Reembolso al cliente",
-  cancelled: "Cancelación", reopened: "Reapertura", document_edited: "Edición de la presentación", supplier_cost_changed: "Cambio de costo de proveedor",
+  cancelled: "Cancelación", reopened: "Reapertura", document_edited: "Edición de la presentación", supplier_cost_changed: "Cambio de costo de proveedor", supplier_payment_corrected: "Corrección de pago a proveedor",
   payment_edited: "Corrección de pago", supplier_changed: "Cambio de proveedor", service_cancelled: "Servicio cancelado con penalidad",
 };
 // Servicios que se pueden cancelar dejando una penalidad (vuelos, autos, hoteles…).

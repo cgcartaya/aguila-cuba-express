@@ -4,15 +4,17 @@ import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import type { Folio } from "./LuxuryInvoicePreview";
 import LuxuryOutflowFields, { emptyOutflow, financeButton, financeCents, financeField, financeMoney, financePanel, useLuxuryAccounts } from "./LuxuryOutflowFields";
+import SupplierPaymentCorrectionDialog, { type CorrectablePayment, type PaymentCorrection } from "./SupplierPaymentCorrectionDialog";
 
 type Cost = { line_key: string; cents: number; due_on?: string | null };
-type SupplierPayment = { id: string; line_key: string; cents: number; paid_on: string; method: string; reference?: string };
+type SupplierPayment = CorrectablePayment & { line_key: string };
 
 export default function LuxuryFolioSupplierCosts({ storeId, invoice, canEditCost }: {
   storeId: string; invoice: Folio; canEditCost: boolean;
 }) {
   const [version, setVersion] = useState(0);
-  const [data, setData] = useState<{ costs: Cost[]; payments: SupplierPayment[] } | null>(null);
+  const [data, setData] = useState<{ costs: Cost[]; payments: SupplierPayment[]; corrections: PaymentCorrection[] } | null>(null);
+  const [correcting, setCorrecting] = useState<SupplierPayment | null>(null);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<{ key: string; mode: "cost" | "payment" } | null>(null);
   const [costInput, setCostInput] = useState("");
@@ -29,16 +31,19 @@ export default function LuxuryFolioSupplierCosts({ storeId, invoice, canEditCost
     void Promise.all([
       supabase.from("luxury_folio_supplier_costs").select("line_key,cents,due_on")
         .eq("store_id", storeId).eq("folio_id", invoice.id).returns<Cost[]>(),
-      supabase.from("luxury_folio_supplier_payments").select("id,line_key,cents,paid_on,method,reference")
+      supabase.from("luxury_folio_supplier_payments").select("id,line_key,cents,paid_on,method,reference,account_id,settlement_id")
         .eq("store_id", storeId).eq("folio_id", invoice.id).order("paid_on", { ascending: false }).returns<SupplierPayment[]>(),
-    ]).then(([costs, payments]) => {
+      supabase.from("folio_supplier_payment_corrections").select("id,payment_ids,before,after,reason,occurred_at")
+        .eq("store_id", storeId).contains("folio_ids", [invoice.id]).order("occurred_at", { ascending: false }).returns<PaymentCorrection[]>(),
+    ]).then(([costs, payments, corrections]) => {
       if (!active) return;
       if (costs.error || payments.error) {
         setError(costs.error?.message || payments.error?.message || "No se pudieron cargar los costos.");
         return;
       }
       setError("");
-      setData({ costs: costs.data ?? [], payments: payments.data ?? [] });
+      // El historial de correcciones es informativo: si falla, los pagos se muestran igual.
+      setData({ costs: costs.data ?? [], payments: payments.data ?? [], corrections: corrections.error ? [] : corrections.data ?? [] });
     }, () => { if (active) setError("No se pudieron cargar los costos."); });
     return () => { active = false; };
   }, [storeId, invoice.id, invoice.revision, version]);
@@ -118,9 +123,22 @@ export default function LuxuryFolioSupplierCosts({ storeId, invoice, canEditCost
               </button>}
             </div>
           </div>
-          {payments.length > 0 && <ul className="space-y-1 text-slate-600">{payments.map(payment => <li key={payment.id}>
-            {payment.paid_on} · {payment.method} · {financeMoney(payment.cents)}{payment.reference && ` · Ref. ${payment.reference}`}
-          </li>)}</ul>}
+          {payments.length > 0 && <ul className="space-y-1 text-slate-600">{payments.map(payment => {
+            const account = accounts.find(item => item.id === payment.account_id);
+            const fixes = data.corrections.filter(item => item.payment_ids.includes(payment.id));
+            return <li key={payment.id} className="flex flex-wrap items-center justify-between gap-2">
+              <span>{payment.paid_on} · {payment.method}{account && ` · ${account.name}`} · {financeMoney(payment.cents)}
+                {payment.reference && ` · Ref. ${payment.reference}`}
+                {payment.settlement_id && <span className="ml-1 rounded bg-slate-100 px-1.5 text-xs font-bold">Liquidación</span>}
+                {fixes.length > 0 && <span className="ml-1 rounded bg-amber-50 px-1.5 text-xs font-bold text-amber-800"
+                  title={fixes.map(item => `${new Date(item.occurred_at).toLocaleString("es-US")}: ${item.before.method} → ${item.after.method} · ${item.reason}`).join("\n")}>
+                  Corregido</span>}
+              </span>
+              {!invoice.cancelled_at && <button type="button" className="rounded-lg border border-slate-300 px-2 py-1 text-xs font-bold"
+                disabled={busy} aria-label={`Editar pago de ${financeMoney(payment.cents)} del ${payment.paid_on}`}
+                onClick={() => { setFeedback(""); setCorrecting(payment); }}>Editar pago</button>}
+            </li>;
+          })}</ul>}
           {editing?.key === key && <form className="rounded-lg bg-slate-50 p-3" onSubmit={event => { event.preventDefault(); void save(); }}>
             <fieldset className="grid gap-2 sm:grid-cols-2" disabled={busy}>
               {editing.mode === "cost" ? <><label className="font-bold">Costo total de este concepto (USD)
@@ -142,5 +160,13 @@ export default function LuxuryFolioSupplierCosts({ storeId, invoice, canEditCost
         </div>;
       })}
     </>}
+    {correcting && <SupplierPaymentCorrectionDialog storeId={storeId} payment={correcting} accounts={accounts}
+      onClose={() => setCorrecting(null)}
+      onSaved={count => {
+        setCorrecting(null);
+        setFeedback(count > 1 ? `Forma de pago corregida en los ${count} pagos de la liquidación.` : "Forma de pago corregida.");
+        setData(null);
+        setVersion(value => value + 1);
+      }} />}
   </section>;
 }
