@@ -19,6 +19,7 @@ import {
 } from "@/lib/luxury/folio-document";
 import FolioServicesSettings from "./FolioServicesSettings";
 import LuxuryFolioSupplierCosts from "./LuxuryFolioSupplierCosts";
+import FolioShipmentWeightEditor from "./FolioShipmentWeightEditor";
 import CustomsCatalog from "./CustomsCatalog";
 import type { CustomsCatalogSelection } from "@/lib/shipping/agency-customs-pricing";
 import PhysicalProductsEditor from "./PhysicalProductsEditor";
@@ -1607,6 +1608,8 @@ export default function LuxuryInvoicePreview({
               <span className="ml-2 font-normal text-slate-600">{currency.format(line.gift ? 0 : line.unitPrice)} por unidad</span>
             </label> : !line.returningOffer && <p className="text-sm text-slate-600">{line.units} {line.unit} × {currency.format(line.gift ? 0 : line.kind === "discount" && line.invoiceDiscountBps ? line.cents / 100 : line.unitPrice)}</p>}
             <LinePriceDetail line={line} />
+            {line.kind === "shipment" && <FolioShipmentWeightEditor key={line.id} line={line} invoiceTotal={total}
+              paidCents={editing?.paid_cents} onChange={patch => updateLine(line.id, patch)} />}
             {folioLineDiscountAllowed(line.kind) && <details className="mt-2">
               <summary className="cursor-pointer text-sm font-semibold text-slate-700">
                 {line.kind === "product" || line.kind === "shipment" ? "Descuento u obsequio"
