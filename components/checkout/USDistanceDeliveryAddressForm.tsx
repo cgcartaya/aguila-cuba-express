@@ -116,6 +116,10 @@ export function USDistanceDeliveryAddressForm({ form, totals, storeId, showNotes
           <p>Distancia por carretera: {(form.delivery_distance_meters / METERS_PER_MILE).toFixed(2)} millas</p>
           <p>Delivery: ${totals.shippingCost.toFixed(2)}</p>
           <p>Compra mínima: ${totals.minimumOrder.toFixed(2)}</p>
+          <p className="text-xs text-slate-600">
+            Ruta de <a className="underline" href="https://project-osrm.org/">OSRM</a> con datos de{" "}
+            <a className="underline" href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>.
+          </p>
           {totals.missingAmount > 0 && <p className="font-bold">Te faltan ${totals.missingAmount.toFixed(2)} en productos.</p>}
         </div>
       )}

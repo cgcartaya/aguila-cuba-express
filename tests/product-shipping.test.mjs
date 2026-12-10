@@ -564,37 +564,28 @@ const mileSettings = {
   enabled_cuba: false,
 };
 const usAddress = { street: "200 E Flagler St", city: "Miami", state: "FL", zip: "33131" };
-const formattedAddress = "200 E Flagler St, Miami, FL 33131, USA";
+const formattedAddress = "200 E FLAGLER ST, MIAMI, FL, 33131, USA";
 
-function distanceHarness(distanceMeters, { valid = true } = {}) {
+function distanceHarness(distanceMeters, { valid = true, matchOverrides = {} } = {}) {
   const calls = [];
   const distanceDelivery = load("lib/checkout/distance-delivery.ts", {}, {
-    process: { env: { GOOGLE_MAPS_SERVER_API_KEY: "fixture" } },
+    process: { env: {} },
     AbortSignal,
-    fetch: async (url, options) => {
+    URLSearchParams,
+    fetch: async (url) => {
       calls.push(url);
-      if (url.startsWith("https://addressvalidation.googleapis.com/")) {
-        assert.deepEqual(JSON.parse(options.body).address, {
-          regionCode: "US",
-          addressLines: [usAddress.street],
-          locality: usAddress.city,
-          administrativeArea: usAddress.state,
-          postalCode: usAddress.zip,
+      if (url.startsWith("https://geocoding.geo.census.gov/")) {
+        assert.deepEqual(Object.fromEntries(new URL(url).searchParams), {
+          ...usAddress,
+          benchmark: "Public_AR_Current",
+          format: "json",
         });
-        return Response.json({ result: {
-          verdict: {
-            addressComplete: true,
-            validationGranularity: valid ? "PREMISE" : "ROUTE",
-            geocodeGranularity: valid ? "PREMISE" : "ROUTE",
-          },
-          address: {
-            formattedAddress,
-            postalAddress: { regionCode: "US", addressLines: [usAddress.street], locality: "Miami", administrativeArea: "FL", postalCode: "33131" },
-            addressComponents: ["street_number", "route"].map((componentType) =>
-              ({ componentType, confirmationLevel: "CONFIRMED" })),
-          },
-          geocode: { location: { latitude: 25.7744, longitude: -80.1906 } },
-        } });
+        return Response.json({ result: { addressMatches: valid ? [{
+          matchedAddress: "200 E FLAGLER ST, MIAMI, FL, 33131",
+          coordinates: { x: -80.1906, y: 25.7744 },
+          addressComponents: { city: "MIAMI", state: "FL", zip: "33131", fromAddress: "200", toAddress: "254" },
+          ...matchOverrides,
+        }] : [] } });
       }
       assert.match(url, /route\/v1\/driving\//);
       return Response.json({ code: "Ok", routes: [{ distance: distanceMeters, duration: 300 }] });
@@ -655,6 +646,19 @@ test("quote requires a verified street number and never falls back to a ZIP or c
   assert.equal(h.calls.length, 1);
 });
 
+test("Census matches with a substituted address or a conflicting range fail before routing", async () => {
+  for (const matchOverrides of [
+    { matchedAddress: "202 E FLAGLER ST, MIAMI, FL, 33131" },
+    { matchedAddress: "200 W FLAGLER ST, MIAMI, FL, 33131" },
+    { addressComponents: { city: "MIAMI", state: "FL", zip: "33131", fromAddress: "201", toAddress: "255" } },
+    { addressComponents: { city: "MIAMI", state: "FL", zip: "33132", fromAddress: "200", toAddress: "254" } },
+  ]) {
+    const h = distanceHarness(1200, { matchOverrides });
+    assert.equal((await h.quote()).status, 422);
+    assert.equal(h.calls.length, 1);
+  }
+});
+
 test("8 miles quotes $10 and an $8 shortfall; server blocks $42 before any write or reserve", async () => {
   const h = distanceHarness(8 * 1609.344);
   const quote = await (await h.quote()).json();
@@ -672,7 +676,7 @@ test("8 miles quotes $10 and an $8 shortfall; server blocks $42 before any write
   assert.match((await response.json()).message, /\$50.00.*\$8.00/);
   assert.deepEqual(h.writes, []);
   assert.deepEqual(h.rpcCalls, []);
-  assert.equal(h.calls.filter((url) => url.includes("validateAddress")).length, 2);
+  assert.equal(h.calls.filter((url) => url.includes("geocoder/locations/address")).length, 2);
 });
 
 test("exact minimum permits the order, uses the server fee and stores the verified US address", async () => {
@@ -701,7 +705,7 @@ test("exact minimum permits the order, uses the server fee and stores the verifi
   assert.equal(payload.delivery_latitude, 25.7744);
   assert.equal(payload.country, "Estados Unidos");
   assert.equal(payload.state, "FL");
-  assert.equal(payload.municipality, "Miami");
+  assert.equal(payload.municipality, "MIAMI");
   assert.match(payload.notes, /Apto 2/);
   assert.equal(h.writes.some(({ table }) => table === "delivery_address_catalog"), false);
 });
