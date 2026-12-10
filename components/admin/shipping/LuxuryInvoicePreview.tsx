@@ -952,6 +952,9 @@ export default function LuxuryInvoicePreview({
           <option value={tripId}>Viaje asignado (no disponible)</option>}
         {trips.map(trip => <option key={trip.id} value={trip.id}>{trip.trip_number} · {trip.name}</option>)}
       </select>
+      <span className="mt-1 block text-xs font-normal text-slate-600">
+        Los bultos compatibles pueden usar este viaje. Asigna los de otras modalidades desde Envíos.
+      </span>
     </label>
   );
 

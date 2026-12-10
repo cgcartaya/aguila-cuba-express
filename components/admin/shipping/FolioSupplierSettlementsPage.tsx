@@ -15,13 +15,19 @@ import AdminPageHeader from "@/components/admin/ui/AdminPageHeader";
 // folios del viaje, y aplica el pago de una vez. Si la factura real no coincide,
 // la diferencia queda como nota de crédito o débito.
 
-type Category = "air_misc" | "air_durable" | "air_electronics" | "sea";
+type Category = "air_misc" | "air_durable" | "air_electronics" | "sea" | "express" | "ground" | "other";
 type Charge = "lb" | "box" | "electronics" | "customs";
 const categoryLabels: Record<Category, string> = {
   air_misc: "CARGA AÉREA - MISCELÁNEA",
   air_durable: "CARGA AÉREA - DURADERO",
   air_electronics: "CARGA AÉREA - TELÉFONOS/TABLET/LAPTOP",
   sea: "CARGA MARÍTIMA - MISCELÁNEA Y DURADERO",
+  express: "CARGA EXPRESS",
+  ground: "CARGA TERRESTRE",
+  other: "OTRA MODALIDAD",
+};
+const modeLabels: Record<string, string> = {
+  air: "Aéreo", sea: "Marítimo", express: "Express", ground: "Terrestre", mixed: "Mixto", other: "Otro",
 };
 const chargeLabels: Record<Charge, string> = {
   lb: "Por libra", box: "Por caja", electronics: "Por equipo", customs: "Adicional de aduana",
@@ -33,12 +39,15 @@ type Statement = {
   groups: { category: Category; pieces: number; weightLb: number; missingWeight: number; cents: number;
     rows: { label: string; quantity: number; priceCents: number; cents: number }[] }[];
   lines: { folioId: string; folio: number; lineKey: string; customer: string; description: string; destination?: string;
-    province?: string | null; category: Category | null; weightLb: number; pieces: number; computedCents: number;
+    province?: string | null; packageNumber?: number | null; category: Category | null; weightLb: number; pieces: number; computedCents: number;
     targetCents: number; registeredCents: number | null; paidCents: number; gift: boolean; blocking: string[]; warnings: string[] }[];
+  transportMode?: string; pieces: number; weightLb: number; pendingCents: number;
+  inconsistencies: { folio: number; lineKey: string; description: string; packageNumber: number | null;
+    serviceMode: string | null; message: string; settled: boolean }[];
   computedCents: number; tariffCents: number; previouslyPaidCents: number; blockingCount: number;
   customsWithOwnCost: { folio: number; description: string }[];
   settlements: { id: string; paidOn: string; method: string; reference?: string | null; computedCents: number;
-    invoiceCents: number; noteCents: number; paidCents: number; noteReason?: string | null; lineCount: number }[];
+    invoiceCents: number; noteCents: number; paidCents: number; noteReason?: string | null; lineCount: number; folios?: number[] }[];
 };
 type Trip = { id: string; trip_number: number; name: string; transport_mode: string; status: string };
 type Provider = { id: string; name: string; active: boolean };
@@ -128,17 +137,18 @@ function Settlements({ storeId }: { storeId: string; agencyName?: string }) {
 
   const trip = trips.find(item => item.id === tripId);
   const provider = providers.find(item => item.id === providerId);
-  const statement = statementState && statementState.key === statementKey ? statementState.data : null;
+  const loadedStatement = statementState?.key === statementKey ? statementState.data : null;
+  const statement = loadedStatement?.transportMode ? loadedStatement : null;
 
   return <main className="mx-auto max-w-6xl space-y-4 p-4 pb-24 sm:p-6">
     <AdminPageHeader className="!mb-0" eyebrow="Facturación" title="Liquidación de proveedores por viaje"
       breadcrumbs={[{ label: "Finanzas", href: "/admin/facturacion/finanzas" }, { label: "Liquidaciones" }]}
-      description="El resumen se arma con los folios del viaje y las tarifas del proveedor, para compararlo con su factura y pagar de una vez." />
+      description="Consulta los bultos asignados al viaje y calcula el pago con las tarifas del proveedor." />
     {loading ? <p role="status">Cargando viajes y proveedores…</p> : <section className={financePanel + " grid gap-3 sm:grid-cols-2"}>
       <label className="text-sm font-bold">Viaje
         <select className={financeField} value={tripId} onChange={event => setTripId(event.target.value)}>
           <option value="">Selecciona un viaje</option>
-          {trips.map(item => <option key={item.id} value={item.id}>#{item.trip_number} · {item.name}</option>)}
+          {trips.map(item => <option key={item.id} value={item.id}>#{item.trip_number} · {item.name} · {modeLabels[item.transport_mode] ?? item.transport_mode}</option>)}
         </select>
       </label>
       <label className="text-sm font-bold">Proveedor
@@ -152,8 +162,11 @@ function Settlements({ storeId }: { storeId: string; agencyName?: string }) {
     </section>}
     {error && <p role="alert" className="text-red-700">{error}</p>}
     {loadingStatement && <p role="status">Armando el resumen…</p>}
+    {loadedStatement && !statement && <p role="alert" className="text-red-700">
+      La validación por modalidad no está disponible. Actualiza la migración de liquidaciones antes de continuar.
+    </p>}
     {statement && trip && provider && !loadingStatement && <>
-      <StatementView statement={statement} />
+      <StatementView statement={statement} trip={trip} provider={provider} />
       {statement.lines.length > 0 && <ApplyPayment key={`${tripId}-${providerId}-${statement.computedCents}-${version}`}
         storeId={storeId} trip={trip} provider={provider} statement={statement}
         onApplied={() => setVersion(value => value + 1)} />}
@@ -165,20 +178,55 @@ function Settlements({ storeId }: { storeId: string; agencyName?: string }) {
   </main>;
 }
 
-function StatementView({ statement }: { statement: Statement }) {
+function StatementView({ statement, trip, provider }: { statement: Statement; trip: Trip; provider: Provider }) {
   const blocking = statement.lines.filter(line => line.blocking.length);
   const missingWeight = statement.lines.filter(line => line.warnings.includes("Falta el peso real"));
   const differences = statement.lines.filter(line => line.registeredCents !== null && line.registeredCents !== line.computedCents);
-  if (!statement.lines.length) return <section className={financePanel}>
-    <p>No hay envíos de este proveedor pendientes de liquidar en el viaje.</p>
-    <p className="text-sm text-slate-600">Solo se incluyen los envíos de folios activos asociados al viaje y asignados a este proveedor.</p>
-  </section>;
+  const folios = Array.from(new Set(statement.lines.map(line => line.folio)));
+  const mode = statement.transportMode ?? trip.transport_mode;
+  const settledCents = statement.settlements.reduce((total, row) => total + row.paidCents, 0);
   return <section className="space-y-4">
+    <article className={financePanel}>
+      <h2 className="text-lg font-black text-[#061b3a]">Viaje #{trip.trip_number} · {trip.name}</h2>
+      <p className="text-sm font-semibold text-slate-600">{modeLabels[mode] ?? mode} · {provider.name}</p>
+      <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3 lg:grid-cols-6">
+        {[
+          ["Bultos", statement.pieces],
+          ["Peso total", `${quantityFormat.format(statement.weightLb)} lb`],
+          ["Costo por tarifa", financeMoney(statement.tariffCents)],
+          ["Abonos a bultos pendientes", financeMoney(statement.previouslyPaidCents)],
+          ["Saldo según tarifa", financeMoney(statement.pendingCents)],
+          ["Pagos de liquidaciones previas", financeMoney(settledCents)],
+        ].map(([label, value]) => <div key={label}>
+          <dt className="text-slate-600">{label}</dt><dd className="text-base font-black tabular-nums">{value}</dd>
+        </div>)}
+      </dl>
+      {folios.length > 0
+        ? <p className="text-sm"><strong>Folios incluidos</strong> · {folios.map(folioLabel).join(", ")}</p>
+        : <p className="text-sm">No hay bultos válidos pendientes de liquidar para este viaje y proveedor.</p>}
+    </article>
+    {(statement.inconsistencies ?? []).length > 0 && <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+      <p className="font-bold">Asignaciones que requieren revisión</p>
+      <p>Para bultos pendientes, verifica el manifiesto y corrige el viaje en Envíos antes de pagar. Para bultos ya liquidados, revisa el historial en Finanzas.</p>
+      <ul className="mt-2 list-disc space-y-1 pl-5">{statement.inconsistencies.map(line => <li key={line.lineKey}>
+        Folio {folioLabel(line.folio)}{line.packageNumber != null && ` · Bulto #${line.packageNumber}`} · {line.description}
+        {line.serviceMode && ` (${modeLabels[line.serviceMode] ?? line.serviceMode})`} · {line.message}
+        {line.settled && <strong> · Liquidado</strong>}
+      </li>)}</ul>
+    </div>}
     {statement.groups.map(group => <article key={group.category} className={financePanel}>
       <h2 className="text-lg font-black text-[#061b3a]">{categoryLabels[group.category]}</h2>
-      <p className="text-sm font-bold">PIECES/WEIGHT: {group.pieces}/{quantityFormat.format(group.weightLb)} LB
+      <p className="text-sm font-bold">{group.pieces} bultos · {quantityFormat.format(group.weightLb)} lb
         {group.missingWeight > 0 && <span className="ml-2 font-normal text-amber-800">({group.missingWeight} sin peso real registrado)</span>}
       </p>
+      <details className="text-sm">
+        <summary className="cursor-pointer font-semibold">Folios y servicios de la categoría</summary>
+        <ul className="mt-2 list-disc space-y-1 pl-5">
+          {statement.lines.filter(line => line.category === group.category).map(line => <li key={line.lineKey}>
+            Folio {folioLabel(line.folio)}{line.packageNumber != null && ` · Bulto #${line.packageNumber}`} · {line.description} · {financeMoney(line.computedCents)}
+          </li>)}
+        </ul>
+      </details>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[32rem] text-left text-sm">
           <thead className="bg-slate-50"><tr>
@@ -200,12 +248,8 @@ function StatementView({ statement }: { statement: Statement }) {
         </table>
       </div>
     </article>)}
-    <div className={financePanel + " flex flex-wrap items-baseline justify-between gap-2"}>
-      <p className="text-lg font-black">Total según tarifas del proveedor</p>
-      <p className="text-2xl font-black tabular-nums">{financeMoney(statement.tariffCents)}</p>
-    </div>
     {blocking.length > 0 && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
-      <p className="font-bold">Corrige estos envíos antes de pagar:</p>
+      <p className="font-bold">Envíos que requieren corrección antes de pagar</p>
       <ul className="list-disc pl-5">{blocking.map(line => <li key={line.lineKey}>
         Folio {folioLabel(line.folio)} · {line.description}: {line.blocking.join(", ")}
       </li>)}</ul>
@@ -216,9 +260,9 @@ function StatementView({ statement }: { statement: Statement }) {
     </p>}
     {statement.customsWithOwnCost.length > 0 && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
       Hay cargos aduanales con un costo de proveedor propio ({statement.customsWithOwnCost.map(item => `folio ${folioLabel(item.folio)}`).join(", ")}).
-      Los adicionales del resumen ya se suman al envío: revisa que no se paguen dos veces.
+      El resumen conserva estos cargos en su costo independiente.
     </p>}
-    <details className={financePanel}>
+    {statement.lines.length > 0 && <details className={financePanel}>
       <summary className="cursor-pointer font-bold">Detalle por envío ({statement.lines.length})
         {differences.length > 0 && <span className="ml-2 font-normal text-amber-800">· {differences.length} con costo registrado distinto a la tarifa</span>}
       </summary>
@@ -248,7 +292,7 @@ function StatementView({ statement }: { statement: Statement }) {
         </table>
       </div>
       <p className="mt-2 text-sm text-slate-600">Al aplicar el pago, el costo de cada envío se iguala a la tarifa del proveedor.</p>
-    </details>
+    </details>}
   </section>;
 }
 
@@ -282,7 +326,7 @@ function ApplyPayment({ storeId, trip, provider, statement, onApplied }: {
     const { error: cause } = await supabase.rpc("apply_checked_folio_supplier_settlement", {
       p_store: storeId, p_trip: trip.id, p_provider: provider.id, p_id: id.current,
       p_expected_lines: Object.fromEntries(statement.lines.map(line =>
-        [line.lineKey, [line.targetCents, line.paidCents]])),
+        [line.lineKey, [line.targetCents, line.paidCents, line.computedCents, line.weightLb, line.pieces, line.category]])),
       p_expected_cents: statement.computedCents, p_invoice_cents: invoiceCents, p_on: paidOn, p_method: method,
       p_reference: reference.trim() || null, p_note_reason: reason.trim() || null, p_account: accountId || null,
     });
@@ -296,7 +340,7 @@ function ApplyPayment({ storeId, trip, provider, statement, onApplied }: {
   return <section className={financePanel}>
     <h2 className="text-lg font-black text-[#061b3a]">Aplicar pago al proveedor</h2>
     <dl className="grid gap-2 text-sm sm:grid-cols-3">
-      <div><dt>Costo de los envíos (tarifa)</dt><dd className="text-lg font-black tabular-nums">{financeMoney(statement.computedCents)}</dd></div>
+      <div><dt>Costo aplicable de los envíos</dt><dd className="text-lg font-black tabular-nums">{financeMoney(statement.computedCents)}</dd></div>
       <div><dt>Ya pagado a estos envíos</dt><dd className="text-lg font-black tabular-nums">{financeMoney(statement.previouslyPaidCents)}</dd></div>
       <div><dt>A pagar ahora</dt><dd className="text-lg font-black tabular-nums">{financeMoney(Math.max(0, toPay))}</dd></div>
     </dl>
@@ -335,7 +379,7 @@ function ApplyPayment({ storeId, trip, provider, statement, onApplied }: {
           placeholder={note > 0 ? "Ej.: el proveedor cobró libras de más" : "Ej.: el proveedor descontó una caja"} />
       </label>}
       {toPay < 0 && <p className="text-sm text-red-700 sm:col-span-2">La factura no puede ser menor que lo ya pagado a estos envíos.</p>}
-      {blocked && <p className="text-sm text-red-700 sm:col-span-2">Corrige los envíos marcados en rojo antes de pagar.</p>}
+      {blocked && <p className="text-sm text-red-700 sm:col-span-2">Corrige las asignaciones, cargos o tarifas señalados en el resumen.</p>}
       {error && <p role="alert" className="text-sm text-red-700 sm:col-span-2">{error}</p>}
       <button className="min-h-11 rounded-xl bg-[#061b3a] px-4 py-2.5 font-bold text-white disabled:opacity-40 sm:col-span-2"
         disabled={busy || blocked || !Number.isFinite(invoiceCents) || toPay < 0 || (note !== 0 && !reason.trim())}>
@@ -367,7 +411,12 @@ function SettlementHistory({ storeId, statement, onVoided }: { storeId: string; 
         <tbody className="divide-y">{statement.settlements.map(row => <tr key={row.id}>
           <td className="px-3 py-2">{row.paidOn}</td>
           <td className="px-3 py-2">{[row.method, row.reference].filter(Boolean).join(" · ")}</td>
-          <td className="px-3 py-2 tabular-nums">{row.lineCount}</td>
+          <td className="px-3 py-2 tabular-nums">
+            {row.folios?.length ? <details>
+              <summary className="cursor-pointer">{row.lineCount} envíos</summary>
+              <p className="mt-1 text-xs">Folios · {row.folios.map(folioLabel).join(", ")}</p>
+            </details> : row.lineCount}
+          </td>
           <td className="px-3 py-2 tabular-nums">{financeMoney(row.computedCents)}</td>
           <td className="px-3 py-2 tabular-nums">{financeMoney(row.invoiceCents)}</td>
           <td className="px-3 py-2">{row.noteCents ? `${row.noteCents > 0 ? "Débito" : "Crédito"} ${financeMoney(Math.abs(row.noteCents))}${row.noteReason ? " · " + row.noteReason : ""}` : "—"}</td>
