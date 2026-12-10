@@ -2,7 +2,9 @@ import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import {
   calculateDistanceDeliveryFee,
+  DeliveryQuoteError,
   getDrivingRoute,
+  quoteUSDistanceDelivery,
   normalizeDistanceSettings,
   validCoordinate,
 } from "@/lib/checkout/distance-delivery";
@@ -15,17 +17,29 @@ export async function POST(request: Request) {
     const storeId = String(body.storeId || "").trim();
     const latitude = validCoordinate(body.latitude, -90, 90);
     const longitude = validCoordinate(body.longitude, -180, 180);
-    if (!storeId || latitude == null || longitude == null) {
+    if (!storeId) {
       return NextResponse.json({ error: "Selecciona una ubicación válida." }, { status: 400 });
     }
 
-    const { data: row } = await supabaseAdmin
+    const { data: row, error } = await supabaseAdmin
       .from("checkout_settings")
-      .select("delivery_address_mode,delivery_origin_address,delivery_origin_latitude,delivery_origin_longitude,distance_base_km,distance_base_fee,distance_additional_fee_per_km,max_delivery_distance_km")
+      .select("enabled_delivery,delivery_mile_tiers,delivery_address_mode,delivery_origin_address,delivery_origin_latitude,delivery_origin_longitude,distance_base_km,distance_base_fee,distance_additional_fee_per_km,max_delivery_distance_km")
       .eq("store_id", storeId)
       .maybeSingle();
+    if (error) return NextResponse.json({ error: "No se pudo consultar la configuración de entrega." }, { status: 503 });
     if (!row || row.delivery_address_mode !== "distance") {
       return NextResponse.json({ error: "Esta tienda no tiene habilitado el cálculo por distancia." }, { status: 409 });
+    }
+
+    if (row.delivery_mile_tiers != null) {
+      if (!row.enabled_delivery) {
+        return NextResponse.json({ error: "La entrega local no está habilitada." }, { status: 409 });
+      }
+      const quote = await quoteUSDistanceDelivery(row, body.address);
+      return NextResponse.json(quote, { headers: { "Cache-Control": "no-store" } });
+    }
+    if (latitude == null || longitude == null) {
+      return NextResponse.json({ error: "Selecciona una ubicación válida." }, { status: 400 });
     }
 
     const settings = normalizeDistanceSettings(row);
@@ -53,7 +67,10 @@ export async function POST(request: Request) {
       provider: route.provider,
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
-    console.error("delivery distance quote error", error);
+    if (error instanceof DeliveryQuoteError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    console.error("delivery distance quote error", error instanceof Error ? error.name : "unknown");
     return NextResponse.json({ error: error instanceof Error ? error.message : "No pudimos calcular el domicilio." }, { status: 502 });
   }
 }

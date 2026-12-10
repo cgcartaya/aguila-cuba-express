@@ -193,6 +193,13 @@ export default function CheckoutBuilderPage() {
       setError("Para cobrar por distancia debes indicar la latitud y longitud del punto de salida.");
       return;
     }
+    if (settings.delivery_address_mode === "distance" && settings.delivery_mile_tiers !== null &&
+      (!settings.delivery_origin_address.trim() ||
+        Math.abs(settings.delivery_origin_latitude ?? 91) > 90 ||
+        Math.abs(settings.delivery_origin_longitude ?? 181) > 180)) {
+      setError("Indica la dirección de salida y coordenadas válidas.");
+      return;
+    }
     setSaving(true);
     setMessage("");
     setError("");
@@ -342,9 +349,19 @@ export default function CheckoutBuilderPage() {
               <h2 className="text-xl font-bold text-[#0B1F4D]">Costo de delivery</h2>
               {settings.delivery_address_mode === "distance" ? (
                 <div className="mt-5 space-y-5">
-                  <div className="rounded-2xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
-                    El checkout calculará la ruta por carretera desde este punto. Los kilómetros adicionales se cobran proporcionalmente, incluyendo sus decimales.
-                  </div>
+                  <label className="block text-sm font-bold text-[#0B1F4D]">
+                    Modalidad de tarifa por carretera
+                    <select
+                      value={settings.delivery_mile_tiers === null ? "km" : "miles"}
+                      onChange={(event) => update("delivery_mile_tiers", event.target.value === "km"
+                        ? null
+                        : [{ upToMiles: 0, fee: 0, minimumOrder: 0 }])}
+                      className="mt-2 w-full rounded-2xl border border-slate-200 px-4 py-3"
+                    >
+                      <option value="km">Tarifa proporcional por kilómetro</option>
+                      <option value="miles">Tramos en millas (direcciones de EE. UU.)</option>
+                    </select>
+                  </label>
                   <label className="block text-sm font-bold text-[#0B1F4D]">
                     Dirección de salida del restaurante
                     <input
@@ -357,14 +374,49 @@ export default function CheckoutBuilderPage() {
                   <div className="grid gap-4 md:grid-cols-2">
                     <NumberSetting label="Latitud de salida" value={settings.delivery_origin_latitude} step="0.000001" onChange={(value) => update("delivery_origin_latitude", value)} />
                     <NumberSetting label="Longitud de salida" value={settings.delivery_origin_longitude} step="0.000001" onChange={(value) => update("delivery_origin_longitude", value)} />
-                    <NumberSetting label="Kilómetros incluidos" value={settings.distance_base_km} step="0.1" min={0} onChange={(value) => update("distance_base_km", value || 0)} />
-                    <NumberSetting label="Precio de los kilómetros incluidos" value={settings.distance_base_fee} step="0.01" min={0} onChange={(value) => update("distance_base_fee", value || 0)} />
-                    <NumberSetting label="Precio por km adicional" value={settings.distance_additional_fee_per_km} step="0.01" min={0} onChange={(value) => update("distance_additional_fee_per_km", value || 0)} />
-                    <NumberSetting label="Distancia máxima (vacío = sin límite)" value={settings.max_delivery_distance_km} step="0.1" min={0} onChange={(value) => update("max_delivery_distance_km", value)} />
                   </div>
-                  <div className="rounded-2xl bg-slate-50 p-4 text-sm text-slate-700">
-                    Ejemplo con la configuración actual: 1.2 km = <strong>{(settings.distance_base_fee + Math.max(0, 1.2 - settings.distance_base_km) * settings.distance_additional_fee_per_km).toFixed(2)}</strong>
-                  </div>
+                  {settings.delivery_mile_tiers !== null ? (
+                    <div className="space-y-3">
+                      <p className="text-sm text-slate-600">Ordena los tramos de menor a mayor. Cada límite incluye la distancia indicada.</p>
+                      {settings.delivery_mile_tiers.map((tier, index, tiers) => (
+                        <fieldset key={index} className="grid gap-3 rounded-2xl border border-slate-200 p-4 sm:grid-cols-2 lg:grid-cols-3">
+                          <legend className="px-2 text-sm font-bold">Tramo {index + 1}</legend>
+                          {([
+                            ["upToMiles", "Hasta (millas)", "any"],
+                            ["fee", "Delivery (USD)", "0.01"],
+                            ["minimumOrder", "Compra mínima (USD)", "0.01"],
+                          ] as const).map(([key, label, step]) => (
+                            <NumberSetting key={key} label={label} value={key === "upToMiles" && tier[key] === 0 ? null : tier[key]}
+                              min={0} step={step} onChange={(value) =>
+                                update("delivery_mile_tiers", tiers.map((row, i) => i === index ? { ...row, [key]: value ?? 0 } : row))
+                              } />
+                          ))}
+                          <button type="button" disabled={tiers.length === 1} className="min-h-11 justify-self-start text-sm font-bold text-red-700 disabled:opacity-50"
+                            onClick={() => update("delivery_mile_tiers", tiers.filter((_, i) => i !== index))}>
+                            Eliminar tramo
+                          </button>
+                        </fieldset>
+                      ))}
+                      <button type="button" className="min-h-11 text-sm font-bold text-blue-700"
+                        onClick={() => update("delivery_mile_tiers", [
+                          ...(settings.delivery_mile_tiers ?? []), { upToMiles: 0, fee: 0, minimumOrder: 0 },
+                        ])}>
+                        Agregar tramo
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="grid gap-4 md:grid-cols-2">
+                        <NumberSetting label="Kilómetros incluidos" value={settings.distance_base_km} step="0.1" min={0} onChange={(value) => update("distance_base_km", value || 0)} />
+                        <NumberSetting label="Precio de los kilómetros incluidos" value={settings.distance_base_fee} step="0.01" min={0} onChange={(value) => update("distance_base_fee", value || 0)} />
+                        <NumberSetting label="Precio por km adicional" value={settings.distance_additional_fee_per_km} step="0.01" min={0} onChange={(value) => update("distance_additional_fee_per_km", value || 0)} />
+                        <NumberSetting label="Distancia máxima (vacío = sin límite)" value={settings.max_delivery_distance_km} step="0.1" min={0} onChange={(value) => update("max_delivery_distance_km", value)} />
+                      </div>
+                      <div className="rounded-2xl bg-slate-50 p-4 text-sm text-slate-700">
+                        Ejemplo con la configuración actual: 1.2 km = <strong>{(settings.distance_base_fee + Math.max(0, 1.2 - settings.distance_base_km) * settings.distance_additional_fee_per_km).toFixed(2)}</strong>
+                      </div>
+                    </>
+                  )}
                 </div>
               ) : (
                 <>
@@ -495,7 +547,9 @@ function CheckoutPreview({ settings }: { settings: CheckoutSettings }) {
             fields={(activeMethod.key === "cuba" ? settings.cuba_address_mode : settings.delivery_address_mode) === "zones"
               ? ["Provincia", "Municipio", "Zona", "Dirección"]
               : activeMethod.key === "delivery" && settings.delivery_address_mode === "distance"
-                ? ["Buscar dirección", "Confirmar en el mapa", "Distancia y tarifa"]
+                ? settings.delivery_mile_tiers !== null
+                  ? ["Número y calle", "Ciudad", "Estado", "ZIP", "Distancia, tarifa y compra mínima"]
+                  : ["Buscar dirección", "Confirmar en el mapa", "Distancia y tarifa"]
                 : ["Dirección", "Ciudad", "Referencia"]}
           />
         )}

@@ -1,3 +1,5 @@
+import type { DeliveryMileTier } from "./distance-delivery";
+
 export type CheckoutMethod = "delivery" | "cuba" | "pickup";
 export type CheckoutAddressMode = "free" | "zones" | "distance";
 
@@ -27,6 +29,7 @@ export type CheckoutSettings = {
   delivery_origin_address: string;
   delivery_origin_latitude: number | null;
   delivery_origin_longitude: number | null;
+  delivery_mile_tiers: DeliveryMileTier[] | null;
   distance_base_km: number;
   distance_base_fee: number;
   distance_additional_fee_per_km: number;
@@ -62,6 +65,7 @@ export function createDefaultCheckoutSettings(storeId: string): CheckoutSettings
     delivery_origin_address: "",
     delivery_origin_latitude: null,
     delivery_origin_longitude: null,
+    delivery_mile_tiers: null,
     distance_base_km: 1,
     distance_base_fee: 200,
     distance_additional_fee_per_km: 100,

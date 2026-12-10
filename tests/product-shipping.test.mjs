@@ -4,7 +4,7 @@ import fs from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
 import { PGlite } from "@electric-sql/pglite";
-function load(path, deps = {}) {
+function load(path, deps = {}, globals = {}) {
   const module = { exports: {} };
   vm.runInNewContext(
     ts.transpileModule(fs.readFileSync(path, "utf8"), {
@@ -22,11 +22,16 @@ function load(path, deps = {}) {
       },
       console,
       Error,
+      ...globals,
     },
   );
   return module.exports;
 }
 const weight = load("lib/shipping/product-weight.ts");
+const xpress = load("lib/shipping/xpress-checkout.ts");
+const wfDelivery = load("lib/checkout/wfcargo-delivery.ts", {
+  "./cuba-provinces": load("lib/checkout/cuba-provinces.ts"),
+});
 const pricing = load("lib/storefront/product-quantity-pricing.ts");
 const baseRate = {
   id: "rate-a",
@@ -150,6 +155,7 @@ function api(data) {
     "server-only": {},
     "@/lib/supabase-admin": { supabaseAdmin: db },
     "./product-weight": weight,
+    "./xpress-checkout": xpress,
     "./alvarez-policy": {
       ALVAREZ_STORE_ID: "alvarez",
       alvarezShippingPolicy: () => ({ minimumWeight: 5 }),
@@ -297,7 +303,7 @@ test("migration preserves old products and enforces units and positive weights i
     await db.close();
   }
 });
-function orderHarness({ shipping = true } = {}) {
+function orderHarness({ shipping = true, distanceDelivery = {} } = {}) {
   const data = fixture();
   data.stores[0] = {
     ...data.stores[0],
@@ -343,8 +349,12 @@ function orderHarness({ shipping = true } = {}) {
     },
   ];
   const writes = [];
+  const rpcCalls = [];
   const db = {
-    rpc: async () => ({ data: { success: true }, error: null }),
+    rpc: async (name) => {
+      rpcCalls.push(name);
+      return { data: { success: true }, error: null };
+    },
     from(table) {
       let filters = [],
         op = "select",
@@ -354,7 +364,7 @@ function orderHarness({ shipping = true } = {}) {
           writes.push({ table, payload });
           return {
             data:
-              table === "orders"
+              table === "orders" || table === "menu_orders"
                 ? { id: "order-id", order_number: "123" }
                 : payload,
             error: null,
@@ -415,6 +425,7 @@ function orderHarness({ shipping = true } = {}) {
     "server-only": {},
     "@/lib/supabase-admin": { supabaseAdmin: db },
     "./product-weight": weight,
+    "./xpress-checkout": xpress,
     "./alvarez-policy": {
       ALVAREZ_STORE_ID: "alvarez",
       alvarezShippingPolicy: () => ({ minimumWeight: 5 }),
@@ -434,13 +445,17 @@ function orderHarness({ shipping = true } = {}) {
       }),
     },
     "@/lib/shipping/cart-shipping": cartApi,
+    "@/lib/shipping/product-weight": weight,
+    "@/lib/shipping/xpress-checkout": xpress,
+    "@/lib/checkout/wfcargo-delivery": wfDelivery,
+    "@/lib/lym/checkout": {},
     "@/lib/storefront/product-quantity-pricing": pricing,
     "@/lib/notifications/order-notification": {
       sendNewOrderNotification: async (notification) => notifications.push(notification),
     },
     "@/lib/notifications/customer-order-email": {},
     "@/lib/config/features": { getPlatformOrderFixedFee: () => 0.5 },
-    "@/lib/checkout/distance-delivery": {},
+    "@/lib/checkout/distance-delivery": distanceDelivery,
   });
   const body = {
     storeId: "a",
@@ -465,12 +480,14 @@ function orderHarness({ shipping = true } = {}) {
     writes,
     deferred,
     notifications,
-    post: () =>
+    rpcCalls,
+    db,
+    post: (overrides = {}) =>
       route.POST(
         new Request("https://store.test/api/checkout/create-order", {
           method: "POST",
           headers: { host: "store.test", "Content-Type": "application/json" },
-          body: JSON.stringify(body),
+          body: JSON.stringify({ ...body, ...overrides }),
         }),
       ),
   };
@@ -532,4 +549,254 @@ test("missing shipping weight aborts before creating an order or reserving stock
   assert.equal(response.status, 422);
   assert.match((await response.json()).message, /peso/);
   assert.equal(h.writes.length, 0);
+});
+
+const activationSql = fs.readFileSync(
+  "supabase/activations/20261210220100_el_corral_criollo_delivery_mile_tiers.sql", "utf8",
+);
+const mileTiers = JSON.parse(activationSql.match(/'(\[\s*\{[\s\S]+?\])'::jsonb/)[1]);
+const mileSettings = {
+  delivery_address_mode: "distance",
+  delivery_mile_tiers: mileTiers,
+  delivery_origin_latitude: 25.860526833774,
+  delivery_origin_longitude: -80.266590537238,
+  enabled_delivery: true,
+  enabled_cuba: false,
+};
+const usAddress = { street: "200 E Flagler St", city: "Miami", state: "FL", zip: "33131" };
+const formattedAddress = "200 E Flagler St, Miami, FL 33131, USA";
+
+function distanceHarness(distanceMeters, { valid = true } = {}) {
+  const calls = [];
+  const distanceDelivery = load("lib/checkout/distance-delivery.ts", {}, {
+    process: { env: { GOOGLE_MAPS_SERVER_API_KEY: "fixture" } },
+    AbortSignal,
+    fetch: async (url, options) => {
+      calls.push(url);
+      if (url.startsWith("https://addressvalidation.googleapis.com/")) {
+        assert.deepEqual(JSON.parse(options.body).address, {
+          regionCode: "US",
+          addressLines: [usAddress.street],
+          locality: usAddress.city,
+          administrativeArea: usAddress.state,
+          postalCode: usAddress.zip,
+        });
+        return Response.json({ result: {
+          verdict: {
+            addressComplete: true,
+            validationGranularity: valid ? "PREMISE" : "ROUTE",
+            geocodeGranularity: valid ? "PREMISE" : "ROUTE",
+          },
+          address: {
+            formattedAddress,
+            postalAddress: { regionCode: "US", addressLines: [usAddress.street], locality: "Miami", administrativeArea: "FL", postalCode: "33131" },
+            addressComponents: ["street_number", "route"].map((componentType) =>
+              ({ componentType, confirmationLevel: "CONFIRMED" })),
+          },
+          geocode: { location: { latitude: 25.7744, longitude: -80.1906 } },
+        } });
+      }
+      assert.match(url, /route\/v1\/driving\//);
+      return Response.json({ code: "Ok", routes: [{ distance: distanceMeters, duration: 300 }] });
+    },
+  });
+  const harness = orderHarness({ shipping: false, distanceDelivery });
+  Object.assign(harness.data.checkout_settings[0], mileSettings);
+  const quote = load("app/api/checkout/delivery-distance/quote/route.ts", {
+    "next/server": { NextResponse: { json: Response.json } },
+    "@/lib/supabase-admin": { supabaseAdmin: harness.db },
+    "@/lib/checkout/distance-delivery": distanceDelivery,
+  });
+  return {
+    ...harness,
+    calls,
+    distanceDelivery,
+    quote: (body = { address: usAddress }) => quote.POST(new Request("https://store.test/quote", {
+      method: "POST",
+      body: JSON.stringify({ storeId: "a", ...body }),
+    })),
+  };
+}
+
+test("mile tiers use inclusive limits and unrounded road distances", async () => {
+  const { distanceDelivery } = distanceHarness(0);
+  assert.equal(distanceDelivery.validDeliveryMileTiers(mileTiers), true);
+  assert.equal(distanceDelivery.validDeliveryMileTiers([...mileTiers].reverse()), false);
+  assert.equal(distanceDelivery.validDeliveryMileTiers([{ upToMiles: 5, fee: -1, minimumOrder: 20 }]), false);
+  const specs = [[5, 5, 20], [10, 10, 50], [15, 15, 100], [20, 20, 150], [30, 30, 200]];
+  for (const [index, [limit, fee, minimum]] of specs.entries()) {
+    const lowerLimit = index === 0 ? 0 : specs[index - 1][0];
+    for (const distance of [((limit + lowerLimit) / 2) * 1609.344, limit * 1609.344]) {
+      const response = await distanceHarness(distance).quote();
+      assert.equal(response.status, 200);
+      const quote = await response.json();
+      assert.equal(quote.distanceMeters, distance);
+      assert.equal(quote.fee, fee);
+      assert.equal(quote.minimumOrder, minimum);
+    }
+    const response = await distanceHarness(limit * 1609.344 + 0.01).quote();
+    if (index < specs.length - 1) {
+      assert.equal(response.status, 200);
+      assert.equal((await response.json()).fee, specs[index + 1][1]);
+    } else {
+      assert.equal(response.status, 422);
+      assert.match((await response.json()).error, /fuera de cobertura.*30 millas/i);
+    }
+  }
+});
+
+test("quote requires a verified street number and never falls back to a ZIP or client coordinates", async () => {
+  const h = distanceHarness(1200, { valid: false });
+  const incomplete = await h.quote({ address: { ...usAddress, street: "E Flagler St" }, latitude: 1, longitude: 2 });
+  assert.equal(incomplete.status, 422);
+  assert.equal(h.calls.length, 0);
+  const unverified = await h.quote();
+  assert.equal(unverified.status, 422);
+  assert.equal(h.calls.length, 1);
+});
+
+test("8 miles quotes $10 and an $8 shortfall; server blocks $42 before any write or reserve", async () => {
+  const h = distanceHarness(8 * 1609.344);
+  const quote = await (await h.quote()).json();
+  assert.equal(quote.fee, 10);
+  assert.equal(quote.minimumOrder, 50);
+  assert.equal(h.distanceDelivery.deliveryMinimumShortfall(42, quote.minimumOrder), 8);
+  Object.assign(h.data.products[0], { price: 42, minimum_order_exempt: true });
+  const response = await h.post({
+    method: "delivery",
+    intendedPaymentMethod: "card",
+    items: [{ ...item("p"), price: 80 }],
+    form: { us_delivery_address: usAddress, delivery_quoted_fee: 0, delivery_distance_meters: 1 },
+  });
+  assert.equal(response.status, 422);
+  assert.match((await response.json()).message, /\$50.00.*\$8.00/);
+  assert.deepEqual(h.writes, []);
+  assert.deepEqual(h.rpcCalls, []);
+  assert.equal(h.calls.filter((url) => url.includes("validateAddress")).length, 2);
+});
+
+test("exact minimum permits the order, uses the server fee and stores the verified US address", async () => {
+  const h = distanceHarness(8 * 1609.344);
+  h.data.products[0].price = 50;
+  const response = await h.post({
+    method: "delivery",
+    items: [item("p")],
+    form: {
+      us_delivery_address: usAddress,
+      city: "Ignore me",
+      exact_address: "Ignore me",
+      delivery_formatted_address: "Ignore me",
+      delivery_latitude: 1,
+      delivery_longitude: 2,
+      reference: "Apto 2",
+    },
+  });
+  assert.equal(response.status, 200, JSON.stringify(await response.clone().json()));
+  const { payload } = h.writes.find(({ table }) => table === "orders");
+  assert.equal(payload.subtotal, 50);
+  assert.equal(payload.delivery_fee, 10);
+  assert.equal(payload.total, 60);
+  assert.equal(payload.exact_address, formattedAddress);
+  assert.equal(payload.delivery_formatted_address, formattedAddress);
+  assert.equal(payload.delivery_latitude, 25.7744);
+  assert.equal(payload.country, "Estados Unidos");
+  assert.equal(payload.state, "FL");
+  assert.equal(payload.municipality, "Miami");
+  assert.match(payload.notes, /Apto 2/);
+  assert.equal(h.writes.some(({ table }) => table === "delivery_address_catalog"), false);
+});
+
+test("server rejects invalid addresses, out-of-coverage addresses and disabled method overrides without mutations", async () => {
+  for (const [distance, valid, method, pattern] of [
+    [8 * 1609.344, false, "delivery", /verificar esa dirección/],
+    [30 * 1609.344 + 0.01, true, "delivery", /fuera de cobertura/],
+    [8 * 1609.344, true, "cuba", /método de entrega habilitado/],
+  ]) {
+    const h = distanceHarness(distance, { valid });
+    const response = await h.post({ method, items: [item("p")], form: { us_delivery_address: usAddress } });
+    assert.equal(response.status, 422);
+    assert.match((await response.json()).message, pattern);
+    assert.deepEqual(h.writes, []);
+    assert.deepEqual(h.rpcCalls, []);
+  }
+});
+
+test("JotaJota's proportional quote still bills the fraction of the additional kilometer", async () => {
+  const h = distanceHarness(1200);
+  Object.assign(h.data.checkout_settings[0], {
+    delivery_mile_tiers: null,
+    distance_base_km: 1,
+    distance_base_fee: 200,
+    distance_additional_fee_per_km: 100,
+    max_delivery_distance_km: 10,
+  });
+  const quote = await h.quote({ latitude: 22.15, longitude: -80.44 });
+  assert.equal(quote.status, 200);
+  assert.equal((await quote.json()).fee, 220);
+  assert.equal(h.calls.length, 1);
+
+  const menuItem = { id: "dish", store_id: "a", name: "Plato", price: 500, stock: null, is_active: true };
+  h.data.menu_items = [menuItem];
+  const { createMenuOrder } = load("lib/services/menu-orders-public.ts", {
+    "@/lib/supabase-admin": { supabaseAdmin: h.db },
+    "@/lib/services/stores": { getStoreBySlug: async () => ({ id: "a", slug: "jotajota", module_menu_enabled: true, is_active: true }) },
+    "@/lib/restaurant/server": {},
+    "@/lib/restaurant/section": {},
+    "@/lib/services/menu-availability-public": {
+      getMenuAvailabilityMap: async () => ({}),
+      getMenuChannelAvailabilityMap: async () => ({ dish: { delivery: true } }),
+    },
+    "@/lib/notifications/menu-order-email": {},
+    "@/lib/checkout/distance-delivery": h.distanceDelivery,
+  });
+  const order = await createMenuOrder({
+    storeSlug: "jotajota",
+    orderType: "delivery",
+    deliveryAddress: "Dirección de prueba",
+    deliveryLatitude: 22.15,
+    deliveryLongitude: -80.44,
+    customerName: "Cliente",
+    customerPhone: "55555555",
+    lines: [{ menu_item_id: "dish", quantity: 1, selected_options: [] }],
+  });
+  assert.equal(order.ok, true, JSON.stringify(order));
+  assert.equal(h.writes.find(({ table }) => table === "menu_orders").payload.delivery_fee, 220);
+});
+
+test("schema migration preserves proportional settings and separate activation updates only El Corral Criollo", async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`
+      create table stores (
+        id int primary key, slug text unique, is_active boolean, module_store_enabled boolean,
+        storefront_order_request_mode boolean, checkout_boxes_and_combos boolean, checkout_fresh_express boolean
+      );
+      create table checkout_settings (
+        store_id int primary key references stores, enabled_delivery boolean, enabled_cuba boolean,
+        enabled_pickup boolean, default_method text, delivery_address_mode text, show_delivery_price boolean,
+        delivery_origin_address text, delivery_origin_latitude numeric, delivery_origin_longitude numeric,
+        distance_base_fee numeric, updated_at timestamptz
+      );
+      insert into stores values
+        (1, 'el-corral-criollo', true, true, false, false, false),
+        (2, 'jotajota', true, true, false, false, false);
+      insert into checkout_settings (store_id, delivery_address_mode, distance_base_fee) values (1, 'free', 0), (2, 'distance', 200);
+    `);
+    await db.exec(fs.readFileSync("supabase/migrations/20261210220000_checkout_delivery_mile_tiers.sql", "utf8"));
+    assert.deepEqual((await db.query("select store_id from checkout_settings where delivery_mile_tiers is not null")).rows, []);
+    await db.exec(activationSql);
+    await db.exec(activationSql);
+    const { rows: [corral, jota] } = await db.query("select * from checkout_settings order by store_id");
+    assert.deepEqual(corral.delivery_mile_tiers, mileTiers);
+    assert.equal(corral.default_method, "delivery");
+    assert.equal(corral.enabled_delivery, true);
+    assert.equal(corral.enabled_cuba, false);
+    assert.equal(corral.enabled_pickup, false);
+    assert.equal(corral.delivery_origin_address, "4165 E 8th Ave, Hialeah, FL 33013");
+    assert.equal(jota.delivery_mile_tiers, null);
+    assert.equal(jota.distance_base_fee, "200");
+    assert.equal(jota.delivery_address_mode, "distance");
+  } finally {
+    await db.close();
+  }
 });
