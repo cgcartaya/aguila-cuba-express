@@ -37,16 +37,16 @@ type Props = {
 const SLOTS: Array<{ placement: BannerPlacement; className: string; tall: boolean }> = [
   { placement: "mosaic_1", className: "md:row-span-2", tall: true },
   { placement: "mosaic_2", className: "", tall: false },
+  { placement: "mosaic_3", className: "md:order-last", tall: false },
   { placement: "mosaic_4", className: "md:row-span-2", tall: true },
-  { placement: "mosaic_3", className: "", tall: false },
 ];
 
 export default function BannerMosaic({ banners, fallbacks, primaryColor, secondaryColor, resolveHref }: Props) {
   const tones = [
     { bg: getStoreDarkColor(primaryColor), fg: "#ffffff" },
     { bg: primaryColor || "#061b3a", fg: getReadableTextColor(primaryColor) },
-    { bg: secondaryColor || "#2d6cff", fg: getReadableTextColor(secondaryColor) },
     { bg: "#f1f5f9", fg: "#0f172a" },
+    { bg: secondaryColor || "#2d6cff", fg: getReadableTextColor(secondaryColor) },
   ];
 
   let fallbackIndex = 0;
@@ -62,33 +62,22 @@ export default function BannerMosaic({ banners, fallbacks, primaryColor, seconda
   return (
     <section
       aria-label="Promociones"
-      className="grid grid-cols-1 gap-3 md:grid-cols-3 md:grid-rows-[190px_190px] md:gap-4"
+      className="grid grid-cols-1 gap-2 md:grid-cols-3 md:grid-rows-[190px_190px] md:gap-4"
     >
       {tiles.map(({ slot, banner, fallback, tone }) =>
         banner ? (
           <Link
             key={slot.placement}
             href={resolveHref(banner.button_link)}
-            className={`relative block overflow-hidden rounded-xl bg-slate-100 ${slot.className}`}
+            className={`relative block overflow-hidden rounded-xl bg-slate-100 md:aspect-auto ${slot.className} ${slot.tall ? "aspect-[6/5]" : "aspect-[5/2]"}`}
           >
-            {/* Celular: una por fila, imagen completa sin recortar (como Supermarket23). */}
             <Image
               src={banner.image_url || ""}
               alt={banner.title || "Promoción"}
-              width={660}
-              height={slot.tall ? 790 : 380}
-              unoptimized
-              sizes="100vw"
-              className="block h-auto w-full md:hidden"
-            />
-            {/* Computadora: llena su espacio del mosaico. */}
-            <Image
-              src={banner.image_url || ""}
-              alt=""
               fill
               unoptimized
-              sizes="400px"
-              className="hidden object-cover transition-transform duration-500 hover:scale-[1.02] md:block"
+              sizes="(min-width: 768px) 400px, 100vw"
+              className="object-cover object-top transition-transform duration-500 md:object-center md:hover:scale-[1.02]"
             />
           </Link>
         ) : fallback ? (
