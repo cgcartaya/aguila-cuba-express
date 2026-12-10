@@ -38,7 +38,7 @@ const SLOTS: Array<{ placement: BannerPlacement; className: string; tall: boolea
   { placement: "mosaic_1", className: "md:row-span-2", tall: true },
   { placement: "mosaic_2", className: "", tall: false },
   { placement: "mosaic_3", className: "md:order-last", tall: false },
-  { placement: "mosaic_4", className: "md:row-span-2", tall: true },
+  { placement: "mosaic_4", className: "max-md:hidden md:row-span-2", tall: true },
 ];
 
 export default function BannerMosaic({ banners, fallbacks, primaryColor, secondaryColor, resolveHref }: Props) {
