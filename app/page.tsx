@@ -10,6 +10,8 @@ import { isLuxuryHost } from '@/lib/luxury/hosts';
 import LuxuryLanding from "@/components/landing/luxury/LuxuryLanding";
 import { buildLuxuryMetadata } from "@/components/landing/luxury/metadata";
 import { headers } from "next/headers";
+import Link from "next/link";
+import { organizationData, serializeStructuredData } from "@/lib/saas/structured-data";
 
 import { buildLandingMetadata, landingProfiles } from "@/components/landing/metadata";
 import { buildWfCargoMetadata } from "@/components/landing/wfcargo/metadata";
@@ -29,6 +31,9 @@ import { isReservasModuleEnabled } from "@/lib/services/reservas";
 import {
   buildPerlaMetadata,
   getStorePublicBaseUrl,
+  getStorefrontCanonicalUrl,
+  PLATFORM_ORIGIN,
+  readSeoHost,
   normalizeStoreHost,
   resolveStoreByHost,
   resolveStoreBySlug,
@@ -139,10 +144,9 @@ function resolveLanding(host: string): LandingType {
 
 async function getCurrentHost() {
   const requestHeaders = await headers();
-  const forwardedHost = requestHeaders.get("x-forwarded-host");
-  const host = forwardedHost || requestHeaders.get("host");
+  const host = requestHeaders.get("host");
 
-  return normalizeHost(host);
+  return readSeoHost(host);
 }
 
 async function getCurrentLanding(): Promise<LandingType> {
@@ -175,21 +179,23 @@ export async function generateMetadata({ searchParams }: HomeProps): Promise<Met
   if (landing !== "perla") {
     const profile = landingProfiles[landing];
     const landingStore = store || await resolveStoreBySlug(profile.slug);
-    const canonicalUrl = landing === "alvarez" && store?.slug === "alvarez-travel"
-      ? getStorePublicBaseUrl(store)
-      : `https://${host}`;
+    if (!landingStore) return { title: profile.title, robots: { index: false, follow: true } };
+    const canonicalUrl = getStorePublicBaseUrl(landingStore);
     return buildLandingMetadata(canonicalUrl, profile, landingStore);
   }
 
   if (store) {
-    return buildLandingMetadata(`https://${host}`, {
+    return buildLandingMetadata(getStorePublicBaseUrl(store), {
       name: store.name,
       title: `${store.name} | Tienda online`,
       description: `Compra productos disponibles en ${store.name}.`,
     }, store);
   }
 
-  return buildPerlaMetadata();
+  const metadata = buildPerlaMetadata();
+  return host === PLATFORM_DOMAIN || host === `www.${PLATFORM_DOMAIN}`
+    ? metadata
+    : { ...metadata, robots: { index: false, follow: true } };
 }
 
 type HomeProps = { searchParams: Promise<{ lang?: string | string[] }> };
@@ -298,11 +304,28 @@ async function LandingContent({ searchParams }: HomeProps) {
 export default async function HomePage({ searchParams }: HomeProps) {
   const host = (await headers()).get("host") || "";
   const store = await resolveStoreByHost(host);
+  const landing = resolveLanding(host);
+  const organization = store && landing !== "deparis"
+    ? organizationData(store.name, getStorePublicBaseUrl(store), store.logo_url)
+    : !store && (host === PLATFORM_DOMAIN || host === `www.${PLATFORM_DOMAIN}`)
+      ? organizationData("Perla Marketplace", PLATFORM_ORIGIN)
+      : null;
+  const structuredData = organization && <script type="application/ld+json" dangerouslySetInnerHTML={{
+    __html: serializeStructuredData(organization),
+  }} />;
+
   if (store && isXpressLanding(store)) {
     const [lockerStore, rates] = await Promise.all([resolveLockerStore(host), getXpressQuoteRates(store.id)]);
-    return <XpressLanding rates={rates} lockersEnabled={Boolean(lockerStore)} logoUrl={store.logo_url} storeSlug={store.slug} canonicalUrl={getStorePublicBaseUrl(store)} />;
+    return <>{structuredData}<XpressLanding rates={rates} lockersEnabled={Boolean(lockerStore)} logoUrl={store.logo_url} storeSlug={store.slug} canonicalUrl={getStorePublicBaseUrl(store)} /></>;
   }
 
-  const showProcedures = resolveLanding(host) !== "wfcargo" && store?.module_procedures_enabled && store.procedures_public_enabled;
-  return <><LandingContent searchParams={searchParams} />{showProcedures && <PublicProcedures name={store.name} color={store.primary_color} />}</>;
+  const showProcedures = landing !== "wfcargo" && store?.module_procedures_enabled && store.procedures_public_enabled;
+  const content = landing === "perla" && store
+    ? <main className="mx-auto max-w-4xl px-6 py-16">
+        <h1 className="text-4xl font-bold">{store.name}</h1>
+        {store.meta_description && <p className="mt-4">{store.meta_description}</p>}
+        {store.module_store_enabled !== false && <Link className="mt-6 inline-block underline" href={getStorefrontCanonicalUrl(store)}>Ver tienda</Link>}
+      </main>
+    : <LandingContent searchParams={searchParams} />;
+  return <>{structuredData}{content}{showProcedures && <PublicProcedures name={store.name} color={store.primary_color} />}</>;
 }

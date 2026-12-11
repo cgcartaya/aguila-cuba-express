@@ -1,6 +1,34 @@
 import type { Metadata } from "next";
 
-const PLATFORM_DOMAIN = "perlamarketplace.com";
+export const PLATFORM_DOMAIN = "perlamarketplace.com";
+export const PLATFORM_ORIGIN = `https://www.${PLATFORM_DOMAIN}`;
+
+// Read the authority supplied by the deployment, without accepting an
+// application-level x-forwarded-host override or a URL in place of a host.
+export function readSeoHost(value: string | null) {
+  const host = value?.trim().toLowerCase().replace(/:[0-9]{1,5}$/, "") ?? "";
+  return isDnsName(host) ? host : "";
+}
+
+function isDnsName(host: string) {
+  return host.length <= 253 && host.split(".").every(
+    (part) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(part)
+  );
+}
+
+function configuredStoreHost(store: Pick<StoreMetadataRow, "domain" | "subdomain">) {
+  const domain = store.domain?.trim().toLowerCase() ?? "";
+  if (domain.includes(".") && isDnsName(domain) &&
+      domain !== PLATFORM_DOMAIN && !domain.endsWith(`.${PLATFORM_DOMAIN}`) &&
+      !domain.endsWith(".vercel.app") && !/^[0-9.]+$/.test(domain)) return domain;
+
+  const subdomain = store.subdomain?.trim().toLowerCase() ?? "";
+  if (subdomain && subdomain !== "www" && !subdomain.includes(".") && isDnsName(subdomain)) {
+    return `${subdomain}.${PLATFORM_DOMAIN}`;
+  }
+
+  return null;
+}
 const PERLA_FAVICON = "/perla-favicon.ico"; // Legacy fallback for stores without their own icon.
 const PERLA_CORPORATE_FAVICON = "/perla/favicon-64.png";
 const PERLA_OG_IMAGE = "/perla/perla-shell.png";
@@ -21,6 +49,10 @@ export type StoreMetadataRow = {
   tracking_og_image_url: string | null;
   is_active: boolean | null;
   has_landing: boolean | null;
+  module_store_enabled?: boolean;
+  module_shipping_enabled?: boolean;
+  module_menu_enabled?: boolean;
+  module_reservas_enabled?: boolean;
   module_procedures_enabled?: boolean;
   procedures_public_enabled?: boolean;
   primary_color?: string | null;
@@ -58,6 +90,7 @@ type FetchStoreOptions = {
    * sus páginas puedan servirse desde el caché ISR de Vercel.
    */
   revalidate?: number;
+  throwOnError?: boolean;
 };
 
 async function fetchStore(
@@ -68,7 +101,9 @@ async function fetchStore(
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
-  if (!supabaseUrl || !supabaseAnonKey || !value) {
+  if (!value) return null;
+  if (!supabaseUrl || !supabaseAnonKey) {
+    if (options.throwOnError) throw new Error("Tenant resolution unavailable");
     return null;
   }
 
@@ -93,6 +128,10 @@ async function fetchStore(
       "tracking_og_image_url",
       "is_active",
       "has_landing",
+      "module_store_enabled",
+      "module_shipping_enabled",
+      "module_menu_enabled",
+      "module_reservas_enabled",
       "module_procedures_enabled",
       "procedures_public_enabled",
       "primary_color",
@@ -101,7 +140,7 @@ async function fetchStore(
 
   url.searchParams.set(column, `eq.${normalizedValue}`);
   url.searchParams.set("is_active", "eq.true");
-  url.searchParams.set("limit", "1");
+  url.searchParams.set("limit", "2");
 
   try {
     const response = await fetch(url.toString(), {
@@ -118,22 +157,27 @@ async function fetchStore(
       console.error(
         `Metadata: Supabase respondió ${response.status} buscando ${column}=${normalizedValue}.`
       );
+      if (options.throwOnError) throw new Error("Tenant resolution failed");
       return null;
     }
 
     const rows = (await response.json()) as StoreMetadataRow[];
 
-    return rows[0] || null;
+    if (rows.length > 1 && options.throwOnError) throw new Error("Ambiguous tenant registration");
+    return rows.length === 1 ? rows[0] : null;
   } catch (error) {
+    if (options.throwOnError) throw error;
     console.error("Metadata: no se pudo resolver la tienda.", error);
     return null;
   }
 }
 
 export async function resolveStoreByHost(
-  rawHost: string
+  rawHost: string,
+  options: FetchStoreOptions = {}
 ): Promise<StoreMetadataRow | null> {
-  const host = normalizeStoreHost(rawHost);
+  const authority = readSeoHost(rawHost);
+  const host = authority.replace(/^www\./, "");
 
   if (
     !host ||
@@ -148,19 +192,20 @@ export async function resolveStoreByHost(
   const subdomain = getSubdomain(host);
 
   if (subdomain) {
-    const bySubdomain = await fetchStore("subdomain", subdomain);
+    const bySubdomain = await fetchStore("subdomain", subdomain, options);
     if (bySubdomain) return bySubdomain;
 
     // Legacy stores can have a public subdomain matching their slug while
     // the subdomain column is empty. Never resolve a different store by slug.
-    const bySlug = await fetchStore("slug", subdomain);
+    const bySlug = await fetchStore("slug", subdomain, options);
     if (bySlug && (!bySlug.subdomain || bySlug.subdomain.trim().toLowerCase() === subdomain)) {
       return bySlug;
     }
     return null;
   }
 
-  return fetchStore("domain", host);
+  return await fetchStore("domain", authority, options) ||
+    (authority !== host ? fetchStore("domain", host, options) : null);
 }
 
 export async function resolveStoreBySlug(
@@ -171,38 +216,18 @@ export async function resolveStoreBySlug(
 }
 
 export function getStorePublicBaseUrl(store: Pick<StoreMetadataRow, "domain" | "subdomain" | "slug">) {
-  const domain = normalizeStoreHost(store.domain || "");
+  const host = configuredStoreHost(store);
+  return host ? `https://${host}` : `https://${PLATFORM_DOMAIN}/tienda/${store.slug}`;
+}
 
-  if (domain) {
-    return `https://${domain}`;
-  }
-
-  const subdomain = (store.subdomain || "").trim().toLowerCase();
-
-  if (subdomain) {
-    return `https://${subdomain}.${PLATFORM_DOMAIN}`;
-  }
-
-  return `https://${PLATFORM_DOMAIN}/tienda/${store.slug}`;
+export function getStorePublicOrigin(store: Pick<StoreMetadataRow, "domain" | "subdomain" | "slug">) {
+  const host = configuredStoreHost(store);
+  return host ? `https://${host}` : PLATFORM_ORIGIN;
 }
 
 export function getStorefrontCanonicalUrl(store: StoreMetadataRow) {
-  const hasOwnHost = Boolean(
-    normalizeStoreHost(store.domain || "") ||
-      (store.subdomain || "").trim()
-  );
-
-  if (!hasOwnHost) {
-    return `https://${PLATFORM_DOMAIN}/tienda/${store.slug}`;
-  }
-
   const baseUrl = getStorePublicBaseUrl(store);
-
-  if (store.has_landing === true) {
-    return `${baseUrl}/tienda`;
-  }
-
-  return baseUrl;
+  return store.has_landing === true && configuredStoreHost(store) ? `${baseUrl}/tienda` : baseUrl;
 }
 
 export function buildPerlaMetadata(): Metadata {
@@ -211,7 +236,7 @@ export function buildPerlaMetadata(): Metadata {
     "Cotiza, factura y rastrea envíos, vende online y administra pedidos e inventario con tu propia marca. Plan Básico desde $40/mes.";
 
   return {
-    metadataBase: new URL("https://perlamarketplace.com"),
+    metadataBase: new URL(PLATFORM_ORIGIN),
     title: {
       default: title,
       template: "%s | Perla Marketplace",
@@ -225,7 +250,7 @@ export function buildPerlaMetadata(): Metadata {
     openGraph: {
       title,
       description,
-      url: "https://perlamarketplace.com",
+      url: PLATFORM_ORIGIN,
       siteName: "Perla Marketplace",
       images: [{ url: PERLA_OG_IMAGE }],
       locale: "es_US",
@@ -238,7 +263,7 @@ export function buildPerlaMetadata(): Metadata {
       images: [PERLA_OG_IMAGE],
     },
     alternates: {
-      canonical: "https://perlamarketplace.com",
+      canonical: PLATFORM_ORIGIN,
     },
     robots: {
       index: true,
@@ -274,11 +299,8 @@ export function buildStoreMetadata(
     PERLA_OG_IMAGE;
 
   return {
-    metadataBase: new URL(canonicalUrl),
-    title: {
-      default: title,
-      template: `%s | ${store.name}`,
-    },
+    metadataBase: new URL(new URL(canonicalUrl).origin),
+    title: { absolute: title },
     description,
     icons: {
       icon: [
@@ -336,7 +358,7 @@ export function buildStoreTrackingMetadata(
     PERLA_OG_IMAGE;
 
   return {
-    metadataBase: new URL(canonicalUrl),
+    metadataBase: new URL(new URL(canonicalUrl).origin),
     icons: buildStoreMetadata(store, canonicalUrl).icons,
     title,
     description,
@@ -377,7 +399,7 @@ export function buildStoreShippingInvoiceMetadata(
     PERLA_OG_IMAGE;
 
   return {
-    metadataBase: new URL(canonicalUrl),
+    metadataBase: new URL(new URL(canonicalUrl).origin),
     icons: buildStoreMetadata(store, canonicalUrl).icons,
     title,
     description,

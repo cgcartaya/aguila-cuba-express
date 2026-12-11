@@ -1,10 +1,11 @@
+import { PLATFORM_DOMAIN, readSeoHost, resolveStoreByHost } from "@/lib/saas/store-metadata";
+import { isPrivatePath } from "@/lib/saas/seo-routes";
 import { lymApiBoundary } from "@/lib/lym/api-boundary";
 import { isWfCargoHost } from "@/lib/saas/wfcargo-hosts";
 import { isLuxuryHost } from '@/lib/luxury/hosts';
 import { sections as dmcSections } from '@/lib/luxury/dmc/content';
 import { NextRequest, NextResponse } from "next/server";
 
-const PLATFORM_DOMAIN = "perlamarketplace.com";
 
 /* =========================================================
    TYPES
@@ -65,7 +66,7 @@ function shouldIgnorePath(pathname: string) {
     pathname.startsWith("/robots") ||
     pathname.startsWith("/sitemap") ||
     pathname.startsWith("/manifest") ||
-    /\.[a-zA-Z0-9]+$/.test(pathname)
+    (/\.[a-zA-Z0-9]+$/.test(pathname) && !pathname.includes("/categorias/"))
   );
 }
 
@@ -301,11 +302,16 @@ function getStoreByCustomDomain(host: string) {
   return getStoreByColumn("domain", host);
 }
 
+async function resolveLegacySubdomain(host: string): Promise<StoreResolution | null> {
+  const store = await resolveStoreByHost(host);
+  return store ? { slug: store.slug, hasLanding: store.has_landing === true } : null;
+}
+
 /* =========================================================
    MIDDLEWARE
 ========================================================= */
 
-export async function middleware(request: NextRequest) {
+async function routeRequest(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const lymDenied = await lymApiBoundary(request);
   if (lymDenied) return lymDenied;
@@ -318,7 +324,8 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  const host = request.headers.get("host") || "";
+  const host = readSeoHost(request.headers.get("host"));
+  if (!host) return NextResponse.next();
   const subdomain = getSubdomain(host);
 
   /*
@@ -378,14 +385,21 @@ export async function middleware(request: NextRequest) {
   }
 
   const store = subdomain
-    ? await getStoreBySubdomain(subdomain)
-    : await getStoreByCustomDomain(normalizedHost);
+    ? await getStoreBySubdomain(subdomain) || await resolveLegacySubdomain(host)
+    : await getStoreByCustomDomain(host) ??
+      (host !== normalizedHost ? await getStoreByCustomDomain(normalizedHost) : null);
 
   if (!store) {
     return NextResponse.next();
   }
 
   const { slug, hasLanding } = store;
+
+  // These are public App Router modules outside /tienda/[slug].
+  if (pathname === "/rastrear" || pathname === `/menu/${slug}` ||
+      pathname === `/reservas/${slug}`) {
+    return NextResponse.next();
+  }
 
   /* =======================================================
      EMPRESAS CON LANDING
@@ -432,6 +446,14 @@ export async function middleware(request: NextRequest) {
   rewriteUrl.pathname = `/tienda/${slug}${cleanPath}`;
 
   return NextResponse.rewrite(rewriteUrl);
+}
+
+export async function middleware(request: NextRequest) {
+  const response = await routeRequest(request);
+  if (isPrivatePath(request.nextUrl.pathname)) {
+    response.headers.set("X-Robots-Tag", "noindex, nofollow");
+  }
+  return response;
 }
 
 export const config = {

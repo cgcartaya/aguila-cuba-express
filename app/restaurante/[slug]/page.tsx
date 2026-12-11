@@ -6,17 +6,22 @@ import MenuPageClientHybrid from '@/components/menu/MenuPageClientHybrid';
 import { getPublicMenu } from '@/lib/services/menu';
 import { getPublicStoreSettings } from '@/lib/services/settings';
 import { getRestaurantSection } from '@/lib/restaurant/server';
+import { buildStoreMetadata, getStorePublicOrigin, resolveStoreBySlug } from '@/lib/saas/store-metadata';
 export const dynamic = 'force-dynamic';
 type Props = { params: Promise<{ slug: string }> };
 type ThemeStyle = CSSProperties & { '--restaurant-primary': string; '--restaurant-secondary': string; '--restaurant-background': string };
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   if (slug !== 'aguila') return { title: 'Restaurante' };
-  const menu = await getPublicMenu(slug);
-  if (!menu?.store) return { title: 'Restaurante' };
-  const { config } = await getRestaurantSection(menu.store.id);
+  const store = await resolveStoreBySlug(slug);
+  if (!store?.module_menu_enabled) return { title: 'Restaurante', robots: { index: false, follow: false } };
+  const { config } = await getRestaurantSection(store.id);
   if (!config.enabled) return { title: 'Restaurante', robots: { index: false, follow: false } };
-  return { title: `${config.name} | Águila Express`, description: config.description || 'Comida a domicilio con entrega independiente.', openGraph: { title: `${config.name} | Águila Express`, description: config.description, ...(config.logo_url ? { images: [config.logo_url] } : {}) } };
+  return buildStoreMetadata(
+    { ...store, store_og_image_url: config.logo_url || store.store_og_image_url },
+    `${getStorePublicOrigin(store)}/restaurante/${encodeURIComponent(slug)}`,
+    { title: `${config.name} | ${store.name}`, description: config.description },
+  );
 }
 export default async function RestaurantPage({ params }: Props) {
   const { slug } = await params;

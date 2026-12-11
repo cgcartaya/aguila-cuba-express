@@ -1,11 +1,10 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
 
 import { getPublicMenu } from "@/lib/services/menu";
 import { getPublicStoreSettings } from "@/lib/services/settings";
-import { buildStoreMetadata, resolveStoreBySlug } from "@/lib/saas/store-metadata";
+import { buildStoreMetadata, getStorePublicOrigin, resolveStoreBySlug } from "@/lib/saas/store-metadata";
 import MenuPageClientHybrid from "@/components/menu/MenuPageClientHybrid";
 import MenuUsdPriceDecorator from "@/components/menu/MenuUsdPriceDecorator";
 import DeParisLanguageProvider from "@/components/deparis-i18n/DeParisLanguageProvider";
@@ -14,19 +13,11 @@ export const revalidate = 300;
 export const dynamicParams = true;
 type PageProps = { params: Promise<{ slug: string }> };
 
-async function getCanonicalUrl(pathname: string) {
-  const requestHeaders = await headers();
-  const rawHost = requestHeaders.get("x-forwarded-host") || requestHeaders.get("host") || "";
-  const host = rawHost.split(",")[0].trim().replace(/^www\./, "").split(":")[0].toLowerCase();
-  const canonicalHost = !host || host === "localhost" || host.endsWith(".vercel.app") ? "perlamarketplace.com" : host;
-  return `https://${canonicalHost}${pathname}`;
-}
-
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params;
   const [menu, metadataStore] = await Promise.all([getPublicMenu(slug), resolveStoreBySlug(slug)]);
   if (!menu?.store || !metadataStore) return { title: "Menú | Perla Marketplace" };
-  const canonicalUrl = await getCanonicalUrl(`/menu/${slug}`);
+  const canonicalUrl = `${getStorePublicOrigin(metadataStore)}/menu/${encodeURIComponent(slug)}`;
   const title = slug === "deparis" ? "Menú de DeParis | Restaurante en Cienfuegos" : `Menú | ${menu.store.name}`;
   const description = slug === "deparis" ? "Consulta el menú de DeParis en Cienfuegos y descubre sus platos, bebidas y especialidades disponibles." : `Ordena en línea el menú de ${menu.store.name}.`;
   return buildStoreMetadata(metadataStore, canonicalUrl, { title, description });

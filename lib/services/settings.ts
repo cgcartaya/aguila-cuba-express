@@ -596,3 +596,12 @@ export async function getPublicStoreSettings(storeId: string) {
 export function getPublicActiveCategoriesByStoreId(storeId: string) {
   return getActiveCategoriesByStoreId(storeId, publicSupabase);
 }
+
+export function getPublicCategoryPage(storeId: string, start: number, end: number) {
+  return publicSupabase.from("categories")
+    .select("id,name", { count: "exact" })
+    .eq("store_id", storeId)
+    .eq("is_active", true)
+    .order("id")
+    .range(start, end);
+}

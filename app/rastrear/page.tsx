@@ -3,22 +3,15 @@ import { headers } from "next/headers";
 import TrackingSearch from "@/components/tracking/TrackingSearch";
 import {
   buildStoreTrackingMetadata,
-  getStorePublicBaseUrl,
-  normalizeStoreHost,
+  getStorePublicOrigin,
+  PLATFORM_ORIGIN,
   resolveStoreByHost,
 } from "@/lib/saas/store-metadata";
 
 async function getTrackingContext() {
   const requestHeaders = await headers();
-  const host = normalizeStoreHost(
-    requestHeaders.get("x-forwarded-host") || requestHeaders.get("host") || ""
-  );
-  const protocol =
-    requestHeaders.get("x-forwarded-proto") ||
-    (host.includes("localhost") ? "http" : "https");
-  const store = (host ? await resolveStoreByHost(host) : null);
-
-  return { store, canonicalUrl: store ? `${getStorePublicBaseUrl(store)}/rastrear` : `${protocol}://${host || "perlamarketplace.com"}/rastrear` };
+  const store = await resolveStoreByHost(requestHeaders.get("host") ?? "");
+  return { store, canonicalUrl: `${store ? getStorePublicOrigin(store) : PLATFORM_ORIGIN}/rastrear` };
 }
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -28,6 +21,7 @@ export async function generateMetadata(): Promise<Metadata> {
     return {
       title: "Rastrea tu envío",
       description: "Consulta el estado y las actualizaciones de tu envío.",
+      robots: { index: false, follow: true },
     };
   }
 
