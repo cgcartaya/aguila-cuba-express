@@ -4,7 +4,6 @@ import { Check } from "lucide-react";
 type Props = {
   step: 1 | 2 | 3;
   includeDelivery?: boolean;
-  distanceCartUrl?: string;
   onStepClick: (step: 1 | 2 | 3) => void;
 };
 
@@ -14,23 +13,43 @@ const STEPS: Array<{ id: 1 | 2 | 3; label: string }> = [
   { id: 3, label: "Pago" },
 ];
 
-export function CheckoutSteps({ step, onStepClick, includeDelivery = true, distanceCartUrl }: Props) {
-  if (distanceCartUrl) {
-    const stageClass = "rounded-xl px-2 py-2 text-center text-xs font-bold sm:px-4 sm:text-sm";
-    const activeClass = "bg-[var(--store-accent)] text-white";
-    return (
-      <nav aria-label="Progreso de compra" className="mb-6">
-        <ol className="grid grid-cols-4 gap-1 rounded-2xl border border-slate-200 bg-white p-1.5 sm:gap-2">
-          <li className="flex"><Link href={distanceCartUrl} className={`${stageClass} w-full text-[var(--store-accent)] hover:bg-slate-100`}>Carrito</Link></li>
-          <li aria-current={step < 3 ? "step" : undefined} className={step < 3 ? `${stageClass} ${activeClass}` : "flex"}>
-            {step < 3 ? "Entrega" : <button type="button" onClick={() => onStepClick(2)} className={`${stageClass} w-full text-[var(--store-accent)] hover:bg-slate-100`}>Entrega</button>}
+type DistanceStage = "cart" | "delivery" | "payment" | "confirmation";
+const DISTANCE_STAGES: { id: DistanceStage; label: string }[] = [
+  { id: "cart", label: "Carrito" },
+  { id: "delivery", label: "Entrega" },
+  { id: "payment", label: "Pago" },
+  { id: "confirmation", label: "Confirmación" },
+];
+
+export function DistanceCheckoutSteps({ current, cartUrl, onEditDelivery }: {
+  current: DistanceStage;
+  cartUrl: string;
+  onEditDelivery?: () => void;
+}) {
+  const stageClass = "block w-full rounded-xl px-1 py-2 text-center text-xs font-bold sm:px-4 sm:text-sm";
+  const linkClass = `${stageClass} text-[var(--store-accent)] hover:bg-slate-100`;
+  return (
+    <nav aria-label="Progreso de compra" className="mb-6">
+      <ol className="grid grid-cols-4 gap-1 rounded-2xl border border-slate-200 bg-white p-1.5 sm:gap-2">
+        {DISTANCE_STAGES.map(({ id, label }) => (
+          <li key={id} aria-current={id === current ? "step" : undefined}>
+            {id === current ? (
+              <span className={`${stageClass} bg-[var(--store-accent)] text-white`}>{label}</span>
+            ) : id === "cart" ? (
+              <Link href={cartUrl} className={linkClass}>{label}</Link>
+            ) : id === "delivery" && onEditDelivery ? (
+              <button type="button" onClick={onEditDelivery} className={linkClass}>{label}</button>
+            ) : (
+              <span className={`${stageClass} text-slate-500`}>{label}</span>
+            )}
           </li>
-          <li aria-current={step === 3 ? "step" : undefined} className={`${stageClass} ${step === 3 ? activeClass : "text-slate-500"}`}>Pago</li>
-          <li className={`${stageClass} text-slate-500`}>Confirmación</li>
-        </ol>
-      </nav>
-    );
-  }
+        ))}
+      </ol>
+    </nav>
+  );
+}
+
+export function CheckoutSteps({ step, onStepClick, includeDelivery = true }: Props) {
   const steps = includeDelivery ? STEPS : STEPS.filter(({ id }) => id !== 2);
   return (
     <div className="mb-6 flex items-center gap-2 sm:gap-3">

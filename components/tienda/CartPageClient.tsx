@@ -24,6 +24,7 @@ import {
 import { useCart } from "@/contexts/CartContext";
 import { useStore } from "@/hooks/useStore";
 import { useCurrency } from "@/contexts/CurrencyContext";
+import { DistanceCheckoutSteps } from "@/components/checkout/CheckoutSteps";
 import Price from "@/components/tienda/Price";
 import { trackAnalyticsEvent } from "@/lib/analytics/client";
 import { getHomeFeaturedProductsByStoreId } from "@/lib/services/products";
@@ -270,38 +271,44 @@ export default function CartPageClient() {
   return (
     <main className="min-h-screen bg-[#f5f7fb] px-4 pb-[calc(9rem+env(safe-area-inset-bottom))] pt-6 text-slate-900 sm:pt-8 lg:pb-8">
       <div className="mx-auto max-w-6xl">
-        <div className="mx-auto mb-8 flex max-w-xl items-center justify-between">
-          {[
-            { label: "Carrito", icon: ShoppingBag, active: true },
-            { label: "Pago", icon: CreditCard, active: false },
-            { label: "Entrega", icon: Truck, active: false },
-          ].map((step, index) => {
-            const Icon = step.icon;
-            return (
-              <div key={step.label} className="contents">
-                <div className="flex flex-col items-center gap-2">
-                  <span
-                    className={`flex h-10 w-10 items-center justify-center rounded-full border shadow-sm ${
-                      step.active
-                        ? "border-[var(--store-accent)] bg-[var(--store-accent)] text-white"
-                        : "border-slate-200 bg-white text-slate-400"
-                    }`}
-                  >
-                    <Icon size={18} />
-                  </span>
-                  <span
-                    className={`text-xs font-black ${
-                      step.active ? "text-blue-700" : "text-slate-400"
-                    }`}
-                  >
-                    {step.label}
-                  </span>
+        {distanceDelivery && !requestMode ? (
+          <div className="mx-auto max-w-xl">
+            <DistanceCheckoutSteps current="cart" cartUrl={`${storeBaseUrl}/cart`} />
+          </div>
+        ) : (
+          <div className="mx-auto mb-8 flex max-w-xl items-center justify-between">
+            {[
+              { label: "Carrito", icon: ShoppingBag, active: true },
+              { label: "Pago", icon: CreditCard, active: false },
+              { label: "Entrega", icon: Truck, active: false },
+            ].map((step, index) => {
+              const Icon = step.icon;
+              return (
+                <div key={step.label} className="contents">
+                  <div className="flex flex-col items-center gap-2">
+                    <span
+                      className={`flex h-10 w-10 items-center justify-center rounded-full border shadow-sm ${
+                        step.active
+                          ? "border-[var(--store-accent)] bg-[var(--store-accent)] text-white"
+                          : "border-slate-200 bg-white text-slate-400"
+                      }`}
+                    >
+                      <Icon size={18} />
+                    </span>
+                    <span
+                      className={`text-xs font-black ${
+                        step.active ? "text-blue-700" : "text-slate-400"
+                      }`}
+                    >
+                      {step.label}
+                    </span>
+                  </div>
+                  {index < 2 && <span className="mb-6 h-px flex-1 bg-slate-200" />}
                 </div>
-                {index < 2 && <span className="mb-6 h-px flex-1 bg-slate-200" />}
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
 
         <Link
           href={storeBaseUrl}

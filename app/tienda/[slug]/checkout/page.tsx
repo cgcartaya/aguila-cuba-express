@@ -44,7 +44,7 @@ import { OrderSummary } from "@/components/checkout/OrderSummary";
 import RememberedCustomerBanner from "@/components/checkout/RememberedCustomerBanner";
 import CheckoutMinimumUpsell from "@/components/checkout/CheckoutMinimumUpsell";
 import CheckoutMinimumAlert from "@/components/checkout/CheckoutMinimumAlert";
-import { CheckoutSteps } from "@/components/checkout/CheckoutSteps";
+import { CheckoutSteps, DistanceCheckoutSteps } from "@/components/checkout/CheckoutSteps";
 import { CheckoutContinueBar } from "@/components/checkout/CheckoutContinueBar";
 import { emptyDeliveryQuote, hasConfirmedUSDelivery, type CheckoutForm, type CheckoutTotals } from "@/components/checkout/types";
 import type { AppliedDiscount } from "@/components/checkout/DiscountCouponBox";
@@ -1243,7 +1243,13 @@ ${orderUrl}`);
           </div>
         ) : (
           <>
-            <CheckoutSteps step={step} onStepClick={goToStep} includeDelivery={!boxProductsOnly} distanceCartUrl={usesDistanceDelivery ? cartUrl : undefined} />
+            {usesDistanceDelivery ? (
+              <DistanceCheckoutSteps
+                current={step === 3 ? "payment" : "delivery"}
+                cartUrl={cartUrl}
+                onEditDelivery={step === 3 ? () => goToStep(2) : undefined}
+              />
+            ) : <CheckoutSteps step={step} onStepClick={goToStep} includeDelivery={!boxProductsOnly} />}
             {wfMixedCart && <p role="alert" className="mb-4 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
               Los combos de alimentos y los artículos para completar caja se piden por separado. <Link href={cartUrl} className="font-bold underline">Editar carrito</Link>
             </p>}
