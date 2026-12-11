@@ -26,6 +26,19 @@ export type CheckoutForm = {
   notes: string;
 };
 
+export const emptyDeliveryQuote = {
+  delivery_distance_meters: null,
+  delivery_quoted_fee: null,
+  delivery_minimum_order: null,
+} satisfies Partial<CheckoutForm>;
+
+export function hasConfirmedUSDelivery(form: Partial<CheckoutForm> | undefined) {
+  return !!form?.us_delivery_address && !!form.delivery_formatted_address &&
+    form.delivery_latitude != null && form.delivery_longitude != null &&
+    form.delivery_distance_meters != null && form.delivery_quoted_fee != null &&
+    form.delivery_minimum_order != null;
+}
+
 export type CheckoutCartItem = {
   id: string;
   name: string;

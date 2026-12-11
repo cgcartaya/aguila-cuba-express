@@ -5,6 +5,7 @@ import {
   DeliveryQuoteError,
   getDrivingRoute,
   quoteUSDistanceDelivery,
+  verifyUSDeliveryAddress,
   normalizeDistanceSettings,
   validCoordinate,
 } from "@/lib/checkout/distance-delivery";
@@ -35,7 +36,11 @@ export async function POST(request: Request) {
       if (!row.enabled_delivery) {
         return NextResponse.json({ error: "La entrega local no está habilitada." }, { status: 409 });
       }
-      const quote = await quoteUSDistanceDelivery(row, body.address);
+      if (body.action === "locate") {
+        const address = await verifyUSDeliveryAddress(body.address);
+        return NextResponse.json({ address }, { headers: { "Cache-Control": "no-store" } });
+      }
+      const quote = await quoteUSDistanceDelivery(row, body.address, body);
       return NextResponse.json(quote, { headers: { "Cache-Control": "no-store" } });
     }
     if (latitude == null || longitude == null) {

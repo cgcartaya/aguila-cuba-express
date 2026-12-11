@@ -566,7 +566,9 @@ const mileSettings = {
 const usAddress = { street: "200 E Flagler St", city: "Miami", state: "FL", zip: "33131" };
 const formattedAddress = "200 E FLAGLER ST, MIAMI, FL, 33131, USA";
 
-function distanceHarness(distanceMeters, { valid = true, matchOverrides = {} } = {}) {
+const censusPoint = { latitude: 25.7744, longitude: -80.1906 };
+
+function distanceHarness(distanceMeters, { valid = true, matchOverrides = {}, failRoute = false } = {}) {
   const calls = [];
   const distanceDelivery = load("lib/checkout/distance-delivery.ts", {}, {
     process: { env: {} },
@@ -588,7 +590,9 @@ function distanceHarness(distanceMeters, { valid = true, matchOverrides = {} } =
         }] : [] } });
       }
       assert.match(url, /route\/v1\/driving\//);
-      return Response.json({ code: "Ok", routes: [{ distance: distanceMeters, duration: 300 }] });
+      if (failRoute) return Response.json({}, { status: 503 });
+      const distance = typeof distanceMeters === "function" ? distanceMeters(url) : distanceMeters;
+      return Response.json({ code: "Ok", routes: [{ distance, duration: 300 }] });
     },
   });
   const harness = orderHarness({ shipping: false, distanceDelivery });
@@ -602,7 +606,7 @@ function distanceHarness(distanceMeters, { valid = true, matchOverrides = {} } =
     ...harness,
     calls,
     distanceDelivery,
-    quote: (body = { address: usAddress }) => quote.POST(new Request("https://store.test/quote", {
+    quote: (body = { address: usAddress, ...censusPoint }) => quote.POST(new Request("https://store.test/quote", {
       method: "POST",
       body: JSON.stringify({ storeId: "a", ...body }),
     })),
@@ -670,7 +674,7 @@ test("8 miles quotes $10 and an $8 shortfall; server blocks $42 before any write
     method: "delivery",
     intendedPaymentMethod: "card",
     items: [{ ...item("p"), price: 80 }],
-    form: { us_delivery_address: usAddress, delivery_quoted_fee: 0, delivery_distance_meters: 1 },
+    form: { us_delivery_address: usAddress, ...deliveryPointFields(censusPoint), delivery_quoted_fee: 10, delivery_minimum_order: 50, delivery_distance_meters: 1 },
   });
   assert.equal(response.status, 422);
   assert.match((await response.json()).message, /\$50.00.*\$8.00/);
@@ -678,6 +682,10 @@ test("8 miles quotes $10 and an $8 shortfall; server blocks $42 before any write
   assert.deepEqual(h.rpcCalls, []);
   assert.equal(h.calls.filter((url) => url.includes("geocoder/locations/address")).length, 2);
 });
+
+function deliveryPointFields(point) {
+  return { delivery_latitude: point.latitude, delivery_longitude: point.longitude };
+}
 
 test("exact minimum permits the order, uses the server fee and stores the verified US address", async () => {
   const h = distanceHarness(8 * 1609.344);
@@ -690,8 +698,10 @@ test("exact minimum permits the order, uses the server fee and stores the verifi
       city: "Ignore me",
       exact_address: "Ignore me",
       delivery_formatted_address: "Ignore me",
-      delivery_latitude: 1,
-      delivery_longitude: 2,
+      delivery_latitude: 25.7745,
+      delivery_longitude: -80.1906,
+      delivery_quoted_fee: 10,
+      delivery_minimum_order: 50,
       reference: "Apto 2",
     },
   });
@@ -702,7 +712,11 @@ test("exact minimum permits the order, uses the server fee and stores the verifi
   assert.equal(payload.total, 60);
   assert.equal(payload.exact_address, formattedAddress);
   assert.equal(payload.delivery_formatted_address, formattedAddress);
-  assert.equal(payload.delivery_latitude, 25.7744);
+  assert.equal(payload.delivery_latitude, 25.7745);
+  assert.equal(payload.delivery_longitude, -80.1906);
+  assert.equal(payload.delivery_distance_meters, Math.round(8 * 1609.344));
+  assert.equal(payload.delivery_route_provider, "osrm");
+  assert.ok(h.calls.some((url) => url.includes(";-80.1906,25.7745?")));
   assert.equal(payload.country, "Estados Unidos");
   assert.equal(payload.state, "FL");
   assert.equal(payload.municipality, "MIAMI");
@@ -717,12 +731,72 @@ test("server rejects invalid addresses, out-of-coverage addresses and disabled m
     [8 * 1609.344, true, "cuba", /método de entrega habilitado/],
   ]) {
     const h = distanceHarness(distance, { valid });
-    const response = await h.post({ method, items: [item("p")], form: { us_delivery_address: usAddress } });
+    const response = await h.post({ method, items: [item("p")], form: { us_delivery_address: usAddress, ...deliveryPointFields(censusPoint) } });
     assert.equal(response.status, 422);
     assert.match((await response.json()).message, pattern);
     assert.deepEqual(h.writes, []);
     assert.deepEqual(h.rpcCalls, []);
   }
+});
+
+test("locating an address returns the Census point without requesting a route", async () => {
+  const h = distanceHarness(0);
+  const response = await h.quote({ address: usAddress, action: "locate" });
+  assert.equal(response.status, 200);
+  const { address, fee } = await response.json();
+  assert.equal(address.formattedAddress, formattedAddress);
+  assert.equal(address.latitude, censusPoint.latitude);
+  assert.equal(address.longitude, censusPoint.longitude);
+  assert.equal(fee, undefined);
+  assert.equal(h.calls.length, 1);
+});
+
+test("confirmation requires numeric coordinates near the address and fails closed when routing fails", async () => {
+  const h = distanceHarness(8.98 * 1609.344);
+  assert.equal((await h.quote({ address: usAddress })).status, 422);
+  assert.equal((await h.quote({ address: usAddress, ...censusPoint, longitude: null })).status, 422);
+  assert.equal((await h.quote({ address: usAddress, ...censusPoint, latitude: "25.7744" })).status, 422);
+  assert.equal(h.calls.length, 0);
+  const distant = await h.quote({ address: usAddress, ...censusPoint, latitude: 25.8 });
+  assert.equal(distant.status, 422);
+  assert.match((await distant.json()).error, /marcador está demasiado lejos/);
+  assert.equal(h.calls.length, 1);
+  const failure = await distanceHarness(0, { failRoute: true }).quote();
+  assert.equal(failure.status, 502);
+  assert.equal((await failure.json()).fee, undefined);
+});
+
+test("nearby points cannot evade verified coverage, reduce the fee, or lower the minimum", async () => {
+  const entrance = { ...censusPoint, latitude: 25.7745 };
+  for (const [verifiedMiles, expected] of [[8.98, /cambia la tarifa/], [30.01, /fuera de cobertura/]]) {
+    const h = distanceHarness((url) => (url.includes("25.7745?") ? 4.99 : verifiedMiles) * 1609.344);
+    const response = await h.quote({ address: usAddress, ...entrance });
+    assert.equal(response.status, 422);
+    assert.match((await response.json()).error, expected);
+    assert.equal(h.calls.length, 3);
+  }
+});
+
+test("8.98 miles and a $59 subtotal give a $69 order; altered quotes are rejected before writes", async () => {
+  const h = distanceHarness(8.98 * 1609.344);
+  h.data.products[0].price = 59;
+  const form = {
+    us_delivery_address: usAddress,
+    ...deliveryPointFields(censusPoint),
+    delivery_minimum_order: 50,
+  };
+  const request = { method: "delivery", items: [item("p")], intendedPaymentMethod: "card" };
+  const altered = await h.post({ ...request, form: { ...form, delivery_quoted_fee: 0 } });
+  assert.equal(altered.status, 409);
+  assert.equal((await altered.json()).code, "DELIVERY_QUOTE_CHANGED");
+  assert.deepEqual(h.writes, []);
+  assert.deepEqual(h.rpcCalls, []);
+
+  const response = await h.post({ ...request, form: { ...form, delivery_quoted_fee: 10, delivery_distance_meters: 1 } });
+  assert.equal(response.status, 200, JSON.stringify(await response.clone().json()));
+  const { payload } = h.writes.find(({ table }) => table === "orders");
+  assert.equal(payload.total, 69);
+  assert.equal(payload.delivery_distance_meters, Math.round(8.98 * 1609.344));
 });
 
 test("JotaJota's proportional quote still bills the fraction of the additional kilometer", async () => {
