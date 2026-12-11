@@ -2,9 +2,9 @@
 
 ## Diagnóstico
 
-Los endpoints anteriores resolvían el host con listas independientes y aplicaban el sitemap corporativo a cualquier host ausente. El middleware excluía estos endpoints de los rewrites de tienda. La asignación de dominios de Vercel funcionaba y la respuesta incorrecta se generaba en Next.js. La petición directa con `--resolve elcorralcriollo.com:443:216.150.1.1` reprodujo la URL corporativa en el XML.
+Los endpoints anteriores resolvían el host con listas independientes y aplicaban el sitemap corporativo a cualquier host ausente. El middleware excluía estos endpoints de los rewrites de tienda. La asignación de dominios de Vercel funcionaba y la respuesta incorrecta se generaba en Next.js. La solicitud directa con `--resolve elcorralcriollo.com:443:216.150.1.1` reportada por el usuario y la verificación HTTPS desde el entorno devolvieron la URL corporativa en el XML. El entorno salió por un proxy y la conexión sin proxy a esa IP falló, así que la comprobación independiente cubre el host público.
 
-Los sitemaps anteriores eran dinámicos. La coincidencia de respuestas entre El Corral y Perla se explica por el fallback del código. La petición directa que reprodujo el error devolvió `x-vercel-cache: MISS`. Sí encontró la prioridad de `X-Forwarded-Host` en varios metadatos, canonicals heredados de la portada en categorías y el canonical corporativo apuntando al apex que redirige a `www`.
+Los sitemaps anteriores eran dinámicos. La coincidencia de respuestas entre El Corral y Perla se explica por el fallback del código. La respuesta de Vercel que reprodujo el error devolvió `x-vercel-cache: MISS`. Sí encontró la prioridad de `X-Forwarded-Host` en varios metadatos, canonicals heredados de la portada en categorías y el canonical corporativo apuntando al apex que redirige a `www`.
 
 | Host solicitado | Sitemap en producción al auditar | Hosts de los `loc` | Sitemap esperado con el cambio |
 | --- | --- | --- | --- |
@@ -39,7 +39,7 @@ Vercel marcó los cinco hosts y `www.perlamarketplace.com` como verificados dent
 
 ## Validación previa al despliegue
 
-- `npm run lint`, `npx --no-install tsc --noEmit --incremental false` y `npm run build` finalizaron correctamente. El build usó un servicio Supabase simulado.
+- `npm run lint`, `tsc --noEmit --incremental false` y `npm run build` finalizaron correctamente. El build usó un servicio Supabase simulado.
 - Las 23 pruebas de SEO, dominios, metadatos e idiomas aprobaron. El paso nuevo del CI para sitemap y metadatos también aprobó.
 - La suite completa con Node 24 registró 418 aprobadas y 38 fallos. La revisión base `4c15f45` registró 412 aprobadas y 39 fallos con el mismo comando. Los 38 fallos pertenecían al conjunto de fallos de la base. GitHub Actions conserva fallos en el paso anterior de pruebas generales.
 - El build servido localmente comprobó los cinco hosts con datos simulados mediante HTTP. Validó tipos de contenido, XML, ausencia de caché compartida, canonicals HTML, redirecciones al dominio canónico, exclusión de productos exclusivos de combos y `noindex` en checkout. El inventario real de El Corral queda para la comprobación posterior al despliegue autorizado.
