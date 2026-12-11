@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ShoppingCart, ShieldCheck, Truck } from "lucide-react";
 
 import {
@@ -11,6 +11,7 @@ import {
   normalizeQuantityPriceTiers,
 } from "@/lib/storefront/product-quantity-pricing";
 import { useStore } from "@/hooks/useStore";
+import { getCheckoutSettings } from "@/lib/checkout/settings-service";
 import Price from "@/components/tienda/Price";
 import ProductShareButton from "@/components/tienda/product-detail/ProductShareButton";
 
@@ -47,6 +48,7 @@ export default function ProductInfo({
   onAddToCart,
 }: ProductInfoProps) {
   const { store } = useStore();
+  const deliveryLabel = useDeliveryLabel(store?.id);
   const feePercent = platformFeeExempt ? 0 : getPlatformFeePercent(store);
 
   const hasStock = Number(stock) > 0;
@@ -148,10 +150,12 @@ export default function ProductInfo({
       </div>
 
       <div className="mt-4 flex flex-wrap gap-3 text-sm text-slate-600">
-        <div className="flex items-center gap-1">
-          <Truck size={16} className="text-red-500" />
-          Entrega en Cuba
-        </div>
+        {deliveryLabel && (
+          <div className="flex items-center gap-1">
+            <Truck size={16} className="text-red-500" />
+            {deliveryLabel}
+          </div>
+        )}
 
         <div className="flex items-center gap-1">
           <ShieldCheck size={16} className="text-green-600" />
@@ -239,4 +243,32 @@ export default function ProductInfo({
       <ProductShareButton productName={name} priceUsd={displayBasePrice} storeName={store?.name} />
     </section>
   );
+}
+
+// El texto de entrega depende de cómo opera cada tienda (Super Admin →
+// Checkout): solo las que envían a Cuba dicen "Entrega en Cuba".
+function useDeliveryLabel(storeId?: string) {
+  const [label, setLabel] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!storeId) return;
+    let active = true;
+    getCheckoutSettings(storeId).then(({ data }) => {
+      if (!active) return;
+      setLabel(
+        data.enabled_cuba
+          ? "Entrega en Cuba"
+          : data.enabled_delivery
+            ? "Entrega a domicilio"
+            : data.enabled_pickup
+              ? "Recogida en tienda"
+              : null
+      );
+    });
+    return () => {
+      active = false;
+    };
+  }, [storeId]);
+
+  return label;
 }

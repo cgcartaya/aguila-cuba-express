@@ -14,7 +14,11 @@ type PageProps = {
 
 const loadCategory = cache(async (slug: string, category: string) => {
   const store = await resolveStoreBySlug(slug);
-  const path = categoryPath(category);
+  let name = category;
+  try {
+    name = decodeURIComponent(category);
+  } catch {}
+  const path = categoryPath(name);
   if (!store || !path || store.module_store_enabled === false) return null;
 
   const storefront = getStorefrontCanonicalUrl(store);

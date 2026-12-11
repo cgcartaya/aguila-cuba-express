@@ -49,6 +49,16 @@ const normalizarTexto = (texto: string = "") =>
     .toLowerCase()
     .trim();
 
+// Next entrega el segmento tal como viene en la URL ("C%C3%A1rnicos");
+// sin decodificar, el título sale roto y no coincide con ninguna categoría.
+function safeDecode(value: string) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 export default function CategoryClient({ slug, category }: Props) {
   const { addToCart } = useCart();
 
@@ -57,7 +67,7 @@ export default function CategoryClient({ slug, category }: Props) {
   const [productos, setProductos] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const categoryName = category;
+  const categoryName = safeDecode(category);
   const storeSlug = decodeURIComponent(slug);
   const { store, loading: storeLoading } = useStore();
   // Opciones por tienda (Super Admin → Tienda online), solo de la tienda de esta página.
