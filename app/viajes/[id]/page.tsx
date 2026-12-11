@@ -13,7 +13,7 @@ import s from '@/components/landing/luxury/luxury.module.css';
 
 const getPackage = cache(async (id: string) => {
   const requestHeaders = await headers();
-  const host = normalizeStoreHost(requestHeaders.get('x-forwarded-host') || requestHeaders.get('host') || '');
+  const host = normalizeStoreHost(requestHeaders.get('host') || '');
   if (!isLuxuryHost(host)) notFound();
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const packages = await getPublicTravelPackages(true);
@@ -25,7 +25,16 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const { id } = await params;
   const { content } = await getPackage(id);
   const url = `${luxuryOrigin}/viajes/${id}`;
-  return { title: `${content.title} | Luxury Travel Point`, description: content.description.slice(0, 180), alternates: { canonical: url }, openGraph: { title: content.title, description: content.description.slice(0, 180), url, images: content.image ? [{ url: new URL(content.image, url).href }] : [] } };
+  const title = `${content.title} | Luxury Travel Point`;
+  const description = content.description.slice(0, 180);
+  const image = content.image ? new URL(content.image, url).href : null;
+  return {
+    title: { absolute: title },
+    description,
+    alternates: { canonical: url },
+    openGraph: { type: 'website', title, description, url, images: image ? [image] : [] },
+    twitter: { card: image ? 'summary_large_image' : 'summary', title, description, images: image ? [image] : [] },
+  };
 }
 export default async function TravelPackagePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ salida?: string }> }) {
   const { id } = await params;

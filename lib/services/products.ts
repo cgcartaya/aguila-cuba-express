@@ -92,7 +92,7 @@ const PRODUCT_INVENTORY_SELECT = `
 
 
 
-function productHasImage(product: {
+export function productHasImage(product: {
   image_url?: string | null;
   product_images?: Array<{ image_url?: string | null }> | null;
 }) {

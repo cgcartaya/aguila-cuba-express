@@ -1,12 +1,21 @@
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
-import { resolveStoreByHost } from "@/lib/saas/store-metadata";
+import { buildStoreMetadata, getStorePublicOrigin, resolveStoreByHost } from "@/lib/saas/store-metadata";
 import { getPublicStoreBranding } from "@/lib/services/store-branding";
 import Image from "next/image";
 
+export async function generateMetadata() {
+  const store = await resolveStoreByHost((await headers()).get("host") ?? "");
+  if (!store) return { title: "Contacto", robots: { index: false, follow: true } };
+  return buildStoreMetadata(store, `${getStorePublicOrigin(store)}/contacto`, {
+    title: `Contacto | ${store.name}`,
+    description: `Consulta cómo contactar con ${store.name}.`,
+  });
+}
+
 export default async function ContactoPage() {
   const requestHeaders = await headers();
-  const store = await resolveStoreByHost(requestHeaders.get("x-forwarded-host") || requestHeaders.get("host") || "");
+  const store = await resolveStoreByHost(requestHeaders.get("host") || "");
   if (!store) notFound();
   if (store.slug !== "aguila") {
     const brand = await getPublicStoreBranding(store.id);

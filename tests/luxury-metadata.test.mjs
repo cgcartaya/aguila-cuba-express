@@ -15,7 +15,7 @@ test('Luxury homepage reads saved admin settings and keeps the page URL separate
  const ctx={URL,buildLuxuryMetadata:build,getCurrentHost:async()=> 'luxury-travel-point.perlamarketplace.com',resolveLanding:()=> 'luxury',resolveStoreByHost:async host=>{calls.push(host);return settings;}};
  vm.createContext(ctx);
  vm.runInContext(ts.transpileModule(fn.getText(ast).replace('export ',''),{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.None}}).outputText,ctx);
- const m=await ctx.generateMetadata();
+ const m=await ctx.generateMetadata({ searchParams: Promise.resolve({}) });
  assert.deepEqual(calls,['luxury-travel-point.perlamarketplace.com']);
  assert.equal(m.openGraph.images[0].url,settings.og_image_url);
  assert.equal(m.openGraph.images[0].secureUrl,settings.og_image_url);

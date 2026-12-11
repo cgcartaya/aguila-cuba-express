@@ -7,6 +7,7 @@ function load(path,deps={}){const module={exports:{}};const source=ts.transpileM
 const meta=load('lib/saas/store-metadata.ts');
 const urls=load('lib/storefront/item-public-url.ts',{'@/lib/saas/store-metadata':meta});
 const pricing=load('lib/storefront/product-quantity-pricing.ts');
+const structured=load('lib/saas/structured-data.ts');
 const store={id:'store-1',name:'Tienda',slug:'tienda',domain:'tienda.example',subdomain:'tienda',has_landing:true,is_active:true,platform_fee_enabled:true,platform_fee_percent:2.5};
 test('URL propia, subdominio, tienda sin landing y dominio central',()=>{
  assert.equal(urls.getItemPublicUrl(store,'item','combos'),'https://tienda.example/tienda/combos/item');
@@ -26,6 +27,6 @@ test('combo inexistente o tienda inactiva no publica metadatos de otro artículo
 });
 test('producto usa imagen principal y precio final en la vista previa',async()=>{
  const calls=[];const product={name:'Café',price:10,description:'Molido',image_url:'https://assets.example/old.jpg',product_images:[{image_url:'https://assets.example/main.jpg',is_main:true,position:2}]};
- const page=load('app/tienda/[slug]/producto/[id]/page.tsx',{'react':{cache:fn=>fn},'@/lib/saas/store-metadata':meta,'@/lib/storefront/item-public-url':urls,'@/lib/storefront/product-quantity-pricing':pricing,'@/lib/services/products':{getStoreProductById:async(...args)=>{calls.push(args);return {data:product}}},'@/lib/services/stores':{getStoreBySlug:async()=>store},'./ProductDetailClient':{}});
+ const page=load('app/tienda/[slug]/producto/[id]/page.tsx',{'react':{cache:fn=>fn},'next/navigation':{},'@/lib/saas/structured-data':structured,'@/lib/services/settings':{getPublicStoreSettings:async()=>({data:null,error:null})},'@/lib/saas/store-metadata':meta,'@/lib/storefront/item-public-url':urls,'@/lib/storefront/product-quantity-pricing':pricing,'@/lib/services/products':{getStoreProductById:async(...args)=>{calls.push(args);return {data:product}}},'@/lib/services/stores':{getStoreBySlug:async()=>store},'./ProductDetailClient':{}});
  const m=await page.generateMetadata({params:Promise.resolve({slug:'tienda',id:'product-1'})});assert.equal(m.openGraph.images[0].url,'https://assets.example/main.jpg');assert.match(m.openGraph.title,/10.25 USD/);assert.equal(JSON.stringify(calls),JSON.stringify([['product-1','store-1']]));
 });

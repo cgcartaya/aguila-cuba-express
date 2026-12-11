@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { cache } from "react";
+import { organizationData, serializeStructuredData } from "@/lib/saas/structured-data";
 import { getStorefrontCanonicalUrl } from "@/lib/saas/store-metadata";
 import { getStoreBySlug } from "@/lib/services/stores";
 import StorePageClient from "./StorePageClient";
@@ -17,9 +19,11 @@ type PageProps = {
   params: Promise<{ slug: string }>;
 };
 
+const loadStore = cache(getStoreBySlug);
+
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params;
-  const store = await getStoreBySlug(slug);
+  const store = await loadStore(slug);
 
   if (!store) {
     return {
@@ -40,8 +44,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     "https://perlamarketplace.com/og-image.jpg";
 
   return {
-    title,
+    title: { absolute: title },
     description,
+    robots: { index: store.module_store_enabled !== false, follow: true },
     alternates: {
       canonical: pageUrl,
     },
@@ -69,6 +74,16 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   };
 }
 
-export default function Page() {
-  return <StorePageClient />;
+export default async function Page({ params }: PageProps) {
+  const store = await loadStore((await params).slug);
+  const data = store?.is_active && !store.has_landing
+    ? organizationData(store.name, getStorefrontCanonicalUrl(store), store.logo_url)
+    : null;
+
+  return <>
+    {data && <script type="application/ld+json" dangerouslySetInnerHTML={{
+      __html: serializeStructuredData(data),
+    }} />}
+    <StorePageClient />
+  </>;
 }

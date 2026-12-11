@@ -2,6 +2,7 @@
   "ignoreCommand": "bash scripts/vercel-ignore-build.sh",
   "git": {
     "deploymentEnabled": {
+      "fix/tenant-seo": false,
       "codex/corral-delivery-mile-tiers": false,
       "codex/corral-census-address": false,
       "feat/agency-provider-directory": false,

@@ -57,7 +57,7 @@ export default function CategoryClient({ slug, category }: Props) {
   const [productos, setProductos] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const categoryName = decodeURIComponent(category);
+  const categoryName = category;
   const storeSlug = decodeURIComponent(slug);
   const { store, loading: storeLoading } = useStore();
   // Opciones por tienda (Super Admin → Tienda online), solo de la tienda de esta página.
