@@ -349,7 +349,7 @@ export default function CartPageClient() {
         ) : (
           <div className="mt-5 grid items-start gap-7 lg:grid-cols-[minmax(0,1fr)_370px]">
             <div className="min-w-0">
-              <div className="flex items-end justify-between gap-4">
+              <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
                 <div>
                   <h1 className="text-3xl font-black">Tu carrito</h1>
                   <p className="mt-1 text-sm font-semibold text-slate-500">

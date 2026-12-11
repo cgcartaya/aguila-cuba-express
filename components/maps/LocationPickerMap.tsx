@@ -90,7 +90,6 @@ export default function LocationPickerMap({ locale = "es", latitude, longitude, 
     initialize().catch(() => setLoading(false));
     return () => {
       cancelled = true;
-      locationRequest.current++;
       mapRef.current?.remove();
       mapRef.current = null;
       markerRef.current = null;
@@ -125,11 +124,13 @@ export default function LocationPickerMap({ locale = "es", latitude, longitude, 
   function useCurrentLocation() {
     setGeoError("");
     if (!navigator.geolocation) return setGeoError(t("Este dispositivo no permite obtener la ubicación.", "Your device doesn’t support location services."));
+    const map = mapRef.current;
+    if (!map) return;
     const request = ++locationRequest.current;
     setLocating(true);
     navigator.geolocation.getCurrentPosition(
       (position) => {
-        if (locationRequest.current !== request) return;
+        if (mapRef.current !== map || locationRequest.current !== request) return;
         const lat = Number(position.coords.latitude.toFixed(7));
         const lng = Number(position.coords.longitude.toFixed(7));
         setEditing(true);
@@ -137,7 +138,7 @@ export default function LocationPickerMap({ locale = "es", latitude, longitude, 
         callbackRef.current(lat, lng);
         setLocating(false);
       },
-      () => { if (locationRequest.current !== request) return; setGeoError(t("No pudimos obtener tu ubicación. Revisa el permiso del navegador.", "We couldn’t find your location. Check your browser permissions.")); setLocating(false); },
+      () => { if (mapRef.current !== map || locationRequest.current !== request) return; setGeoError(t("No pudimos obtener tu ubicación. Revisa el permiso del navegador.", "We couldn’t find your location. Check your browser permissions.")); setLocating(false); },
       { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 }
     );
   }
@@ -166,7 +167,7 @@ export default function LocationPickerMap({ locale = "es", latitude, longitude, 
         <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
           {hasPoint && !editing && <button type="button" onClick={() => setEditing(true)} className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-black text-blue-800"><Move size={15} className="mr-1 inline" />{t("Mover marcador", "Move pin")}</button>}
           {hasPoint && editing && <button type="button" onClick={() => setEditing(false)} className="rounded-xl bg-emerald-600 px-3 py-2 text-sm font-black text-white"><CheckCircle2 size={15} className="mr-1 inline" />{t("Listo", "Done")}</button>}
-          {enableGeolocation && <button type="button" onClick={useCurrentLocation} disabled={locating} className="rounded-xl bg-[#082b5c] px-3 py-2 text-sm font-black text-white disabled:opacity-60">{locating ? <Loader2 size={15} className="mr-1 inline animate-spin" /> : <LocateFixed size={15} className="mr-1 inline" />}Mi ubicación</button>}
+          {enableGeolocation && <button type="button" onClick={useCurrentLocation} disabled={locating || loading} className="rounded-xl bg-[#082b5c] px-3 py-2 text-sm font-black text-white disabled:opacity-60">{locating ? <Loader2 size={15} className="mr-1 inline animate-spin" /> : <LocateFixed size={15} className="mr-1 inline" />}Mi ubicación</button>}
           <button type="button" onClick={recenter} className="rounded-xl border px-3 py-2 text-sm font-black"><Crosshair size={15} className="mr-1 inline" />{t("Centrar", "Center map")}</button>
           {hasPoint && <button type="button" onClick={clearPoint} className="rounded-xl border px-3 py-2 text-sm font-black text-red-600"><RotateCcw size={15} className="mr-1 inline" />{t("Quitar punto", "Remove pin")}</button>}
         </div>
