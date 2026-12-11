@@ -183,7 +183,7 @@ export default function StoreLayout({ children }: StoreLayoutProps) {
   const content = (
     <TiendaSearchProvider key={pathnameStoreSlug || "default"}>
       <main
-        className="min-h-screen w-full max-w-full overflow-x-clip bg-white pb-24 text-slate-900"
+        className="group/store min-h-screen w-full max-w-full overflow-x-clip bg-white pb-24 text-slate-900"
         style={storeAccentStyle}
       >
         {isSupermarket ? (
@@ -201,7 +201,7 @@ export default function StoreLayout({ children }: StoreLayoutProps) {
         )}
 
         <div
-          className={`mx-auto w-full max-w-7xl overflow-hidden px-4 ${isSupermarket ? "" : contentTopPadding}`}
+          className={`mx-auto w-full max-w-7xl px-4 ${isCartPage ? "overflow-x-clip" : "overflow-hidden"} ${isSupermarket ? "" : contentTopPadding}`}
         >
           {children}
         </div>

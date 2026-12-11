@@ -119,6 +119,7 @@ type CreateOrderBody = {
     delivery_formatted_address?: string;
     delivery_distance_meters?: number | null;
     delivery_quoted_fee?: number | null;
+    delivery_minimum_order?: number | null;
   };
 };
 
@@ -623,7 +624,13 @@ export async function POST(request: Request) {
     let distanceMinimumOrder = 0;
     if (isUSDistanceDelivery) {
       try {
-        const quote = await quoteUSDistanceDelivery(checkoutConfig, form.us_delivery_address);
+        const quote = await quoteUSDistanceDelivery(checkoutConfig, form.us_delivery_address, {
+          latitude: form.delivery_latitude,
+          longitude: form.delivery_longitude,
+        });
+        if (quote.fee !== form.delivery_quoted_fee || quote.minimumOrder !== form.delivery_minimum_order) {
+          return NextResponse.json({ success: false, message: "La tarifa o el mínimo cambió. Vuelve a confirmar la ubicación antes de pagar.", code: "DELIVERY_QUOTE_CHANGED" }, { status: 409 });
+        }
         usDeliveryAddress = quote.address;
         deliveryLatitude = quote.address.latitude;
         deliveryLongitude = quote.address.longitude;

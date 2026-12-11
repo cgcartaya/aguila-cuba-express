@@ -7,7 +7,6 @@ import Link from "next/link";
 import {
   ArrowLeft,
   ArrowRight,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   CreditCard,
@@ -32,6 +31,8 @@ import { getCombosContainingAnyProduct } from "@/lib/services/combos";
 import { createSharedCart } from "@/lib/services/shared-carts";
 import StoreComboCard, { type StoreCombo } from "@/components/tienda/combos/StoreComboCard";
 import { getPurchaseQuantityLimit } from "@/lib/storefront/product-quantity-pricing";
+import { getCheckoutSettings } from "@/lib/checkout/settings-service";
+import type { CheckoutSettings } from "@/lib/checkout/types";
 import type { Product } from "@/types/cart";
 
 type ProductWithImages = Product & {
@@ -79,6 +80,29 @@ export default function CartPageClient() {
     store?.slug && !isDefaultStore
       ? `/tienda/${store.slug}/checkout`
       : "/tienda/checkout";
+
+  const [checkoutSettings, setCheckoutSettings] = useState<CheckoutSettings | null>(null);
+  const storeId = store?.id;
+  useEffect(() => {
+    if (!storeId) return;
+    let active = true;
+    void getCheckoutSettings(storeId).then(({ data, error }) => {
+      if (active && !error) setCheckoutSettings(data);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [storeId]);
+
+  const settings = checkoutSettings?.store_id === storeId ? checkoutSettings : null;
+  const distanceDelivery = settings?.enabled_delivery && settings.delivery_address_mode === "distance";
+  const showDelivery = !settings || settings.enabled_delivery || settings.enabled_cuba;
+  const deliveryMessage = requestMode
+    ? "Se coordina al confirmar la solicitud"
+    : distanceDelivery
+      ? "Calcularemos el costo de entrega según tu dirección antes de realizar el pago"
+      : settings ? "Se coordina después del pago" : "Las opciones de entrega se muestran al continuar";
+  const totalLabel = showDelivery ? "Total provisional" : "Total";
+  const quantitySavings = cart.reduce((sum, item) => sum +
+    Math.max(0, Number(item.base_price ?? item.price) - Number(item.price)) * item.quantity, 0);
 
   const total = cart.reduce(
     (sum, item) => sum + Number(item.price) * item.quantity,
@@ -354,28 +378,23 @@ export default function CartPageClient() {
                     key={item.id}
                     className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5"
                   >
-                    <div className="grid gap-4 sm:grid-cols-[132px_minmax(0,1fr)_110px] sm:items-center">
-                      <div className="relative aspect-square w-full max-w-[132px] overflow-hidden rounded-xl bg-slate-50">
+                    <div className="grid grid-cols-[72px_minmax(0,1fr)] gap-3 sm:grid-cols-[104px_minmax(0,1fr)_110px] sm:items-center sm:gap-4">
+                      <div className="relative aspect-square w-full max-w-[104px] overflow-hidden rounded-xl bg-slate-50">
                         <Image
                           src={item.image_url || "/placeholder-product.png"}
                           alt={item.name}
                           fill
-                          sizes="132px"
+                          sizes="(min-width: 640px) 104px, 72px"
                           className="object-contain p-2"
                         />
                       </div>
 
                       <div className="min-w-0">
-                        <span
-                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-black ${
-                            item.type === "combo"
-                              ? "bg-emerald-50 text-emerald-700"
-                              : "bg-blue-50 text-blue-700"
-                          }`}
-                        >
-                          {item.type === "combo" ? <Package size={11} /> : <ShoppingBag size={11} />}
-                          {item.type === "combo" ? "Combo" : "Producto"}
-                        </span>
+                        {item.type === "combo" && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[var(--store-accent-soft)] px-2.5 py-1 text-xs font-bold">
+                            <Package size={12} /> Combo
+                          </span>
+                        )}
                         <h2 className="mt-2 text-base font-black leading-snug sm:text-lg">
                           {item.name}
                         </h2>
@@ -389,17 +408,17 @@ export default function CartPageClient() {
                             </p>
                           )}
 
-                        <div className="mt-4 flex flex-wrap items-center gap-4">
+                        <div className="mt-3 flex flex-wrap items-center gap-1 sm:gap-3">
                           <div className="flex items-center rounded-xl border border-slate-200 bg-slate-50 p-1">
                             <button
                               type="button"
                               onClick={() => decreaseQuantity(item.id)}
-                              className="flex h-8 w-8 items-center justify-center rounded-lg bg-white shadow-sm"
+                              className="flex h-11 w-11 items-center justify-center rounded-lg bg-white shadow-sm"
                               aria-label={`Quitar uno de ${item.name}`}
                             >
                               <Minus size={15} />
                             </button>
-                            <span className="min-w-9 text-center text-sm font-black">
+                            <span className="min-w-6 text-center sm:min-w-9 text-sm font-black">
                               {item.quantity}
                             </span>
                             <button
@@ -413,7 +432,7 @@ export default function CartPageClient() {
                                     maxQuantityPerOrder: item.max_quantity_per_order,
                                   })
                               }
-                              className="flex h-8 w-8 items-center justify-center rounded-lg bg-white shadow-sm disabled:cursor-not-allowed disabled:text-slate-300"
+                              className="flex h-11 w-11 items-center justify-center rounded-lg bg-white shadow-sm disabled:cursor-not-allowed disabled:text-slate-300"
                               aria-label={`Agregar uno de ${item.name}`}
                             >
                               <Plus size={15} />
@@ -422,14 +441,15 @@ export default function CartPageClient() {
                           <button
                             type="button"
                             onClick={() => removeFromCart(item.id)}
-                            className="text-xs font-black text-slate-400 transition hover:text-red-600"
+                            className="inline-flex size-11 items-center justify-center rounded-xl text-slate-500 transition hover:bg-red-50 hover:text-red-700"
+                            aria-label={`Eliminar ${item.name} del carrito`}
                           >
-                            Eliminar
+                            <Trash2 size={17} />
                           </button>
                         </div>
                       </div>
 
-                      <div className="border-t border-slate-100 pt-3 sm:border-l sm:border-t-0 sm:pl-5 sm:pt-0 sm:text-right">
+                      <div className="col-span-2 flex items-center justify-between border-t border-slate-100 pt-3 sm:col-span-1 sm:block sm:border-l sm:border-t-0 sm:pl-4 sm:pt-0 sm:text-right">
                         <p className="text-xs font-bold text-slate-400">Subtotal</p>
                         <p className="mt-1 text-xl font-black">
                           <Price usd={Number(item.price) * item.quantity} />
@@ -551,54 +571,59 @@ export default function CartPageClient() {
               </Link>
             </div>
 
-            <aside className="hidden rounded-3xl bg-[var(--store-accent)] p-6 text-white shadow-xl lg:sticky lg:top-24 lg:block">
-              <h2 className="text-2xl font-black">Resumen del pedido</h2>
-              <div className="mt-6 space-y-4 text-sm">
-                <div className="flex items-center justify-between gap-4">
-                  <span className="text-white/65">Subtotal</span>
-                  <span className="font-black"><Price usd={total} /></span>
+            <aside className="h-fit overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm lg:sticky lg:top-24">
+              <header className="flex items-center gap-3 border-b border-slate-200 bg-[var(--store-accent-soft)] px-5 py-4">
+                <span className="rounded-xl bg-white p-2.5 text-[var(--store-accent)]"><ShoppingBag size={21} /></span>
+                <h2 className="text-xl font-black tracking-tight">Resumen del pedido</h2>
+              </header>
+              <div className="space-y-4 p-5">
+                <dl className="space-y-3 text-sm">
+                  <div className="flex items-center justify-between gap-4">
+                    <dt className="text-slate-600">Subtotal</dt>
+                    <dd className="font-bold"><Price usd={total} /></dd>
+                  </div>
+                  {quantitySavings > 0 && (
+                    <div className="flex items-center justify-between gap-4 text-emerald-800">
+                      <dt>Ahorro por cantidad incluido</dt>
+                      <dd className="font-bold"><Price usd={quantitySavings} /></dd>
+                    </div>
+                  )}
+                  {showDelivery && (
+                    <div className="flex items-start justify-between gap-4">
+                      <dt className="flex items-center gap-2 text-slate-600"><Truck size={16} /> Entrega</dt>
+                      <dd className="max-w-56 text-right text-xs leading-5 text-slate-700">{deliveryMessage}</dd>
+                    </div>
+                  )}
+                </dl>
+                <div className="border-t border-slate-200 pt-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="font-bold">{totalLabel}</span>
+                    <span className="text-2xl font-black tracking-tight"><Price usd={total} /></span>
+                  </div>
+                  {currency !== "USD" && !requestMode && (
+                    <p className="mt-1 text-right text-xs text-slate-600">
+                      ≈ ${total.toFixed(2)} USD · el cobro se hace en dólares
+                    </p>
+                  )}
                 </div>
-                <div className="flex items-start justify-between gap-5">
-                  <span className="text-white/65">Entrega</span>
-                  <span className="max-w-[190px] text-right text-xs font-semibold text-white/75">
-                    {requestMode ? "Se coordina al confirmar la solicitud" : "Se coordina después del pago"}
-                  </span>
-                </div>
-              </div>
-
-              <div className="my-6 h-px bg-white/15" />
-              <div className="flex items-end justify-between gap-4">
-                <span className="text-lg font-black">Total</span>
-                <span className="text-3xl font-black"><Price usd={total} /></span>
-              </div>
-              {currency !== "USD" && (
-                <p className="mt-2 text-right text-xs font-semibold text-white/50">
-                  ≈ ${total.toFixed(2)} USD — el cobro se hace en dólares
+                <Link
+                  href={checkoutUrl}
+                  className="hidden w-full items-center justify-center gap-2 rounded-xl bg-[var(--store-accent)] px-4 py-3.5 text-center font-bold text-white transition hover:brightness-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--store-accent)] lg:flex"
+                >
+                  {requestMode ? "Continuar con la solicitud" : "Continuar con el pedido"} <ArrowRight size={18} />
+                </Link>
+                <p className="flex items-center justify-center gap-2 border-t border-slate-200 pt-4 text-sm font-semibold text-slate-600">
+                  <ShieldCheck size={18} className="text-[var(--store-accent)]" />
+                  {requestMode ? "Solicitud sin pago en línea" : "Compra segura"}
                 </p>
-              )}
-
-              <Link
-                href={checkoutUrl}
-                className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--store-accent)] px-5 py-4 text-center font-black text-white shadow-lg shadow-slate-900/15 transition hover:brightness-90"
-              >
-                {requestMode ? "Continuar con la solicitud" : "Continuar con el pedido"} <ArrowRight size={18} />
-              </Link>
-
-              <div className="mt-6 space-y-3 border-t border-white/15 pt-5 text-sm font-semibold text-white/85">
-                <p className="flex items-center gap-3"><ShieldCheck size={18} /> {requestMode ? "Solicitud sin pago en línea" : "Pago seguro"}</p>
-                <p className="flex items-center gap-3"><Truck size={18} /> {requestMode ? "Entrega sujeta a confirmación" : "Entrega coordinada después del pago"}</p>
-                <p className="flex items-center gap-3"><CheckCircle2 size={18} /> Confirmación antes de finalizar</p>
               </div>
-              <p className="mt-5 text-xs leading-5 text-white/50">
-                {requestMode ? "La tienda confirmará la disponibilidad antes de registrar la venta." : "Podrás revisar los datos antes de completar la compra."}
-              </p>
             </aside>
 
-            <div className="fixed inset-x-0 bottom-[64px] z-40 border-t border-slate-200 bg-white p-3 shadow-[0_-8px_20px_rgba(6,27,58,0.10)] lg:hidden">
+            <div className="fixed inset-x-0 bottom-[64px] z-40 border-t border-slate-200 bg-white p-3 shadow-[0_-8px_20px_rgba(6,27,58,0.10)] group-has-[:is(input,textarea,select):focus]/store:hidden lg:hidden">
               <div className="mx-auto flex max-w-xl items-center gap-3">
                 <div className="min-w-0 flex-1">
                   <p className="text-[10px] font-black uppercase tracking-wide text-slate-400">
-                    Total estimado
+                    {showDelivery ? "Subtotal" : "Total"}
                   </p>
                   <p className="text-xl font-black"><Price usd={total} /></p>
                 </div>

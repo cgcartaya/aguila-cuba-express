@@ -8,7 +8,6 @@ import {
   ShoppingBag,
   Truck,
   ShieldCheck,
-  Copy,
   Zap,
 } from "lucide-react";
 import type { DeliveryZone } from "@/lib/services/settings";
@@ -32,6 +31,7 @@ type Props = {
   error: string;
   loading: boolean;
   canCheckout: boolean;
+  requireValidDelivery?: boolean;
   missingFields?: string[];
   onSubmit: () => void;
   storeId: string;
@@ -63,6 +63,7 @@ export function OrderSummary({
   error,
   loading,
   canCheckout,
+  requireValidDelivery = false,
   missingFields = [],
   onSubmit,
   storeId,
@@ -92,18 +93,17 @@ export function OrderSummary({
   const amountToPay = finalTotal + cardSurcharge;
 
   return (
-    <aside className="h-fit min-w-0 overflow-hidden rounded-3xl border border-slate-200/80 bg-white p-5 shadow-[0_18px_50px_rgba(15,23,42,0.10)] lg:sticky lg:top-5">
-      <div className="mb-5 flex items-center justify-between gap-3">
+    <aside className="h-fit min-w-0 overflow-hidden rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm lg:sticky lg:top-5">
+      <div className="-mx-5 -mt-5 mb-5 flex items-center justify-between gap-3 border-b border-slate-200 bg-[var(--store-accent-soft)] p-5">
         <div>
-          <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-blue-600">Tu compra</p>
           <h2 className="mt-1 text-xl font-extrabold tracking-tight text-slate-950">Resumen del pedido</h2>
         </div>
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-blue-50 text-blue-700"><ShoppingBag size={19} /></span>
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-white text-[var(--store-accent)]"><ShoppingBag size={19} /></span>
       </div>
 
-      <div className="space-y-3">
+      <div className="divide-y divide-slate-100">
         {cart.map((item) => (
-          <div key={item.id} className="flex min-w-0 items-start justify-between gap-3 text-sm">
+          <div key={item.id} className="flex min-w-0 items-start justify-between gap-3 py-3 text-sm">
             <div className="min-w-0">
               <span
                 className={`mb-1 inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-black ${
@@ -269,8 +269,8 @@ export function OrderSummary({
       <div className="my-5 border-t" />
 
       <div className="flex items-center justify-between text-lg font-bold">
-        <span>{payWith === "card" ? "Total a pagar" : "Total"}</span>
-        <span>{deliveryPendingMessage ? "Pendiente de envío" : <Price usd={amountToPay} />}</span>
+        <span>{deliveryPendingMessage ? "Total provisional" : payWith === "card" ? "Total a pagar" : "Total"}</span>
+        <span className="text-2xl"><Price usd={deliveryPendingMessage ? finalTotal : amountToPay} /></span>
       </div>
 
       {currency !== "USD" && !deliveryPendingMessage && (
@@ -369,13 +369,8 @@ export function OrderSummary({
       <button
         type="button"
         onClick={onSubmit}
-        disabled={loading}
-        aria-disabled={loading}
-        className={`flex w-full items-center justify-center gap-2 rounded-2xl px-5 py-4 font-bold text-white shadow-lg transition disabled:cursor-not-allowed disabled:opacity-60 ${
-          payWith === "card"
-            ? "bg-gradient-to-r from-blue-600 to-indigo-700 shadow-blue-600/25 hover:from-blue-700 hover:to-indigo-800"
-            : "bg-gradient-to-r from-purple-600 to-violet-700 shadow-purple-600/25 hover:from-purple-700 hover:to-violet-800"
-        }`}
+        disabled={loading || (requireValidDelivery && !canCheckout)}
+        className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--store-accent)] px-5 py-4 font-bold text-white shadow-sm transition hover:brightness-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--store-accent)] disabled:cursor-not-allowed disabled:opacity-60"
       >
         {loading ? (
           <>

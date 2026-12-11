@@ -207,7 +207,7 @@ function normalizeStreet(street: string) {
     .map((word) => streetAbbreviations[word] ?? word).join(" ");
 }
 
-async function verifyUSDeliveryAddress(input: Partial<USDeliveryAddress> | undefined): Promise<VerifiedUSDeliveryAddress> {
+export async function verifyUSDeliveryAddress(input: Partial<USDeliveryAddress> | undefined): Promise<VerifiedUSDeliveryAddress> {
   const field = (value: unknown) => typeof value === "string" ? value.trim() : "";
   const street = field(input?.street);
   const city = field(input?.city);
@@ -266,7 +266,15 @@ async function verifyUSDeliveryAddress(input: Partial<USDeliveryAddress> | undef
   };
 }
 
-export async function quoteUSDistanceDelivery(row: Record<string, unknown>, input: Partial<USDeliveryAddress> | undefined) {
+// Census interpolates addresses along a street segment. Allow a nearby entrance
+// adjustment while keeping the verified address as the coverage and pricing floor.
+const US_ENTRANCE_RADIUS_METERS = 150;
+
+export async function quoteUSDistanceDelivery(
+  row: Record<string, unknown>,
+  input: Partial<USDeliveryAddress> | undefined,
+  point: { latitude: unknown; longitude: unknown },
+) {
   const tiers = row.delivery_mile_tiers;
   const { delivery_origin_latitude: latitude, delivery_origin_longitude: longitude } = normalizeDistanceSettings(row);
   if (!validDeliveryMileTiers(tiers) || row.delivery_origin_latitude == null ||
@@ -275,14 +283,40 @@ export async function quoteUSDistanceDelivery(row: Record<string, unknown>, inpu
     throw new DeliveryQuoteError("La tienda todavía no configuró los tramos o el punto de salida.", 409);
   }
 
-  const address = await verifyUSDeliveryAddress(input);
-  const route = await getDrivingRoute({ latitude, longitude }, address, { osrmOnly: true });
+  if (typeof point.latitude !== "number" || typeof point.longitude !== "number" ||
+      validCoordinate(point.latitude, -90, 90) == null || validCoordinate(point.longitude, -180, 180) == null) {
+    throw new DeliveryQuoteError("Confirma la ubicación de entrega en el mapa.", 422);
+  }
+
+  const verified = await verifyUSDeliveryAddress(input);
+  const radians = Math.PI / 180;
+  const deltaLat = (point.latitude - verified.latitude) * radians;
+  const deltaLon = (point.longitude - verified.longitude) * radians;
+  const haversine = Math.sin(deltaLat / 2) ** 2 + Math.cos(verified.latitude * radians) *
+    Math.cos(point.latitude * radians) * Math.sin(deltaLon / 2) ** 2;
+  const offsetMeters = 2 * 6371000 * Math.asin(Math.sqrt(Math.min(1, haversine)));
+  if (offsetMeters > US_ENTRANCE_RADIUS_METERS) {
+    throw new DeliveryQuoteError("El marcador está demasiado lejos de la dirección. Verifica la dirección nuevamente y ajusta el punto cerca de la entrada.", 422);
+  }
+
+  const address = { ...verified, latitude: point.latitude, longitude: point.longitude };
+  const origin = { latitude, longitude };
+  const routeFor = (destination: VerifiedUSDeliveryAddress) => getDrivingRoute(origin, destination, { osrmOnly: true });
+  const confirmedRoute = routeFor(address);
+  const [route, verifiedRoute] = await Promise.all([
+    confirmedRoute,
+    offsetMeters === 0 ? confirmedRoute : routeFor(verified),
+  ]);
   const tier = getDeliveryMileTier(route.distanceMeters, tiers);
-  if (!tier) {
+  const verifiedTier = getDeliveryMileTier(verifiedRoute.distanceMeters, tiers);
+  if (!tier || !verifiedTier) {
     throw new DeliveryQuoteError(
       `Esta dirección está fuera de cobertura. El máximo es de ${tiers[tiers.length - 1].upToMiles} millas por carretera.`,
       422
     );
+  }
+  if (tier.fee < verifiedTier.fee || tier.minimumOrder < verifiedTier.minimumOrder) {
+    throw new DeliveryQuoteError("El punto elegido cambia la tarifa de la dirección verificada. Verifica la dirección y confirma un punto que corresponda a esa zona.", 422);
   }
   return { ...route, address, fee: tier.fee, minimumOrder: tier.minimumOrder };
 }
