@@ -44,10 +44,10 @@ export default function FolioShipmentWeightEditor({ line, invoiceTotal, paidCent
     }
   }
 
-  return <details className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-2" open={changed || Boolean(error)}>
-    <summary className="cursor-pointer text-sm font-semibold text-slate-700">
-      Corregir peso · {currentWeight(line)} lb{changed && <span className="ml-1 rounded bg-amber-100 px-1.5 text-xs text-amber-900">antes {original} lb</span>}
-    </summary>
+  return <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-2">
+    <p className="text-sm font-semibold text-slate-700">
+      Peso · {currentWeight(line)} lb{changed && <span className="ml-1 rounded bg-amber-100 px-1.5 text-xs text-amber-900">antes {original} lb</span>}
+    </p>
     <div className="mt-2 grid gap-2 text-sm sm:grid-cols-2">
       <label className="font-semibold">{label}
         <input className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2" type="number" inputMode="decimal"
@@ -78,5 +78,5 @@ export default function FolioShipmentWeightEditor({ line, invoiceTotal, paidCent
     {changed && line.existingIndex !== undefined && !error && <p className="mt-1 text-xs text-slate-600">
       Se guarda al pulsar «Guardar cambios». Se conservan aranceles, productos, descuentos, pagos y seguimiento.
     </p>}
-  </details>;
+  </div>;
 }
