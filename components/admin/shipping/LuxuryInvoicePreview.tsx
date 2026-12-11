@@ -31,6 +31,7 @@ import LuxuryFolioRecipientSelect, { type FolioRecipient } from "./LuxuryFolioRe
 import type { ShippingRate, ShippingServiceType, ShippingTrip } from "@/lib/shipping/types";
 import AdminPageHeader, { adminHeaderButton } from "@/components/admin/ui/AdminPageHeader";
 import { customsLineDescription } from "@/lib/billing/packaging";
+import { defaultTripForMode, folioShipmentMode, tripAcceptsMode, tripsForMode, transportModeLabels } from "@/lib/billing/folio-trips";
 import CustomsConcept from "@/components/shipping/CustomsConcept";
 
 type Props = Omit<ComponentProps<typeof CustomerRecipientPicker>, "onApply"> & {
@@ -58,7 +59,11 @@ type Line = {
   gift?: boolean;
   giftUnitCostCents?: number;
   existingIndex?: number;
+  /** Al editar: envío guardado (su índice) que este envío nuevo sustituye conservando su bulto. */
+  replacesIndex?: number;
   financeKey?: string;
+  /** Viaje del bulto (cada envío va en el viaje de su modalidad). */
+  tripId?: string;
   /** Peso volumétrico (solo aéreo): se cobra el mayor entre el peso real y el volumétrico. */
   realWeightLb?: number;
   volumetricLb?: number;
@@ -202,7 +207,8 @@ function lineCents(line: Line, eligible = 0) {
 export default function LuxuryInvoicePreview({
   trips, services, rates, wf = false, brand, isChildAgency, agencyName = "", publicOrigin = null, ...picker
 }: Props) {
-  const [tripId, setTripId] = useState("");
+  // Envío guardado (o aún sin guardar) que se está corrigiendo en el formulario de envío.
+  const [replacing, setReplacing] = useState<Line | null>(null);
   const [contact, setContact] = useState<CustomerSelection | null>(null);
   const [customer, setCustomer] = useState<{ id: string; name: string } | null>(null);
   const [adjustmentMode, setAdjustmentMode] = useState("fixed");
@@ -436,8 +442,20 @@ export default function LuxuryInvoicePreview({
     setRecipientId("");
     setLineType("");
     request.current = null;
-    setTripId(invoice.trip_id ?? "");
-    setLines(invoice.lines.map((line, existingIndex) => ({ ...line, existingIndex, id: crypto.randomUUID() })));
+    setReplacing(null);
+    const draftLines: Line[] = invoice.lines.map((line, existingIndex) => ({ ...line, existingIndex, id: crypto.randomUUID(),
+      // Folios sin viaje por bulto: el de cabecera si es de la modalidad del envío.
+      tripId: line.kind !== "shipment" ? undefined : line.tripId ?? (invoice.trip_id
+        && trips.some(trip => trip.id === invoice.trip_id && tripAcceptsMode(trip, shipmentMode(line))) ? invoice.trip_id : undefined) }));
+    setLines(draftLines);
+    // El viaje real de cada bulto (pudo moverse desde Envíos) manda sobre el guardado en el folio.
+    void supabase.from("shipments").select("billing_line_key,trip_id").eq("store_id", picker.storeId)
+      .eq("billing_folio_id", invoice.id).is("deleted_at", null).then(({ data }) => {
+        const byKey = new Map((data ?? []).map(row => [row.billing_line_key as string, row.trip_id as string | null]));
+        if (!byKey.size) return;
+        setRawLines(current => current.map(line => line.financeKey && byKey.has(line.financeKey) && line.existingIndex !== undefined
+          ? { ...line, tripId: byKey.get(line.financeKey) ?? undefined } : line));
+      });
     setPayments([]);
     resetRefund();
     setSaved(null);
@@ -477,7 +495,7 @@ export default function LuxuryInvoicePreview({
     setContact(null);
     setRecipients([]);
     setRecipientId("");
-    setTripId("");
+    setReplacing(null);
     setLineType("");
     setProducts([]);
     setCustoms([]);
@@ -540,7 +558,7 @@ export default function LuxuryInvoicePreview({
     try {
       const draft = {
         p_id: request.current, p_store: picker.storeId, p_customer: customer.id,
-        p_trip: lines.some(line => line.kind === "shipment") ? tripId || null : null,
+        p_trip: editing ? editing.trip_id ?? null : lines.find(line => line.kind === "shipment" && line.tripId)?.tripId ?? null,
         p_lines: lines.map(line => ({ ...line, providerId: providerFor(line) })), p_total_cents: total,
       };
       if (editing && refundCents > 0) refundId.current ??= crypto.randomUUID();
@@ -757,6 +775,11 @@ export default function LuxuryInvoicePreview({
   const validDevice = Boolean(electronicsType) && twoDecimals(boxWeight) && Number(boxWeight) >= 0.01 && Number(boxWeight) <= 200
     && twoDecimals(amount) && Number(amount) > 0 && Number(amount) <= 1000000;
   const validQuantity = validCustomsWeight && Number(units) >= 0 && quantity <= 100000 && Number.isFinite(quantity) && quantity > 0 && (!fixed || Number.isInteger(quantity));
+  const wrongTripLine = lines.find(line => {
+    if (line.kind !== "shipment" || !line.tripId) return false;
+    const trip = trips.find(item => item.id === line.tripId);
+    return trip ? !tripAcceptsMode(trip, shipmentMode(line)) : false;
+  });
   // Motivo visible de por qué el botón de guardar está desactivado (antes se desactivaba sin explicación).
   const openConcept = lineChoices.find(([type]) => type === lineType)?.[1] ?? "nuevo concepto";
   const saveBlocker = !customer ? "selecciona un cliente."
@@ -766,6 +789,7 @@ export default function LuxuryInvoicePreview({
     : invalidLineQuantity ? "la cantidad de cada producto debe estar entre 1 y 999."
     : lineType ? `tienes abierto el formulario «${openConcept}». Agrega ese concepto o ciérralo con «Cerrar».`
     : customsShipmentId ? "termina o cierra la edición de cargos aduanales."
+    : wrongTripLine ? `el envío «${wrongTripLine.description}» está en un viaje de otra modalidad. Elige su viaje.`
     : refundBlocker ? refundBlocker
     : !editing && !testMode && !folioSettings?.nextNumber ? "un administrador debe configurar el primer número de folio en Facturación."
     : !editing && !testMode && folioNumber !== "" && !(Number.isInteger(Number(folioNumber)) && Number(folioNumber) >= 1)
@@ -903,9 +927,31 @@ export default function LuxuryInvoicePreview({
       setLineError("Puedes añadir hasta 100 conceptos por factura.");
       return;
     }
-    const groupId = entries[0]?.kind === "shipment" ? crypto.randomUUID() : undefined;
+    const groupId = replacing?.groupId ?? (entries[0]?.kind === "shipment" ? crypto.randomUUID() : undefined);
+    let replaced = false;
+    const prepared: Line[] = entries.map(entry => {
+      const line: Line = { ...entry, groupId, id: crypto.randomUUID() };
+      if (line.kind !== "shipment") return line;
+      // Cada envío va al viaje actual de su modalidad (o al que ya tenía, si sigue siendo compatible).
+      const trip = defaultTripForMode(trips, shipmentMode(line), replacing?.tripId) || undefined;
+      line.tripId = trip;
+      line.serviceOn = replacing && trip === replacing.tripId && replacing.serviceOn ? replacing.serviceOn
+        : trip ? tripArrivalDate(trips, trip) : undefined;
+      if (replacing && !replaced) {
+        // El primer envío sustituye al que se edita: conserva bulto, proveedor y descuentos.
+        replaced = true;
+        Object.assign(line, { replacesIndex: replacing.existingIndex ?? replacing.replacesIndex,
+          providerId: replacing.providerId, providerName: replacing.providerName, gift: replacing.gift,
+          discountFixedCents: replacing.discountFixedCents, discountBps: replacing.discountBps, giftDiscount: replacing.giftDiscount });
+      }
+      return line;
+    });
     setCustomer({ id: contact.customer_id, name: contact.sender_name });
-    setLines(current => [...current, ...entries.map(line => ({ ...line, groupId, id: crypto.randomUUID() }))]);
+    setLines(current => {
+      const at = replacing ? current.findIndex(item => item.id === replacing.id) : -1;
+      return at === -1 ? [...current, ...prepared] : [...current.slice(0, at), ...prepared, ...current.slice(at + 1)];
+    });
+    setReplacing(null);
     setLineError("");
     setProducts([]);
     setCustoms([]);
@@ -928,35 +974,84 @@ export default function LuxuryInvoicePreview({
     setLineType("");
   }
 
+  // Abre un envío (guardado o no) en el formulario, como al crearlo. Al guardar lo sustituye en su lugar.
+  function editShipmentLine(line: Line) {
+    closeCustomsEditor();
+    setProducts([]);
+    setVolumetricItems([]);
+    setVolumetricBoxes([]);
+    setServiceDetails({});
+    resetServiceForm();
+    setReplacing(line);
+    setLineType("shipment");
+    setRecipientId(line.recipientId ?? "");
+    setServiceId(line.electronicsType ? electronicsPrefix + line.electronicsType : line.serviceId ?? "");
+    setCargoType(line.cargoType === "durable" ? "durable" : "general");
+    setGuide(line.guide ?? "");
+    setHbl(line.hbl ?? "");
+    setContents(line.contents ?? "");
+    setNotes(line.electronicsType ? line.description.split(" · ").slice(1).join(" · ") : "");
+    if (line.electronicsType) {
+      setUnits("1");
+      setBoxWeight(line.boxWeightLb ? String(line.boxWeightLb) : "");
+      setAmount(String(line.unitPrice));
+    } else if (line.unit === "lb") {
+      setUnits(String(line.realWeightLb ?? line.units));
+      setBoxWeight("");
+      setBoxWeights([""]);
+      setAmount("");
+    } else {
+      setUnits(String(line.units));
+      setBoxWeight(line.boxWeightLb ? String(line.boxWeightLb) : "");
+      setBoxWeights(Array.from({ length: Math.max(1, line.units) }, (_, index) => index === 0 && line.boxWeightLb ? String(line.boxWeightLb) : ""));
+      setAmount("");
+    }
+    window.setTimeout(() => document.getElementById("luxury-invoice-concepts")?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
+  }
+
   function selectDirectoryRecipient(recipient: FolioRecipient) {
     setRecipients(current => current.some(item => item.id === recipient.id) ? current : [...current, recipient]);
     setRecipientId(recipient.id);
   }
 
-  // Con viaje seleccionado, la fecha de los envíos es la llegada estimada del viaje.
-  // Solo se reemplaza la que vino del viaje anterior o la que estaba vacía.
-  function changeTrip(nextTripId: string) {
-    const previous = tripArrivalDate(trips, tripId);
-    const next = tripArrivalDate(trips, nextTripId);
-    setTripId(nextTripId);
-    setLines(current => current.map(line => line.kind === "shipment" && (!line.serviceOn || line.serviceOn === previous)
-      ? { ...line, serviceOn: next ?? "" } : line));
+  function shipmentMode(line: Pick<Line, "serviceId" | "electronicsType" | "cargoType" | "recipientId">) {
+    const country = recipients.find(item => item.id === line.recipientId)?.country_id
+      ?? picker.countries.find(item => item.code === "CU")?.id;
+    return folioShipmentMode(line, rates, country);
   }
 
-  const editingHasShipment = Boolean(editing && lines.some(line => line.kind === "shipment"));
-  const tripSelector = (
-    <label className="block text-sm font-bold">Viaje de referencia (opcional)
-      <select className={field} value={tripId} onChange={event => changeTrip(event.target.value)}>
-        <option value="">Sin viaje asociado</option>
-        {tripId && !trips.some(trip => trip.id === tripId) &&
-          <option value={tripId}>Viaje asignado (no disponible)</option>}
-        {trips.map(trip => <option key={trip.id} value={trip.id}>{trip.trip_number} · {trip.name}</option>)}
+  // Cada envío va en el viaje de su modalidad. Su fecha es la llegada estimada de ese viaje:
+  // solo se reemplaza la que vino del viaje anterior o la que estaba vacía.
+  function changeLineTrip(line: Line, nextTripId: string) {
+    const previous = line.tripId ? tripArrivalDate(trips, line.tripId) : undefined;
+    const next = nextTripId ? tripArrivalDate(trips, nextTripId) : undefined;
+    updateLine(line.id, { tripId: nextTripId || undefined,
+      ...(!line.serviceOn || line.serviceOn === previous ? { serviceOn: next ?? "" } : {}) });
+  }
+
+  function lineTripSelect(line: Line) {
+    const mode = shipmentMode(line);
+    const options = tripsForMode(trips, mode);
+    const current = line.tripId ? trips.find(trip => trip.id === line.tripId) : undefined;
+    const wrong = current && !tripAcceptsMode(current, mode);
+    return <label className="mt-2 block max-w-md text-sm font-semibold">
+      Viaje{mode ? ` · ${transportModeLabels[mode].toLowerCase()}` : ""}
+      <select className={field} value={line.tripId ?? ""} aria-invalid={Boolean(wrong)}
+        onChange={event => changeLineTrip(line, event.target.value)}>
+        <option value="">Sin viaje asignado</option>
+        {line.tripId && !options.some(trip => trip.id === line.tripId) && <option value={line.tripId}>
+          {current ? `${current.trip_number} · ${current.name} (otra modalidad)` : "Viaje asignado (cerrado o no disponible)"}
+        </option>}
+        {options.map(trip => <option key={trip.id} value={trip.id}>{trip.trip_number} · {trip.name}</option>)}
       </select>
-      <span className="mt-1 block text-xs font-normal text-slate-600">
-        Los bultos compatibles pueden usar este viaje. Asigna los de otras modalidades desde Envíos.
-      </span>
-    </label>
-  );
+      {wrong && mode && <span role="alert" className="mt-1 block text-xs font-bold text-red-700">
+        Este viaje es {transportModeLabels[current.transport_mode].toLowerCase()}: elige un viaje {transportModeLabels[mode].toLowerCase()}.
+      </span>}
+      {!options.length && <span className="mt-1 block text-xs font-normal text-slate-600">
+        No hay viajes abiertos {mode ? `de modalidad ${transportModeLabels[mode].toLowerCase()}` : ""}. Créalo en Envíos → Viajes.
+      </span>}
+    </label>;
+  }
 
   const recipientGeography = { countries: picker.countries, provinces: picker.provinces,
     municipalities: picker.municipalities, locations: picker.locations };
@@ -1211,8 +1306,8 @@ export default function LuxuryInvoicePreview({
     </section> : <fieldset disabled={saving} className="space-y-5">
     {editing ? <div className={card}>
       <p className="font-bold">Editar folio {folioLabel(editing.folio)} · {editing.customer_name}</p>
-      <p className="text-sm text-slate-600">Puedes quitar, agregar o sustituir conceptos y cambiar su proveedor. Para agregar conceptos, selecciona de nuevo al mismo cliente.</p>
-      {editingHasShipment && <div className="max-w-md">{tripSelector}</div>}
+      <p className="text-sm text-slate-600">Mientras el folio esté abierto puedes cambiarlo todo como en una factura nueva: cliente, conceptos,
+        y en cada envío su viaje, modalidad, destinatario y peso («Editar envío»). El bulto conserva su número y etiqueta.</p>
       <button type="button" className="rounded-lg border px-3 py-2" onClick={() => { clearDraft(); setSaved(editing); setError(""); }}>Salir de la edición</button>
     </div> : !testMode && <div className={card}>
       <label className="block max-w-xs text-sm font-bold">Número de folio
@@ -1242,32 +1337,37 @@ export default function LuxuryInvoicePreview({
       <p className="text-sm text-slate-600">Puedes programarla para una fecha posterior. Los saldos pendientes se muestran en Finanzas.</p>
     </div>
     </>}
-    <div id="luxury-invoice-customer" className="scroll-mt-24"><CustomerRecipientPicker {...picker} inlineRecipientSelection onApply={applyContact}
+    <div id="luxury-invoice-customer" className="scroll-mt-24"><CustomerRecipientPicker {...picker} key={editing?.id ?? "nueva"}
+      initialCustomerId={editing?.customer_id} inlineRecipientSelection onApply={applyContact}
       onCustomerUpdated={updated => {
         setContact(current => current?.customer_id === updated.id ? { ...current, sender_name: updated.name, sender_phone: updated.phone } : current);
         setCustomer(current => current?.id === updated.id ? { ...current, name: updated.name } : current);
         toast.success(`Cliente ${updated.customer_code} actualizado.`);
       }} /></div>
-    {customer && !sameCustomer && <p role="alert" className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
-      Vuelve a seleccionar a {customer.name} para añadir renglones a esta factura.
-    </p>}
-    <section className={card}>
+    {customer && !sameCustomer && contact?.customer_id && <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
+      <p className="min-w-0 flex-1">El cliente de esta factura es {customer.name}. ¿Quieres cambiarlo por {contact.sender_name}? Los conceptos se conservan.</p>
+      <button type="button" className="rounded-lg border border-amber-400 bg-white px-3 py-2 font-bold"
+        onClick={() => setCustomer({ id: contact.customer_id!, name: contact.sender_name })}>Usar a {contact.sender_name}</button>
+    </div>}
+    <section id="luxury-invoice-concepts" className={`${card} scroll-mt-24`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-xl font-black text-slate-950">Agregar a la factura</h2>
-        {lineType && <button type="button" className="rounded-lg border px-3 py-2 text-sm font-bold" onClick={() => { setLineType(""); setProducts([]); setCustoms([]); setShowCustomsCatalog(false); setLineError(""); }}>Cerrar</button>}
+        <h2 className="text-xl font-black text-slate-950">{replacing ? "Editar envío" : "Agregar a la factura"}</h2>
+        {lineType && <button type="button" className="rounded-lg border px-3 py-2 text-sm font-bold" onClick={() => { setReplacing(null); setLineType(""); setProducts([]); setCustoms([]); setShowCustomsCatalog(false); setLineError(""); }}>Cerrar</button>}
       </div>
       {conceptBlocker && <p role="status" className="text-sm font-bold text-amber-800">Para agregar conceptos: {conceptBlocker}</p>}
       <div className="flex flex-wrap gap-2">
         {lineChoices.filter(([type]) => type !== "discount" && !folioSettings?.disabledServices?.includes(type)).map(([type, label]) => (
           <button key={type} type="button" disabled={Boolean(conceptBlocker)}
-            aria-pressed={lineType === type} onClick={() => { if (type !== lineType) { setProducts([]); setCustoms([]); setShowCustomsCatalog(false); setLineError(""); setServiceDetails({}); setLocalPickup(true); resetServiceForm(); setAmount(""); setNotes(""); setLineType(type); } }}
+            aria-pressed={lineType === type} onClick={() => { if (type !== lineType) { setReplacing(null); setProducts([]); setCustoms([]); setShowCustomsCatalog(false); setLineError(""); setServiceDetails({}); setLocalPickup(true); resetServiceForm(); setAmount(""); setNotes(""); setLineType(type); } }}
             className={`rounded-xl border px-4 py-2.5 text-sm font-bold disabled:opacity-40 ${lineType === type ? "border-blue-700 bg-blue-50 text-blue-900" : "border-slate-300 text-slate-700"}`}>
             + {label}
           </button>
         ))}
       </div>
       {lineType === "shipment" && <div className="grid gap-4 border-t pt-4 sm:grid-cols-2">
-        {!editingHasShipment && tripSelector}
+        {replacing && <p className="rounded-xl bg-blue-50 p-3 text-sm text-blue-900 sm:col-span-2">
+          Editando «{replacing.description}». Cambia lo que necesites y pulsa «Guardar cambios del envío»; con «Cerrar» queda como estaba.
+        </p>}
         <LuxuryFolioRecipientSelect key={contact?.customer_id} storeId={picker.storeId} label={wf ? "Destinatario de este envío" : "Destinatario de este envío (opcional)"}
           recipients={recipients} value={recipientId} onSelect={setRecipientId} onAdd={selectDirectoryRecipient} customerId={contact?.customer_id} geography={recipientGeography} onUpdated={recipientUpdated} />
         <label className="block text-sm font-bold">Modalidad
@@ -1393,11 +1493,11 @@ export default function LuxuryInvoicePreview({
           onClick={() => {
             const destination = recipient ? [recipient.name, recipient.address].filter(Boolean).join(" · ") : undefined;
             addLines({ kind: "shipment", electronicsType, recipientId: recipient?.id, destination,
-              serviceOn: tripArrivalDate(trips, tripId), notes: notes.trim(),
+              notes: notes.trim(),
               description: [electronicsLabels[electronicsType].toUpperCase(), notes.trim()].filter(Boolean).join(" · "),
               units: 1, unit: "unidad", unitPrice: Number(amount), cargoType: "electronics",
               boxWeightLb: Number(boxWeight), guide: guide.trim(), hbl: hbl.trim() });
-          }}>Agregar {electronicsLabels[electronicsType].toLowerCase()}</button>
+          }}>{replacing ? "Guardar cambios del envío" : `Agregar ${electronicsLabels[electronicsType].toLowerCase()}`}</button>
         : <button type="button" className={button}
           disabled={Boolean(shipmentBlocker)}
           onClick={() => {
@@ -1405,7 +1505,6 @@ export default function LuxuryInvoicePreview({
             try {
               const destination = recipient ? [recipient.name, recipient.address].filter(Boolean).join(" · ") : undefined;
               const shipment: Omit<Line, "id"> = { kind: "shipment", recipientId: recipient?.id, serviceId: service.id,
-                serviceOn: tripArrivalDate(trips, tripId),
                 description: service.name,
                 destination, quotedRateId: wf ? rate?.id : undefined, units: quantity, unit: fixed ? (wf ? "unidad" : "caja") : "lb", unitPrice: offer?.regularRate ?? price,
                 cargoType: durable ? "durable" : offerAllowsDurable ? cargoType : fixed ? undefined : "general",
@@ -1427,7 +1526,7 @@ export default function LuxuryInvoicePreview({
             } catch (cause) {
               setLineError(cause instanceof Error ? cause.message : "Revisa los cargos aduanales.");
             }
-          }}>Agregar envío</button>}
+          }}>{replacing ? "Guardar cambios del envío" : "Agregar envío"}</button>}
         {(electronicsType ? deviceBlocker : shipmentBlocker) && <p role="status" className="self-center text-sm font-bold text-amber-800 sm:col-span-2">
           Para agregar: {electronicsType ? deviceBlocker : shipmentBlocker}
         </p>}
@@ -1584,13 +1683,14 @@ export default function LuxuryInvoicePreview({
                 <input className={field} type="date" min={line.serviceOn || undefined} value={line.serviceEnd ?? ""}
                   onChange={event => updateLine(line.id, { serviceEnd: event.target.value })} />
               </label>}
-            </div> : <label className="mt-2 block max-w-xs text-sm font-semibold">{line.kind === "shipment" && tripId
+            </div> : <>{line.kind === "shipment" && lineTripSelect(line)}
+            <label className="mt-2 block max-w-xs text-sm font-semibold">{line.kind === "shipment" && line.tripId
               ? "Fecha estimada de entrega" : "Fecha del servicio (opcional)"}
               <input className={field} type="date" value={line.serviceOn ?? ""} onChange={event => {
                 const serviceOn = event.target.value;
                 setLines(current => current.map(item => item.id === line.id ? { ...item, serviceOn } : item));
               }} />
-            </label>}
+            </label></>}
             </>}
             {line.destination && <p className="text-sm text-slate-600">{line.destination}</p>}
             {line.kind === "shipment" && line.cargoType !== "electronics" && <label className="mt-2 block text-sm font-semibold">
@@ -1666,9 +1766,16 @@ export default function LuxuryInvoicePreview({
               </button>
             )}
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <strong>{currency.format(line.cents / 100)}</strong>
+            {line.kind === "shipment" && (replacing?.id === line.id
+              ? <span className="rounded-lg bg-blue-100 px-3 py-2 text-sm font-bold text-blue-900">Editando arriba</span>
+              : <button type="button" className="rounded-lg border px-3 py-2 text-sm font-bold text-slate-700"
+                disabled={Boolean(lineType) || Boolean(customsShipmentId) || !sameCustomer}
+                title={!sameCustomer ? "Selecciona primero al cliente de la factura" : undefined}
+                aria-label={"Editar " + line.description} onClick={() => editShipmentLine(line)}>Editar envío</button>)}
             <button type="button" className="rounded-lg border px-3 py-2 text-sm font-bold text-slate-700"
+              disabled={replacing?.id === line.id}
               aria-label={"Quitar " + line.description} onClick={() => {
                 if (customsShipmentId === line.id) closeCustomsEditor();
                 setLines(current => current.filter(item => item.id !== line.id && !(line.kind === "shipment" && line.groupId && item.groupId === line.groupId)));
