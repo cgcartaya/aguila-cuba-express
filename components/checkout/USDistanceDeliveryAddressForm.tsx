@@ -51,7 +51,7 @@ export function USDistanceDeliveryAddressForm({ catalog, form, totals, storeId, 
   const cities = catalog?.[address.zip.slice(0, 5)];
   const suggestions = cities ?? [...new Set(Object.values(catalog ?? {}).flat())].sort();
   const issues = {
-    street: /^\d+[a-z]?\s+\S/i.test(address.street.trim()) ? "" : "Escribe el número y la calle, por ejemplo 6525 SW 6th St.",
+    street: /^\d+[a-z]?\s+\S/i.test(address.street.trim()) ? "" : "Falta el número de la propiedad o el nombre de la calle.",
     zip: /^\d{5}(-\d{4})?$/.test(address.zip.trim()) ? "" : "Escribe los 5 dígitos del ZIP.",
     city: address.city.trim() ? "" : "Escribe la ciudad o selecciona una sugerencia.",
     state: /^[a-z]{2}$/i.test(address.state.trim()) ? "" : "Indica las dos letras del estado.",
@@ -159,7 +159,7 @@ export function USDistanceDeliveryAddressForm({ catalog, form, totals, storeId, 
                 inputMode={name === "zip" ? "numeric" : undefined}
                 aria-invalid={attempted && !!issues[name]}
                 aria-describedby={attempted && issues[name] ? "issue-" + name : undefined}
-                placeholder={name === "street" ? "6525 SW 6th St" : undefined}
+                placeholder={name === "street" ? "Escribe el número y el nombre de la calle" : undefined}
                 value={address[name]}
                 autoComplete={autoComplete}
                 autoCapitalize={name === "state" ? "characters" : "words"}
