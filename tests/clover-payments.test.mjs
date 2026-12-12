@@ -6,7 +6,7 @@ import ts from 'typescript';
 import {createRequire} from 'node:module';
 import {createHmac} from 'node:crypto';
 const require=createRequire(import.meta.url);
-function load(path,mocks={}){const module={exports:{}};vm.runInNewContext(ts.transpileModule(fs.readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{module,exports:module.exports,require:n=>mocks[n]||require(n),Buffer,Date,URL,AbortSignal,console:{info(){},warn(){},error(){}},fetch:mocks.fetch});return module.exports;}
+function load(path,mocks={}){const fixtureModule ={exports:{}};vm.runInNewContext(ts.transpileModule(fs.readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{module:fixtureModule,exports:fixtureModule.exports,require:n=>mocks[n]||require(n),Buffer,Date,URL,AbortSignal,console:{info(){},warn(){},error(){}},fetch:mocks.fetch});return fixtureModule.exports;}
 const {verifyCloverSignature}=load('lib/payments/clover-signature.ts');
 test('Clover signatures validate raw bytes and reject replay, tampering and malformed signatures',()=>{
  const now=1700000000000,raw='{"type":"PAYMENT","status":"APPROVED"}',secret='test-only';
@@ -29,6 +29,7 @@ test('webhook only settles signed approved payments for the configured merchant'
  assert.equal((await send({test:true},false)).status,401);assert.equal(calls.length,0);
  assert.equal((await send({...event,test:true,merchantId:'other'})).status,400);assert.equal(calls.length,0);
  assert.equal((await send(event,false)).status,401);assert.equal(calls.length,0);
+ assert.equal((await send({...event,checkoutSessionId:"session"},false)).status,401);assert.equal(calls.length,0);
  assert.equal((await send({...event,merchantId:'other'})).status,400);assert.equal(calls.length,0);
  assert.equal((await send({...event,status:'DECLINED'})).status,200);assert.equal(calls.length,0);
  assert.equal((await send({...event,type:'REFUND'})).status,200);assert.equal(calls.length,0);

@@ -1,61 +1,273 @@
 "use client";
-import { useEffect, useState } from "react";
-import { supabase } from "@/lib/supabase";
+import { useState } from "react";
+import {
+  Webhook,
+  btn,
+  primary,
+  input,
+  request,
+  type Clover,
+  type Panel,
+} from "./PaymentControls";
 
-export default function CloverPaymentSettings({storeId}:{storeId:string}) {
- const [pageConfigUuid,setPageConfigUuid]=useState("");
- const [merchantId,setMerchantId]=useState("");
- const [privateToken,setPrivateToken]=useState("");
- const [webhookSecret,setWebhookSecret]=useState("");
- const [environment,setEnvironment]=useState("production");
- const [enabled,setEnabled]=useState(false);
- const [configured,setConfigured]=useState(false);
- const [busy,setBusy]=useState(true);
- const [message,setMessage]=useState("");
- const [reviews,setReviews]=useState<Array<{id:string;target_type:string;target_id:string;total_cents:number;payment_id:string}>>([]);
- const [origin,setOrigin]=useState("");
- useEffect(()=>{
-  let cancelled=false;
-  setPrivateToken("");setWebhookSecret("");setMessage("");setBusy(true);setOrigin(window.location.origin);
-  void (async()=>{
-   try {
-    const {data}=await supabase.auth.getSession();
-    const response=await fetch(`/api/admin/shipping-settings/clover?store_id=${encodeURIComponent(storeId)}`,{headers:{Authorization:`Bearer ${data.session?.access_token||""}`},cache:"no-store"});
-    const body=await response.json();
-    if(cancelled) return;
-    if(!response.ok) throw new Error(body.error||"No se pudo consultar Clover.");
-    setMerchantId(body.merchantId);setPageConfigUuid(body.pageConfigUuid||"");setEnvironment(body.environment);setEnabled(body.enabled);setConfigured(body.configured);setReviews(body.reviews||[]);
-   }catch(error){if(!cancelled)setMessage(error instanceof Error?error.message:"No se pudo consultar Clover.");}
-   finally{if(!cancelled)setBusy(false);}
-  })();
-  return ()=>{cancelled=true;};
- },[storeId]);
- async function save(){
-  setBusy(true);setMessage("");
-  try {
-   const {data}=await supabase.auth.getSession();
-   const response=await fetch("/api/admin/shipping-settings/clover",{method:"POST",headers:{Authorization:`Bearer ${data.session?.access_token||""}`,"Content-Type":"application/json"},body:JSON.stringify({store_id:storeId,merchantId,pageConfigUuid,privateToken,webhookSecret,environment,enabled})});
-   const body=await response.json();if(!response.ok)throw new Error(body.error||"No se pudo guardar.");
-   setPrivateToken("");setWebhookSecret("");setConfigured(true);setMessage("Configuración guardada.");
-  }catch(error){setMessage(error instanceof Error?error.message:"No se pudo guardar Clover.");}
-  finally{setBusy(false);}
- }
- const input="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm";
- return <section className="mt-6 rounded-2xl border border-emerald-200 bg-white p-6" aria-labelledby="clover-title">
-  <h2 id="clover-title" className="font-black text-[#061b3a]">Clover Hosted Checkout</h2>
-  <p className="mt-1 text-sm text-slate-500">Cobra pedidos y envíos en la cuenta Clover de esta tienda. Al activarlo, los nuevos pagos con tarjeta utilizarán Clover.</p>
-  {reviews.length>0&&<div role="alert" className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900"><p className="font-bold">Pagos recibidos que requieren revisión</p><p>El saldo o estado cambió durante el cobro. Comprueba estos pagos en Clover antes de ajustar el pedido o emitir una devolución.</p><ul className="mt-2 space-y-2">{reviews.map(item=><li key={item.id} className="break-all">{item.target_type==="order"?"Pedido":"Envío"}: {item.target_id} · ${(item.total_cents/100).toFixed(2)} · Pago Clover: {item.payment_id}</li>)}</ul></div>}
-  <div className="mt-4 space-y-3">
-   <label className="block text-sm font-bold">Entorno<select className={input} value={environment} disabled={busy} onChange={e=>setEnvironment(e.target.value)}><option value="production">Producción — dinero real</option><option value="sandbox">Sandbox — pruebas</option></select></label>
-   <label className="block text-sm font-bold">Merchant ID<input className={input} value={merchantId} disabled={busy} autoComplete="off" onChange={e=>setMerchantId(e.target.value)}/></label>
-   <label className="block text-sm font-bold">ID de la página Hosted Checkout (opcional)<input className={input} value={pageConfigUuid} disabled={busy} autoComplete="off" placeholder="Vacío: página predeterminada" onChange={e=>setPageConfigUuid(e.target.value)}/><span className="mt-1 block text-xs font-normal text-slate-500">Debe ser la misma página de Clover donde guardaste el webhook. El ID aparece al final de la dirección de edición, después de /configs/.</span></label>
-   <label className="block text-sm font-bold">Token privado<input type="password" className={input} value={privateToken} disabled={busy} autoComplete="new-password" placeholder={configured?"Guardado; deja vacío para conservarlo":"Private token de Hosted Checkout"} onChange={e=>setPrivateToken(e.target.value)}/></label>
-   <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600"><p>En Clover: Settings → Ecommerce → Hosted Checkout → Webhook URL. Pega esta dirección, genera el Signing Secret y guarda los cambios:</p><code className="mt-2 block break-all select-all">{origin}/api/webhooks/clover/{storeId}</code><p className="mt-2">Deja vacías las Redirect URLs en Clover para utilizar el regreso correspondiente a cada pedido o envío. Usa las credenciales del entorno seleccionado.</p></div>
-   <label className="block text-sm font-bold">Signing Secret del webhook<input type="password" className={input} value={webhookSecret} disabled={busy} autoComplete="new-password" placeholder={configured?"Guardado; deja vacío para conservarlo":"Secreto generado en Hosted Checkout"} onChange={e=>setWebhookSecret(e.target.value)}/></label>
-   <label className="flex items-center gap-2 text-sm font-bold"><input type="checkbox" checked={enabled} disabled={busy} onChange={e=>setEnabled(e.target.checked)}/>Usar Clover para pagos con tarjeta</label>
-   <p className="text-xs text-slate-500">Al desactivarlo, los nuevos cobros vuelven a la configuración de Stripe. Los pagos Clover ya iniciados siguen recibiendo confirmaciones.</p>
-   <button type="button" disabled={busy} onClick={()=>void save()} className="rounded-xl bg-emerald-700 px-5 py-3 text-sm font-bold text-white disabled:opacity-50">{busy?"Procesando…":"Guardar Clover"}</button>
-   {message&&<p role="status" className="text-sm font-bold text-slate-600">{message}</p>}
-  </div>
- </section>;
+export default function CloverPaymentSettings({
+  storeId,
+  t,
+  run,
+  data,
+  activate,
+  active,
+  restricted,
+}: Panel & {
+  data: Clover;
+  activate: () => void;
+  restricted: boolean;
+  active: boolean;
+}) {
+  const [step, next] = useState(0);
+  const [merchantId, merchant] = useState(data.merchantId);
+  const [pageConfigUuid, page] = useState(data.pageConfigUuid || "");
+  const [environment, env] = useState(
+    data.merchantId ? data.environment : "sandbox",
+  );
+  const [privateToken, token] = useState("");
+  const [webhookSecret, secret] = useState("");
+  const [reachable, probe] = useState<boolean>();
+  const url = window.location.origin + "/api/webhooks/clover/" + storeId;
+  const titles = [
+    t("Prepara tu cuenta", "Prepare your account"),
+    t("Credenciales", "Credentials"),
+    "Webhook",
+    t("Verifica la configuración", "Check setup"),
+    t("Activa Clover", "Activate Clover"),
+  ];
+  const hint = data.configured
+    ? t("Vacío conserva el valor guardado", "Leave blank to keep saved value")
+    : "";
+  const valid =
+    /^[a-zA-Z0-9]{8,64}$/.test(merchantId.trim()) &&
+    (!pageConfigUuid.trim() ||
+      /^[a-zA-Z0-9]{8,64}$/.test(pageConfigUuid.trim())) &&
+    (data.configured || !!privateToken.trim());
+  function save() {
+    if (
+      !confirm(
+        t(
+          "¿Guardar en esta tienda? Si Clover está habilitado, los cambios también afectan los envíos.",
+          "Save for this store? If Clover is enabled, changes affect shipments too.",
+        ),
+      )
+    )
+      return;
+    run(async () => {
+      await request(storeId, "clover", {
+        merchantId,
+        pageConfigUuid,
+        environment,
+        privateToken,
+        webhookSecret,
+      });
+      token("");
+      secret("");
+      probe(undefined);
+      next(3);
+    });
+  }
+  return (
+    <div className="space-y-4">
+      <progress
+        aria-label="Clover"
+        className="w-full accent-teal-700"
+        value={step + 1}
+        max={5}
+      />
+      <h3 className="text-lg font-bold">
+        {step + 1}/5 · {titles[step]}
+      </h3>
+      {step === 0 && (
+        <>
+          <p>
+            {t(
+              "Necesitas acceso de administrador, Hosted Checkout habilitado y las claves del mismo comercio y entorno.",
+              "You need admin access, Hosted Checkout and keys for the same merchant and environment.",
+            )}
+          </p>
+          <a
+            className="font-bold text-teal-800 underline"
+            target="_blank"
+            rel="noreferrer"
+            href="https://www.clover.com/dashboard"
+          >
+            {t("Abrir Clover", "Open Clover")} ↗
+          </a>
+        </>
+      )}
+      {step === 1 && (
+        <>
+          <label className="block">
+            {t("Entorno", "Environment")}
+            <select
+              className={input}
+              value={environment}
+              onChange={(e) => env(e.target.value)}
+            >
+              <option value="sandbox">Sandbox</option>
+              <option value="production">
+                {t("Producción · dinero real", "Production · real money")}
+              </option>
+            </select>
+          </label>
+          <label className="block">
+            Merchant ID ·{" "}
+            {t(
+              "Datos del comercio, 8 a 64 letras o números",
+              "Merchant details, 8–64 letters or digits",
+            )}
+            <input
+              className={input}
+              value={merchantId}
+              onChange={(e) => merchant(e.target.value)}
+            />
+          </label>
+          <label className="block">
+            Private Ecommerce Token · Settings → Ecommerce → Hosted Checkout
+            <input
+              type="password"
+              autoComplete="new-password"
+              className={input}
+              value={privateToken}
+              placeholder={hint}
+              onChange={(e) => token(e.target.value)}
+            />
+          </label>
+          <label className="block">
+            Hosted Checkout ID ·{" "}
+            {t(
+              "opcional, al final de la URL de edición tras /configs/",
+              "optional, at the end of the edit URL after /configs/",
+            )}
+            <input
+              className={input}
+              value={pageConfigUuid}
+              onChange={(e) => page(e.target.value)}
+            />
+          </label>
+        </>
+      )}
+      {step === 2 && (
+        <>
+          <p>Settings → Ecommerce → Hosted Checkout → Webhook URL</p>
+          <Webhook t={t} url={url} />
+          <p>
+            {t(
+              "Pega la URL en la misma página, genera el secreto y guarda. Deja Redirect URLs vacías para que cada pedido o envío indique su regreso. Usa Test URL para comprobar el acceso.",
+              "Paste on the same page, generate the secret and save. Leave Redirect URLs blank for per-order and shipment returns. Use Test URL to check access.",
+            )}
+          </p>
+          <label className="block">
+            Signing Secret
+            <input
+              className={input}
+              type="password"
+              autoComplete="new-password"
+              value={webhookSecret}
+              placeholder={hint}
+              onChange={(e) => secret(e.target.value)}
+            />
+          </label>
+        </>
+      )}
+      {step === 3 && (
+        <>
+          <p>
+            {data.configured
+              ? t(
+                  "Credenciales guardadas. Verificación del token pendiente.",
+                  "Credentials saved. Token verification pending.",
+                )
+              : t("Faltan credenciales.", "Missing credentials.")}
+          </p>
+          <button
+            className={btn}
+            onClick={() =>
+              run(async () => {
+                const response = await fetch(url, { cache: "no-store" });
+                probe(response.ok && (await response.json()).ok === true);
+              })
+            }
+          >
+            {t("Comprobar URL", "Check URL")}
+          </button>
+          <p role="status">
+            {reachable === undefined
+              ? t("URL sin comprobar", "URL unchecked")
+              : reachable
+                ? t(
+                    "URL accesible desde este navegador",
+                    "URL reachable from this browser",
+                  )
+                : t("URL inaccesible", "URL unreachable")}
+          </p>
+          <p>
+            {t(
+              "Test URL no valida la firma. No hay una prueba del token sin crear una sesión en esta integración. Para validar la firma y confirmar el pago, completa un pedido Sandbox y compara el pago aprobado con el pedido pagado.",
+              "Test URL does not validate signatures. This integration cannot test the token without creating a session. To validate the signature and confirm settlement, complete a Sandbox order and match the approved payment with the paid order.",
+            )}
+          </p>
+        </>
+      )}
+      {step === 4 && (
+        <p>
+          {data.merchantId} · {data.environment} ·{" "}
+          {t(
+            "También habilita Clover para envíos compatibles. Conserva las otras conexiones.",
+            "Also enables Clover for supported shipments. Keeps other connections.",
+          )}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {step > 0 && (
+          <button className={btn} onClick={() => next(step - 1)}>
+            {t("Atrás", "Back")}
+          </button>
+        )}
+        {step === 2 ? (
+          <button
+            className={primary}
+            disabled={!data.configured && !webhookSecret.trim()}
+            onClick={save}
+          >
+            {t("Guardar credenciales", "Save credentials")}
+          </button>
+        ) : step === 4 ? (
+          <button
+            className={primary}
+            disabled={active || restricted}
+            onClick={activate}
+          >
+            {restricted
+              ? t("No disponible", "Unavailable")
+              : active
+                ? t("Activa", "Active")
+                : t("Activar Clover", "Activate Clover")}
+          </button>
+        ) : (
+          <button
+            className={primary}
+            disabled={
+              (step === 1 && !valid) || (step === 3 && !data.configured)
+            }
+            onClick={() => next(step + 1)}
+          >
+            {t("Continuar", "Continue")}
+          </button>
+        )}
+        {step === 0 && data.configured && (
+          <button className={btn} onClick={() => next(3)}>
+            {t("Verificar", "Verify")}
+          </button>
+        )}
+      </div>
+    </div>
+  );
 }

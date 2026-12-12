@@ -5,7 +5,7 @@ import vm from "node:vm";
 import ts from "typescript";
 import { PGlite } from "@electric-sql/pglite";
 function load(path, deps = {}, globals = {}) {
-  const module = { exports: {} };
+  const fixtureModule = { exports: {} };
   vm.runInNewContext(
     ts.transpileModule(fs.readFileSync(path, "utf8"), {
       compilerOptions: {
@@ -14,8 +14,8 @@ function load(path, deps = {}, globals = {}) {
       },
     }).outputText,
     {
-      module,
-      exports: module.exports,
+      module:fixtureModule,
+      exports: fixtureModule.exports,
       require: (n) => {
         if (!(n in deps)) throw Error(n);
         return deps[n];
@@ -25,7 +25,7 @@ function load(path, deps = {}, globals = {}) {
       ...globals,
     },
   );
-  return module.exports;
+  return fixtureModule.exports;
 }
 const weight = load("lib/shipping/product-weight.ts");
 const xpress = load("lib/shipping/xpress-checkout.ts");
@@ -690,6 +690,7 @@ function deliveryPointFields(point) {
 test("exact minimum permits the order, uses the server fee and stores the verified US address", async () => {
   const h = distanceHarness(8 * 1609.344);
   h.data.products[0].price = 50;
+  h.data.stores[0].active_payment_provider = "clover";
   const response = await h.post({
     method: "delivery",
     items: [item("p")],
@@ -710,6 +711,7 @@ test("exact minimum permits the order, uses the server fee and stores the verifi
   assert.equal(payload.subtotal, 50);
   assert.equal(payload.delivery_fee, 10);
   assert.equal(payload.total, 60);
+  assert.equal(payload.checkout_payment_provider, "clover");
   assert.equal(payload.exact_address, formattedAddress);
   assert.equal(payload.delivery_formatted_address, formattedAddress);
   assert.equal(payload.delivery_latitude, 25.7745);
@@ -887,6 +889,7 @@ test("schema migration preserves proportional settings and separate activation u
 
 test("pickup requires activation and ignores previous delivery data", async () => {
   const h = distanceHarness(0);
+  h.data.stores[0].active_payment_provider = "clover";
   const body = { method: "pickup", items: [item("p")], form: { exact_address: "old", delivery_quoted_fee: 99 } };
   assert.equal((await h.post(body)).status, 422);
   Object.assign(h.data.checkout_settings[0], { enabled_pickup: true, florida_zip_cities: {}, delivery_origin_address: "4165 E 8th Ave, Hialeah, FL 33013" });
@@ -894,6 +897,7 @@ test("pickup requires activation and ignores previous delivery data", async () =
   assert.equal(response.status, 200, await response.text());
   const order = h.writes.find(w => w.table === "orders").payload;
   assert.equal(order.delivery_fee, 0);
+  assert.equal(order.checkout_payment_provider, "clover");
   assert.match(order.exact_address, /Recogida en tienda.*4165/);
   assert.equal(order.delivery_latitude, null);
   assert.equal(h.calls.length, 0);
