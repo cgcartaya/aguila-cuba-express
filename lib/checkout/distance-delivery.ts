@@ -207,7 +207,7 @@ function normalizeStreet(street: string) {
     .map((word) => streetAbbreviations[word] ?? word).join(" ");
 }
 
-export async function verifyUSDeliveryAddress(input: Partial<USDeliveryAddress> | undefined): Promise<VerifiedUSDeliveryAddress> {
+export async function verifyUSDeliveryAddress(input: Partial<USDeliveryAddress> | undefined, catalog?: Record<string, string[]> | null): Promise<VerifiedUSDeliveryAddress> {
   const field = (value: unknown) => typeof value === "string" ? value.trim() : "";
   const street = field(input?.street);
   const city = field(input?.city);
@@ -220,8 +220,11 @@ export async function verifyUSDeliveryAddress(input: Partial<USDeliveryAddress> 
   }
 
   const zip5 = zip.slice(0, 5);
+  if (catalog && state !== "FL") throw new DeliveryQuoteError("Solo entregamos en Florida (FL).", 422);
+  const aliases = catalog?.[zip5] ?? [];
+  const knownCity = aliases.some(name => name.toUpperCase() === city.toUpperCase());
   const params = new URLSearchParams({
-    street, city, state, zip: zip5, benchmark: "Public_AR_Current", format: "json",
+    street, city: knownCity ? aliases[0] : city, state, zip: zip5, benchmark: "Public_AR_Current", format: "json",
   });
   const response = await fetch(`https://geocoding.geo.census.gov/geocoder/locations/address?${params}`, {
     signal: AbortSignal.timeout(8000),
@@ -242,7 +245,8 @@ export async function verifyUSDeliveryAddress(input: Partial<USDeliveryAddress> 
     const to = Number(addressComponents?.toAddress);
     // Census locates a number along a street segment using its address range.
     return matchedStreet && normalizeStreet(matchedStreet) === normalizeStreet(street) &&
-      addressComponents?.city?.toUpperCase() === city.toUpperCase() &&
+      (addressComponents?.city?.toUpperCase() === city.toUpperCase() ||
+        (knownCity && aliases.some(name => name.toUpperCase() === addressComponents?.city?.toUpperCase()))) &&
       addressComponents.state === state && addressComponents.zip === zip5 &&
       /^\d+$/.test(addressComponents.fromAddress) && /^\d+$/.test(addressComponents.toAddress) &&
       houseNumber >= Math.min(from, to) && houseNumber <= Math.max(from, to) &&
@@ -288,7 +292,7 @@ export async function quoteUSDistanceDelivery(
     throw new DeliveryQuoteError("Confirma la ubicación de entrega en el mapa.", 422);
   }
 
-  const verified = await verifyUSDeliveryAddress(input);
+  const verified = await verifyUSDeliveryAddress(input, row.florida_zip_cities as Record<string, string[]> | null);
   const radians = Math.PI / 180;
   const deltaLat = (point.latitude - verified.latitude) * radians;
   const deltaLon = (point.longitude - verified.longitude) * radians;
