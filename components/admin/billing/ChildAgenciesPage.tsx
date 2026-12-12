@@ -6,6 +6,7 @@ import BillingGate from "@/components/admin/shipping/BillingGate";
 import FolioPackagesPanel from "@/components/admin/billing/FolioPackagesPanel";
 import { AgencyOverridesDialog, PriceListDialog } from "@/components/admin/billing/AgencyPrices";
 import { AgencyStatementView } from "@/components/admin/billing/AgencyStatement";
+import { SettlementsPanel } from "@/components/admin/billing/AgencySettlements";
 import type { Folio } from "@/components/admin/shipping/LuxuryInvoicePreview";
 import type { AccessStore } from "@/lib/admin/access";
 import type { FolioPackage } from "@/lib/billing/package-labels";
@@ -71,6 +72,15 @@ function ChildAgencies({ parent }: { parent: AccessStore }) {
   const [priceList, setPriceList] = useState(false);
   const [statementFor, setStatementFor] = useState<AgencySummary | null>(null);
   const [reload, setReload] = useState(0);
+  const [pendingReports, setPendingReports] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    let active = true;
+    void supabase.rpc("get_pending_child_payment_reports", { p_parent: parent.id }).then(({ data }) => {
+      if (active) setPendingReports((data ?? {}) as Record<string, number>);
+    });
+    return () => { active = false; };
+  }, [parent.id, reload]);
 
   useEffect(() => {
     let active = true;
@@ -128,7 +138,9 @@ function ChildAgencies({ parent }: { parent: AccessStore }) {
       invoiceHeading.current?.scrollIntoView({ block: "start" });
     }}>Ver sus facturas</button>
     <button type="button" className={button} onClick={() => setFeesFor(item)}><Settings2 size={16} aria-hidden="true" />Precios</button>
-    <button type="button" className={button} onClick={() => setStatementFor(item)}><Receipt size={16} aria-hidden="true" />Estado de cuenta</button>
+    <button type="button" className={button} onClick={() => setStatementFor(item)}><Receipt size={16} aria-hidden="true" />Cierres y pagos
+      {pendingReports[item.storeId] ? <span className="rounded-full bg-amber-400 px-1.5 text-[11px] font-black text-amber-950"
+        aria-label={`${pendingReports[item.storeId]} pago(s) por confirmar`}>{pendingReports[item.storeId]}</span> : null}</button>
   </div>;
 
   const agencyIdentity = (item: AgencySummary) => <div className="flex min-w-0 items-center gap-3">
@@ -291,8 +303,12 @@ function ChildAgencies({ parent }: { parent: AccessStore }) {
     {openFolio && <ChildFolioDialog parentId={parent.id} parentName={parent.name} folioId={openFolio}
       onClose={() => { setOpenFolio(null); refresh(); }} />}
     {feesFor && <AgencyOverridesDialog parent={parent} agency={feesFor} onClose={changed => { setFeesFor(null); if (changed) refresh(); }} />}
-    {statementFor && <Dialog title={`Estado de cuenta · ${statementFor.name}`} onClose={() => { setStatementFor(null); refresh(); }}>
-      <AgencyStatementView parentId={parent.id} childId={statementFor.storeId} />
+    {statementFor && <Dialog title={`Cierres y pagos · ${statementFor.name}`} onClose={() => { setStatementFor(null); refresh(); }}>
+      <SettlementsPanel parentId={parent.id} childId={statementFor.storeId} mode="parent" />
+      <details className="rounded-2xl border border-slate-200 bg-white p-4">
+        <summary className="cursor-pointer text-sm font-black text-slate-900">Estado de cuenta corrido (todos los movimientos)</summary>
+        <div className="mt-4"><AgencyStatementView parentId={parent.id} childId={statementFor.storeId} /></div>
+      </details>
     </Dialog>}
     {priceList && <PriceListDialog parent={parent} onClose={changed => { setPriceList(false); if (changed) refresh(); }} />}
   </main>;
