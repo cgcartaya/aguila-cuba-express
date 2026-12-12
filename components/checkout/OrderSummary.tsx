@@ -89,7 +89,7 @@ export function OrderSummary({
   const { currency, format } = useCurrency();
   const discountAmount = Math.min(appliedDiscount?.discountAmount || 0, totals.finalTotal);
   const finalTotal = Math.max(totals.finalTotal - discountAmount, 0) + managementFee;
-  const cardSurcharge = payWith === "card"
+  const cardSurcharge = payWith === "card" && cardSurchargeRate > 0
     ? (cardOnly ? corralCardFeeCents(Math.round(finalTotal * 100)) : Math.round(finalTotal * cardSurchargeRate * 100)) / 100
     : 0;
   const amountToPay = finalTotal + cardSurcharge;
@@ -350,7 +350,7 @@ export function OrderSummary({
             <div className="mt-3 flex items-start gap-2.5 rounded-2xl bg-blue-50 px-3.5 py-3">
               <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white"><Zap size={12} /></span>
               <p className="text-xs font-semibold leading-relaxed text-blue-900">
-                {cardOnly ? "La comisión de tarjeta es el 3 % del total final y ya está incluida. " : cardSurcharge > 0 && `Se añadirá un recargo de ${(cardSurchargeRate * 100).toFixed(1)}% por tarjeta. ` }
+                {cardOnly && !cardSurcharge ? "Sin comisión de tarjeta. " : cardOnly ? "La comisión de tarjeta es el 3 % del total final y ya está incluida. " : cardSurcharge > 0 && `Se añadirá un recargo de ${(cardSurchargeRate * 100).toFixed(1)}% por tarjeta. ` }
                 Pagarás exactamente <strong>${amountToPay.toFixed(2)} USD</strong> de forma segura.
                 En cuanto confirmes verás tu pedido aprobado al instante.
               </p>

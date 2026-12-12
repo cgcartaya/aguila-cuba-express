@@ -51,3 +51,15 @@ export function orderCardRate(slug: string | null | undefined, order: {
   return slug === CORRAL.slug && Number(order.customer_management_fee) === CORRAL.handling
     ? CORRAL.cardRate : CARD_SURCHARGE_RATE;
 }
+
+// Only the single five-cent test item qualifies. Never trust a client exemption flag.
+export function isCorralTestPickup(
+  slug: string | null | undefined,
+  pickup: boolean,
+  items: readonly { product_id: string | null; quantity: number }[],
+  subtotal: number,
+) {
+  return slug === CORRAL.slug && pickup && items.length === 1 &&
+    items[0].product_id === "37c234b9-a2b5-467b-b3cd-e4986f334fd1" &&
+    items[0].quantity === 1 && subtotal === 0.05;
+}

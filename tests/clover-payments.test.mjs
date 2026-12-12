@@ -62,3 +62,9 @@ test("Corral splits the already included fees once and preserves the payable amo
   assert.equal(items[1].name, "Online Order Handling Fee");
   assert.equal(items[2].name, "Credit Card Fee (3%)");
 });
+
+test("five-cent checkout sends exactly five cents to Clover", async () => {
+  const h = harness();
+  await h.api.createCloverCheckout(settings, { ...params, amountCents: 5 });
+  assert.deepEqual(h.sent.body.shoppingCart.lineItems.map(i => i.price), [5]);
+});

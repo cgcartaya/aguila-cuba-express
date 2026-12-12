@@ -941,3 +941,23 @@ test("Corral requires card and includes handling, delivery and one Perla dollar 
   assert.equal(payload.platform_fixed_fee_amount, 1);
   assert.equal(payload.total, 103.09);
 });
+
+test("only a single Corral test pickup waives handling, card and Perla fees", async () => {
+  const id = "37c234b9-a2b5-467b-b3cd-e4986f334fd1";
+  const { isCorralTestPickup } = load("lib/config/features.ts");
+  const slug = "el-corral-criollo";
+  for (const args of [[slug,false,[item(id)],0.05],["other",true,[item(id)],0.05],
+    [slug,true,[item(id),item("q")],0.05],[slug,true,[item(id,2)],0.05],
+    [slug,true,[item(id)],1],[slug,true,[item("p")],0.05]]) {
+    assert.equal(isCorralTestPickup(...args),false);
+  }
+  const h = distanceHarness(0);
+  Object.assign(h.data.stores[0], { slug, active_payment_provider: "clover" });
+  Object.assign(h.data.products[0], { id, price: 0.05 });
+  Object.assign(h.data.checkout_settings[0], { enabled_pickup: true, florida_zip_cities: {}, delivery_origin_address: "Test" });
+  const response = await h.post({ method:"pickup", items:[item(id)], intendedPaymentMethod:"card", form:{} });
+  assert.equal(response.status,200, await response.text());
+  const order = h.writes.find(w => w.table === "orders").payload;
+  assert.equal(order.total,0.05);
+  for (const k of ["platform_fee_amount","platform_fixed_fee_amount","customer_management_fee","delivery_fee"]) assert.equal(order[k],0);
+});

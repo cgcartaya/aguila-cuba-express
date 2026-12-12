@@ -56,7 +56,7 @@ import { applyPlatformFee } from "@/lib/storefront/product-quantity-pricing";
 import { sendNewOrderNotification } from "@/lib/notifications/order-notification";
 import { sendCustomerOrderConfirmationEmail } from "@/lib/notifications/customer-order-email";
 import { readPaymentAvailability } from "@/lib/services/payment-availability";
-import { CORRAL, corralCardFeeCents, getPlatformOrderFixedFee } from "@/lib/config/features";
+import { CORRAL, isCorralTestPickup, corralCardFeeCents, getPlatformOrderFixedFee } from "@/lib/config/features";
 import {
   calculateDistanceDeliveryFee,
   DeliveryQuoteError,
@@ -772,7 +772,8 @@ export async function POST(request: Request) {
       deliveryFee = 0;
     }
 
-    const platformFixedFee = corral ? CORRAL.perla : getPlatformOrderFixedFee(store.slug, store.platform_order_fixed_fee);
+    const testPickup = isCorralTestPickup(store.slug, pickup, preparedItems, subtotal);
+    const platformFixedFee = testPickup ? 0 : corral ? CORRAL.perla : getPlatformOrderFixedFee(store.slug, store.platform_order_fixed_fee);
     const platformFeeAmount = money(
       preparedItems.reduce((sum, item) => sum + item.platform_fee_amount, 0) +
         platformFixedFee
@@ -785,7 +786,7 @@ export async function POST(request: Request) {
     let discountCampaignId: string | null = null;
     let discountCode: string | null = null;
 
-    if (body.discountCampaignId && body.discountCode) {
+    if (!testPickup && body.discountCampaignId && body.discountCode) {
       const campaignId = clean(body.discountCampaignId, 64);
       const code = clean(body.discountCode, 80).toUpperCase();
 
@@ -822,10 +823,10 @@ export async function POST(request: Request) {
       discountCode = campaign.code;
     }
 
-    const managementFee = corral ? CORRAL.handling : customerManagementFee(freshExpress, includesFreshFruit);
+    const managementFee = testPickup ? 0 : corral ? CORRAL.handling : customerManagementFee(freshExpress, includesFreshFruit);
     const beforeCard = money(Math.max(subtotal + deliveryFee - discountAmount, 0) + managementFee);
     // All Corral orders are card-only. Store the full amount once, including on retries.
-    const cardFee = corral ? corralCardFeeCents(Math.round(beforeCard * 100)) / 100 : 0;
+    const cardFee = corral && !testPickup ? corralCardFeeCents(Math.round(beforeCard * 100)) / 100 : 0;
     const total = money(beforeCard + cardFee);
 
     const customerIsRecipient = pickup || isLocalDelivery || isDistanceDelivery;
