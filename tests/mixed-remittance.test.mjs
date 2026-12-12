@@ -6,10 +6,10 @@ import ts from 'typescript';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
 function load(path,mocks={}) {
- const module={exports:{}};
+ const fixtureModule ={exports:{}};
  vm.runInNewContext(ts.transpileModule(fs.readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText,
- {module,exports:module.exports,require:name=>name in mocks?mocks[name]:require(name),Date,Intl});
- return module.exports;
+ {module:fixtureModule,exports:fixtureModule.exports,require:name=>name in mocks?mocks[name]:require(name),Date,Intl});
+ return fixtureModule.exports;
 }
 const delivery=load('lib/shipping/remittance-delivery.ts');
 const formatter=load('lib/notifications/remittance-whatsapp-message.ts',{'@/lib/shipping/remittance-delivery':delivery});
@@ -34,6 +34,7 @@ test('linked product orders cannot start an additional card charge',async()=>{
  let providerCalls=0;
  const q={select(){return q},eq(){return q},is(){return q},maybeSingle:async()=>({data:{id:'order',store_id:'store',source_shipment_id:'shipment',payment_status:'pending',total:102.50},error:null})};
  const api=load('app/api/checkout/pay-with-card/route.ts',{
+  "@/lib/shipping/xpress-checkout":{customerManagementFeeLines:()=>[]},
   'next/server':{NextResponse:{json:(body,options)=>({body,status:options?.status??200})}},
   '@/lib/supabase-admin':{supabaseAdmin:{from:()=>q}},
   '@/lib/services/clover-admin':{getCloverSettings:async()=>{providerCalls++;},createCloverCheckout:()=>{providerCalls++;}},
@@ -45,7 +46,7 @@ test('linked product orders cannot start an additional card charge',async()=>{
  assert.equal(response.status,409);assert.equal(providerCalls,0);assert.match(response.body.message,/factura del envío/);
 });
 test('shipping catalog returns the base price without the storefront markup',async()=>{
- const admin={from:table=>{const q={select(){return q},eq(){return q},is(){return q},gt(){return q},order(){return q},limit(){return q},single:async()=>({data:{platform_fee_enabled:true,platform_fee_percent:2.5},error:null}),then(resolve){return Promise.resolve({data:[{id:'product',name:'Product',price:100,stock:5}],error:null}).then(resolve)}};return q;}};
+ const admin={from:()=>{const q={select(){return q},eq(){return q},is(){return q},gt(){return q},order(){return q},limit(){return q},single:async()=>({data:{platform_fee_enabled:true,platform_fee_percent:2.5},error:null}),then(resolve){return Promise.resolve({data:[{id:'product',name:'Product',price:100,stock:5}],error:null}).then(resolve)}};return q;}};
  const api=load('app/api/admin/remittances/products/route.ts',{'next/server':{},'@/lib/supabase-admin':{supabaseAdmin:admin},
   '@/lib/remittances/server':{adminAccess:async()=>{},reply:value=>value,failure:error=>{throw error;}}});
  const response=await api.GET({nextUrl:new URL('https://example.test?storeId=store')});

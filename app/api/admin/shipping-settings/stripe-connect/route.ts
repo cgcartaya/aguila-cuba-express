@@ -25,7 +25,7 @@ async function access(request: NextRequest, storeId: string) {
 // Traduce el status de la capability de Stripe v2 a nuestros 2 flags.
 // "active" = puede cobrar. Cualquier otra cosa (pending/restricted/
 // unsupported/ausente) la tratamos como "todavía no".
-function readMerchantStatus(account: any) {
+function readMerchantStatus(account: { configuration?: { merchant?: { capabilities?: { card_payments?: { status?: string } } } }; requirements?: { entries?: unknown[] } }) {
   const capability = account?.configuration?.merchant?.capabilities?.card_payments;
   const chargesEnabled = capability?.status === "active";
   // v2 no tiene un solo booleano "details_submitted" como v1: se infiere de
@@ -63,14 +63,14 @@ export async function GET(request: NextRequest) {
 
       revalidateTag("payment-availability", { expire: 0 });
       return NextResponse.json({ ok: true, connected: true, chargesEnabled, detailsSubmitted });
-    } catch (e) {
+    } catch {
       // Si Stripe no responde, devolvemos lo último que sabíamos en vez de tronar.
       return NextResponse.json({
         ok: true,
         connected: true,
         chargesEnabled: store.stripe_charges_enabled,
         detailsSubmitted: store.stripe_details_submitted,
-        warning: (e as Error).message,
+        warning: "No se pudo verificar la cuenta de Stripe.",
       });
     }
   }
@@ -165,7 +165,7 @@ export async function POST(request: NextRequest) {
     });
 
     return NextResponse.json({ ok: true, url: accountLink.url });
-  } catch (e) {
-    return fail((e as Error).message, 500);
+  } catch {
+    return fail("No se pudo verificar la cuenta de Stripe.", 500);
   }
 }
