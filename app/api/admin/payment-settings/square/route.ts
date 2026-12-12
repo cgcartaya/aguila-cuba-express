@@ -149,7 +149,10 @@ export async function POST(request: NextRequest) {
   const userId = await authorize(request, storeId);
   if (!userId) return reply({ error: "Acceso denegado." }, 403);
   try {
-    const settings = await readSquareSettings(storeId);
+    const settings =
+      body.action === "provider" && body.provider !== "square"
+        ? null
+        : await readSquareSettings(storeId);
     if (body.action === "connect") {
       if (settings)
         return reply({ error: "La tienda ya tiene una cuenta Square." }, 409);
@@ -258,16 +261,87 @@ export async function POST(request: NextRequest) {
               p_store_id: storeId,
               p_provider: provider,
             });
-      if (updateError || !data)
+      if (updateError) {
+        const code = updateError.code || "RPC";
+        return reply(
+          {
+            error: `Error de base de datos (${code}) al cambiar la pasarela. Vuelve a consultar la tienda.`,
+          },
+          503,
+        );
+      }
+      if (data !== true) {
+        // Mirror activate_store_clover only for diagnosis. The RPC remains authoritative.
+        if (provider === "clover" && !clover?.enabled) {
+          const {
+            data: orders,
+            count,
+            error,
+          } = await supabaseAdmin
+            .from("orders")
+            .select("id,order_number", { count: "exact" })
+            .eq("store_id", storeId)
+            .is("checkout_payment_provider", null)
+            .eq("payment_status", "pending")
+            .is("deleted_at", null)
+            .not("status", "in", "(cancelled,canceled)")
+            .order("id")
+            .limit(20);
+          if (error)
+            return reply(
+              {
+                error:
+                  "Clover rechazó la activación y no se pudieron consultar los pedidos heredados.",
+              },
+              503,
+            );
+          if (orders?.length) {
+            const refs = orders.map((o) => o.order_number || o.id).join(", ");
+            const more = (count ?? orders.length) - orders.length;
+            return reply(
+              {
+                code: "legacy_orders_pending",
+                error: `No se habilitó Clover. Hay pedidos con pago pendiente sin pasarela asignada (${refs}${more > 0 ? ` y ${more} más` : ""}). Activar Clover cambiaría su vía de cobro. Concilia los pagos antes de continuar.`,
+              },
+              409,
+            );
+          }
+        }
         return reply(
           {
             error:
-              "Revisa la configuración y los pedidos heredados pendientes antes de cambiar.",
+              provider === "clover"
+                ? "Clover rechazó la activación. Vuelve a consultar el comercio, el entorno y las credenciales guardadas."
+                : provider === "square"
+                  ? "No se pudo seleccionar Square. Comprueba la ubicación y el estado de la conexión."
+                  : "No se encontró la tienda al guardar la pasarela.",
           },
           409,
         );
+      }
       revalidateTag("payment-availability", { expire: 0 });
-      return reply({ provider });
+      const { data: saved, error: readError } = await supabaseAdmin
+        .from("stores")
+        .select("active_payment_provider")
+        .eq("id", storeId)
+        .single();
+      if (readError || !saved)
+        return reply(
+          {
+            error:
+              "No se pudo confirmar la pasarela guardada. Actualiza antes de reintentar.",
+          },
+          503,
+        );
+      if (saved.active_payment_provider !== provider)
+        return reply(
+          {
+            error:
+              "La pasarela guardada no coincide con la solicitada. Actualiza la página.",
+          },
+          409,
+        );
+      return reply({ provider: saved.active_payment_provider });
     }
     if (!settings)
       return reply({ error: "Conecta una cuenta Square primero." }, 409);
@@ -347,6 +421,14 @@ export async function POST(request: NextRequest) {
       locations: result.locations.map(({ id, name }) => ({ id, name })),
     });
   } catch {
+    if (body.action === "provider")
+      return reply(
+        {
+          error:
+            "No se pudo verificar la configuración o confirmar la pasarela. Actualiza antes de reintentar.",
+        },
+        503,
+      );
     return reply(
       { error: "No se pudo completar la operación con Square." },
       503,

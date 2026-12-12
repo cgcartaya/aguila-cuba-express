@@ -79,7 +79,7 @@ function Center({ storeId, name }: { storeId: string; name: string }) {
       mounted.current = false;
     };
   }, [storeId]);
-  async function run(work: () => Promise<void>) {
+  async function run(work: () => Promise<void>, selection?: Provider | null) {
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
@@ -87,13 +87,28 @@ function Center({ storeId, name }: { storeId: string; name: string }) {
     try {
       await work();
       if (!mounted.current) return;
+      if (selection !== undefined) {
+        update(
+          (previous) =>
+            previous && {
+              ...previous,
+              square: { ...previous.square, provider: selection },
+              clover:
+                selection === "clover"
+                  ? { ...previous.clover, enabled: true }
+                  : previous.clover,
+            },
+        );
+        open(undefined);
+        say(t("Pasarela guardada", "Provider saved"));
+        return;
+      }
       const value = await load(storeId);
       update(value);
       say(t("Consulta actualizada", "Status refreshed"));
     } catch (error) {
       say(
-        !en &&
-          error instanceof Error &&
+        error instanceof Error &&
           error.message &&
           error.message !== "Failed to fetch"
           ? error.message
@@ -120,7 +135,8 @@ function Center({ storeId, name }: { storeId: string; name: string }) {
     );
   const { square: s, clover: c, direct: d } = data;
   const q = s.connection;
-  const automatic: Provider = c.enabled ? "clover" : "stripe";
+  const automatic: Provider =
+    c.enabled && c.configured && c.merchantId ? "clover" : "stripe";
   const active = s.provider ?? automatic;
   const pending = t(
     "Guardada · pendiente de verificar",
@@ -163,7 +179,19 @@ function Center({ storeId, name }: { storeId: string; name: string }) {
       id: c.merchantId,
       env: c.merchantId ? c.environment : null,
       ready: c.configured && !!c.merchantId,
-      status: c.configured ? pending : c.merchantId ? partial : missing,
+      status:
+        c.configured && c.merchantId
+          ? t(
+              "Credenciales guardadas · conexión sin verificar",
+              "Credentials saved · connection unverified",
+            ) +
+            " · " +
+            (c.enabled
+              ? t("Habilitada", "Enabled")
+              : t("Deshabilitada", "Disabled"))
+          : c.merchantId
+            ? partial
+            : missing,
     },
     square: {
       name: "Square",
@@ -226,9 +254,15 @@ function Center({ storeId, name }: { storeId: string; name: string }) {
     )
       return;
     void run(async () => {
-      await request(storeId, "square", { action: "provider", provider });
-      open(undefined);
-    });
+      const saved = await request(storeId, "square", {
+        action: "provider",
+        provider,
+      });
+      if (saved?.provider !== provider || saved.error)
+        throw new Error(
+          t("No se confirmó la selección.", "Selection not confirmed."),
+        );
+    }, provider);
   }
   const props = {
     storeId,
@@ -389,7 +423,10 @@ function Center({ storeId, name }: { storeId: string; name: string }) {
             );
           })}
         </div>
-        <p className="text-sm font-semibold" role="status">
+        <p
+          className="sticky top-2 z-10 break-words rounded-lg bg-white p-2 text-sm font-semibold empty:hidden"
+          role="status"
+        >
           {busy ? t("Procesando…", "Processing…") : message}
         </p>
         {panel && panel !== "switch" && (
