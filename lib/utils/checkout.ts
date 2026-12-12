@@ -1,5 +1,5 @@
 import type { DeliveryZone } from "@/lib/services/settings";
-import { CARD_SURCHARGE_RATE } from "@/lib/config/features";
+import { orderCardRate } from "@/lib/config/features";
 import type {
   CheckoutCartItem,
   CheckoutForm,
@@ -127,6 +127,7 @@ export function buildWhatsappOrderMessageFromDbOrder({
     zone_name?: string | null;
     exact_address?: string | null;
     subtotal?: number | null;
+    customer_management_fee?: number | null;
     delivery_fee?: number | null;
     discount_code?: string | null;
     discount_amount?: number | null;
@@ -163,10 +164,11 @@ export function buildWhatsappOrderMessageFromDbOrder({
 
   const baseTotal =
     Number(order.subtotal || 0) +
-    Number(order.delivery_fee || 0) -
+    Number(order.delivery_fee || 0) + Number(order.customer_management_fee || 0) -
     Number(order.discount_amount || 0);
   const storedTotal = Number(order.total || 0);
-  const inferredCardSurcharge = Math.round(baseTotal * CARD_SURCHARGE_RATE * 100) / 100;
+  const cardRate = orderCardRate(storeSlug, order);
+  const inferredCardSurcharge = Math.round(Math.round(baseTotal * 100) * cardRate) / 100;
   const surchargeApplies = order.payment_method === "card" &&
     !(storeSlug === "wf-cago" && order.checkout_payment_provider === "square");
   const cardSurcharge =
@@ -248,9 +250,9 @@ ${productsText}
 RESUMEN
 
 Subtotal: $${Number(order.subtotal || 0).toFixed(2)}
-Domicilio: $${Number(order.delivery_fee || 0).toFixed(2)}
+Domicilio: $${Number(order.delivery_fee || 0).toFixed(2)}${order.customer_management_fee ? `\n${storeSlug === "el-corral-criollo" ? "Online Order Handling Fee" : "Cargo de gestión"}: $${Number(order.customer_management_fee).toFixed(2)}` : ""}
 ${order.discount_code ? `Descuento (${order.discount_code}): -${Number(order.discount_amount || 0).toFixed(2)}` : ""}
-${cardSurcharge > 0 ? `Recargo por tarjeta (${(CARD_SURCHARGE_RATE * 100).toFixed(1)}%): ${cardSurcharge.toFixed(2)}` : ""}
+${cardSurcharge > 0 ? `Recargo por tarjeta (${(cardRate * 100).toFixed(1)}%): ${cardSurcharge.toFixed(2)}` : ""}
 
 TOTAL FINAL: ${displayedTotal.toFixed(2)}
 

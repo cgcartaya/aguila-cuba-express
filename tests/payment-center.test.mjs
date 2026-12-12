@@ -143,17 +143,26 @@ test("pay-with-card follows the existing order, including automatic legacy selec
       },
     },
   ).outputText;
-  for (const [assigned, enabled, expected] of [
+  for (const [assigned, enabled, expected, corral] of [
     [null, true, "clover"],
     [null, false, "stripe"],
     ["stripe", true, "stripe"],
     ["clover", false, "blocked"],
     ["clover", true, "clover"],
     ["square", true, "square"],
+    ["square", true, "square", true],
+    ["clover", true, "clover", true],
+    ["stripe", false, "stripe", true],
   ]) {
     const exports = {};
     const calls = [];
     const mock = {
+      "@/lib/config/features": {
+        CORRAL: { slug: "el-corral-criollo", handling: 1.99 },
+      },
+      "@/lib/shipping/xpress-checkout": {
+        customerManagementFeeLines: (amount) => [{ label: "Handling", amount }],
+      },
       "next/server": {
         NextResponse: { json: (data, opts) => opts?.status || 200 },
       },
@@ -170,11 +179,22 @@ test("pay-with-card follows the existing order, including automatic legacy selec
                     ? {
                         id: "order",
                         checkout_payment_provider: assigned,
-                        total: 60,
+                        total: corral ? 103.09 : 60,
+                        ...(corral
+                          ? {
+                              subtotal: 90,
+                              delivery_fee: 10,
+                              discount_amount: 1.99,
+                              customer_management_fee: 1.99,
+                            }
+                          : {}),
                         payment_method: "card",
                         payment_status: "pending",
                       }
-                    : { active_payment_provider: "square" },
+                    : {
+                        active_payment_provider: "square",
+                        slug: corral ? "el-corral-criollo" : "demo",
+                      },
               }),
             };
             return q;
@@ -184,13 +204,15 @@ test("pay-with-card follows the existing order, including automatic legacy selec
       "@/lib/services/clover-admin": {
         getCloverSettings: async () => ({ enabled }),
         createCloverCheckout: async (_, input) => {
-          assert.equal(input.amountCents, 6000);
+          assert.equal(input.amountCents, corral ? 10309 : 6000);
+          assert.equal(input.includedCardFeeCents, corral ? 309 : undefined);
           calls.push("clover");
           return "fake";
         },
       },
       "@/lib/services/square-checkout": {
-        createSquareCheckout: async () => {
+        createSquareCheckout: async (input) => {
+          assert.equal(input.amountCents, corral ? 10309 : 6000);
           calls.push("square");
           return "fake";
         },
@@ -201,7 +223,27 @@ test("pay-with-card follows the existing order, including automatic legacy selec
       "@/lib/services/stripe-admin": {
         getStoreStripeContext: () => {
           calls.push("stripe");
-          return null;
+          if (!corral) return null;
+          return {
+            applyPlatformFee: true,
+            stripe: {
+              checkout: {
+                sessions: {
+                  create: async (session) => {
+                    assert.equal(session.payment_intent_data, undefined);
+                    assert.deepEqual(
+                      Array.from(
+                        session.line_items,
+                        (i) => i.price_data.unit_amount,
+                      ),
+                      [9801, 199, 309],
+                    );
+                    return { url: "fake" };
+                  },
+                },
+              },
+            },
+          };
         },
       },
     };
@@ -211,10 +253,12 @@ test("pay-with-card follows the existing order, including automatic legacy selec
       require: (name) => mock[name] || {},
     });
     const result = await exports.POST({
+      headers: { get: () => "https://example.test" },
       nextUrl: { origin: "https://example.test" },
       json: async () => ({ storeId: "store", orderId: "order", total: 1 }),
     });
     assert.deepEqual(calls, expected === "blocked" ? [] : [expected]);
+    if (corral) assert.equal(result, 200);
     if (expected === "blocked") assert.equal(result, 503);
   }
 });

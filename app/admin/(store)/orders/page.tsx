@@ -19,6 +19,7 @@ const ORDERS_SELECT = `
   xpress_market_revision,
   subtotal,
   delivery_fee,
+  customer_management_fee,
   platform_fee_amount,
   platform_fixed_fee_amount,
   discount_amount,

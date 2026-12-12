@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { getStoreStripeContext } from "@/lib/services/stripe-admin";
 import {
-  CARD_SURCHARGE_RATE,
+  CORRAL, CARD_SURCHARGE_RATE,
   PLATFORM_ORDER_FIXED_FEE,
 } from "@/lib/config/features";
 import { createSquareCheckout } from "@/lib/services/square-checkout";
@@ -24,7 +24,7 @@ export async function POST(request: NextRequest) {
 
   const { data: order, error } = await supabaseAdmin
     .from("orders")
-    .select("id, store_id, order_number, total, customer_management_fee, payment_status, platform_fixed_fee_amount, customer_name, source_shipment_id, checkout_payment_provider, status, stock_restored, payment_method")
+    .select("id, store_id, order_number, total, subtotal, delivery_fee, discount_amount, customer_management_fee, payment_status, platform_fixed_fee_amount, customer_name, source_shipment_id, checkout_payment_provider, status, stock_restored, payment_method")
     .eq("id", orderId)
     .eq("store_id", storeId)
     .is("deleted_at", null)
@@ -64,6 +64,12 @@ export async function POST(request: NextRequest) {
 
   if (storeError || !store) return fail("Tienda no encontrada.", 404);
 
+  const corral = store.slug === CORRAL.slug && Number(order.customer_management_fee) === CORRAL.handling;
+  const includedFee = corral ? Math.round(Number(order.total) * 100) - Math.round((
+    Number(order.subtotal) + Number(order.delivery_fee || 0) - Number(order.discount_amount || 0) + CORRAL.handling
+  ) * 100) : 0;
+  if (corral && (!Number.isSafeInteger(includedFee) || includedFee <= 0))
+    return fail("Revisa el desglose del pedido antes de cobrar.", 409);
   if (order.checkout_payment_provider === "square") {
     if (store.is_active === false || store.module_store_enabled === false) return fail("La tienda no está disponible.", 409);
     try {
@@ -84,6 +90,7 @@ export async function POST(request: NextRequest) {
     if (clover?.enabled) {
       const origin = request.nextUrl.origin;
       const url = await createCloverCheckout(clover, { storeId, targetType: "order", targetId: order.id,
+        ...(corral ? { includedCardFeeCents: includedFee } : {}),
         customer: { firstName: order.customer_name || "Cliente" },
         amountCents: Math.round(Number(order.total)*100), name: `Pedido ${order.order_number || order.id.slice(0,8)}`,
         successUrl: `${origin}/tienda/pago-exitoso?order=${encodeURIComponent(order.order_number || order.id)}`,
@@ -104,7 +111,7 @@ export async function POST(request: NextRequest) {
   // Recargo por pagar con tarjeta — es para Frank, no para la plataforma.
   // Va como línea aparte en el Checkout, nunca mezclado con el precio del
   // pedido, para que quede claro que es un cargo distinto.
-  const surchargeCents = Math.round(amountCents * CARD_SURCHARGE_RATE);
+  const surchargeCents = corral ? includedFee : Math.round(amountCents * CARD_SURCHARGE_RATE);
   // Misma comisión de plataforma que ya usa el resto de la app — solo
   // aplica en modo "connect" (cuenta conectada), y solo sobre el precio
   // del pedido, no sobre el recargo (el recargo es de Frank, no se reparte
@@ -130,7 +137,7 @@ export async function POST(request: NextRequest) {
           price_data: {
             currency: "usd",
             product_data: { name: `Pedido ${order.order_number || order.id.slice(0, 8)}` },
-            unit_amount: amountCents - managementFeeCents,
+            unit_amount: amountCents - managementFeeCents - includedFee,
           },
           quantity: 1,
         },
@@ -145,13 +152,13 @@ export async function POST(request: NextRequest) {
         {
           price_data: {
             currency: "usd",
-            product_data: { name: `Recargo por pago con tarjeta (${(CARD_SURCHARGE_RATE * 100).toFixed(1)}%)` },
+            product_data: { name: corral ? "Credit Card Fee (3%)" : `Recargo por pago con tarjeta (${(CARD_SURCHARGE_RATE * 100).toFixed(1)}%)` },
             unit_amount: surchargeCents,
           },
           quantity: 1,
         },
       ],
-      ...(stripeCtx.applyPlatformFee
+      ...(stripeCtx.applyPlatformFee && !corral
         ? { payment_intent_data: { application_fee_amount: applicationFeeCents } }
         : {}),
       success_url: `${origin}/tienda/pago-exitoso?order=${encodeURIComponent(order.order_number || order.id)}`,

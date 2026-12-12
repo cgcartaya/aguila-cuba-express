@@ -20,7 +20,7 @@ import { customerManagementFeeLines } from "@/lib/shipping/xpress-checkout";
 import Price from "@/components/tienda/Price";
 import { useCurrency } from "@/contexts/CurrencyContext";
 import ZelleIcon from "@/components/checkout/ZelleIcon";
-import { CARD_SURCHARGE_RATE } from "@/lib/config/features";
+import { corralCardFeeCents, CARD_SURCHARGE_RATE } from "@/lib/config/features";
 
 type Props = {
   cart: CheckoutCartItem[];
@@ -45,6 +45,7 @@ type Props = {
   deliveryRequiresZone?: boolean;
   deliveryPendingMessage?: string;
   locationLabel?: string;
+  cardOnly?: boolean;
   cardPaymentAvailable?: boolean;
   cardSurchargeRate?: number;
   payWith?: "whatsapp" | "card";
@@ -78,6 +79,7 @@ export function OrderSummary({
   deliveryPendingMessage,
   locationLabel,
   cardPaymentAvailable = false,
+  cardOnly = false,
   cardSurchargeRate = CARD_SURCHARGE_RATE,
   payWith = "whatsapp",
   onChangePayWith,
@@ -88,7 +90,7 @@ export function OrderSummary({
   const discountAmount = Math.min(appliedDiscount?.discountAmount || 0, totals.finalTotal);
   const finalTotal = Math.max(totals.finalTotal - discountAmount, 0) + managementFee;
   const cardSurcharge = payWith === "card"
-    ? Math.round(finalTotal * cardSurchargeRate * 100) / 100
+    ? (cardOnly ? corralCardFeeCents(Math.round(finalTotal * 100)) : Math.round(finalTotal * cardSurchargeRate * 100)) / 100
     : 0;
   const amountToPay = finalTotal + cardSurcharge;
 
@@ -228,7 +230,7 @@ export function OrderSummary({
 
         {cardSurcharge > 0 && !deliveryPendingMessage && (
           <div className="flex items-center justify-between font-semibold text-blue-700">
-            <span>Recargo por tarjeta ({(cardSurchargeRate * 100).toFixed(1)}%)</span>
+            <span>{cardOnly ? "Credit Card Fee (3%)" : `Recargo por tarjeta (${(cardSurchargeRate * 100).toFixed(1)}%)`}</span>
             <span>+<Price usd={cardSurcharge} /></span>
           </div>
         )}
@@ -303,7 +305,7 @@ export function OrderSummary({
           <div className="mb-3 flex items-center justify-between gap-2">
             <div>
               <p className="text-xs font-extrabold uppercase tracking-[0.14em] text-slate-500">Forma de pago</p>
-              <p className="mt-1 text-sm font-bold text-slate-900">Elige la opción que prefieras</p>
+              <p className="mt-1 text-sm font-bold text-slate-900">{cardOnly ? "Pago exclusivo con tarjeta" : "Elige la opción que prefieras"}</p>
             </div>
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-[10px] font-extrabold text-emerald-700"><LockKeyhole size={11} /> Seguro</span>
           </div>
@@ -325,7 +327,7 @@ export function OrderSummary({
               {payWith === "card" && <span className="absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-full bg-white text-blue-600"><Check size={12} strokeWidth={3.5} /></span>}
             </button>
 
-            <button
+            {!cardOnly && <button
               type="button"
               onClick={() => onChangePayWith?.("whatsapp")}
               className={`group relative min-w-0 overflow-hidden rounded-2xl border-2 p-3.5 text-left transition-all ${
@@ -339,7 +341,7 @@ export function OrderSummary({
                 <span><span className="block text-sm font-extrabold">Zelle</span><span className={`block text-[10px] font-semibold ${payWith === "whatsapp" ? "text-purple-100" : "text-slate-400"}`}>Transferencia</span></span>
               </div>
               {payWith === "whatsapp" && <span className="absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-full bg-white text-purple-600"><Check size={12} strokeWidth={3.5} /></span>}
-            </button>
+            </button>}
           </div>
 
           {/* Instrucciones — cambian según el método elegido, para que a nadie
@@ -348,7 +350,7 @@ export function OrderSummary({
             <div className="mt-3 flex items-start gap-2.5 rounded-2xl bg-blue-50 px-3.5 py-3">
               <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white"><Zap size={12} /></span>
               <p className="text-xs font-semibold leading-relaxed text-blue-900">
-                {cardSurcharge > 0 && `Se añadirá un recargo de ${(cardSurchargeRate * 100).toFixed(1)}% por tarjeta. ` }
+                {cardOnly ? "La comisión de tarjeta es el 3 % del total final y ya está incluida. " : cardSurcharge > 0 && `Se añadirá un recargo de ${(cardSurchargeRate * 100).toFixed(1)}% por tarjeta. ` }
                 Pagarás exactamente <strong>${amountToPay.toFixed(2)} USD</strong> de forma segura.
                 En cuanto confirmes verás tu pedido aprobado al instante.
               </p>
@@ -369,7 +371,7 @@ export function OrderSummary({
       <button
         type="button"
         onClick={onSubmit}
-        disabled={loading || (requireValidDelivery && !canCheckout)}
+        disabled={loading || (cardOnly && !cardPaymentAvailable) || (requireValidDelivery && !canCheckout)}
         className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--store-accent)] px-5 py-4 font-bold text-white shadow-sm transition hover:brightness-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--store-accent)] disabled:cursor-not-allowed disabled:opacity-60"
       >
         {loading ? (
@@ -377,7 +379,7 @@ export function OrderSummary({
             <Loader2 className="animate-spin" size={20} />
             {payWith === "card" ? "Preparando el pago..." : "Creando orden..."}
           </>
-        ) : payWith === "card" ? (
+        ) : cardOnly && !cardPaymentAvailable ? "Pago con tarjeta no disponible" : payWith === "card" ? (
           <>
             <CreditCard size={20} />
             Pagar ${amountToPay.toFixed(2)} con tarjeta

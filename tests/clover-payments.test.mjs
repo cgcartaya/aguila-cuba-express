@@ -14,7 +14,7 @@ test('Clover signatures validate raw bytes and reject replay, tampering and malf
  assert.equal(verifyCloverSignature(raw,`t=1700000000,v1=${sig}`,secret,now),true);
  for(const [body,header,key,time] of [[raw+' ',`t=1700000000,v1=${sig}`,secret,now],[raw,`t=1700000000,v1=${sig}`,'wrong',now],[raw,`t=1700000000,v1=${sig}`,secret,now+301000],[raw,'t=NaN,v1=00',secret,now],[raw,'t=1700000000,v1=00',secret,now]])assert.equal(verifyCloverSignature(body,header,key,time),false);
 });
-function harness(active=null){const calls=[];let sent;const db={from(table){let op='read',patch;const q={select(){return q},eq(){return q},in(){return q},lt(){return q},update(v){op='update';patch=v;return q},insert(v){op='insert';patch=v;return q},maybeSingle:async()=>({data:active,error:null}),single:async()=>({data:{id:'reservation'},error:null}),then(resolve){calls.push({table,op,patch});return Promise.resolve({error:null}).then(resolve)}};return q}};const api=load('lib/services/clover-admin.ts',{'@/lib/supabase-admin':{supabaseAdmin:db},'@/lib/config/features':{CARD_SURCHARGE_RATE:.035},fetch:async(url,options)=>{sent={url,options,body:JSON.parse(options.body)};return {ok:true,json:async()=>({href:'https://checkout.clover.com/pay/test',checkoutSessionId:'session',expirationTime:Date.now()+900000})}}});return {api,calls,get sent(){return sent}};}
+function harness(active=null){const calls=[];let sent;const db={from(table){let op='read',patch;const q={select(){return q},eq(){return q},in(){return q},lt(){return q},update(v){op='update';patch=v;return q},insert(v){op='insert';patch=v;return q},maybeSingle:async()=>({data:active,error:null}),single:async()=>({data:{id:'reservation'},error:null}),then(resolve){calls.push({table,op,patch});return Promise.resolve({error:null}).then(resolve)}};return q}};const api=load('lib/services/clover-admin.ts',{'@/lib/supabase-admin':{supabaseAdmin:db},'@/lib/config/features':{...load("lib/config/features.ts"),CARD_SURCHARGE_RATE:.035},fetch:async(url,options)=>{sent={url,options,body:JSON.parse(options.body)};return {ok:true,json:async()=>({href:'https://checkout.clover.com/pay/test',checkoutSessionId:'session',expirationTime:Date.now()+900000})}}});return {api,calls,get sent(){return sent}};}
 const settings={enabled:true,merchant_id:'merchant',private_token:'test-only',environment:'sandbox'};
 const params={storeId:'store',targetType:'order',targetId:'order',amountCents:10000,name:'Pedido',successUrl:'https://store.example/success',failureUrl:'https://store.example/failure'};
 test('checkout uses server amount, separate surcharge and server credentials',async()=>{const h=harness();const url=await h.api.createCloverCheckout(settings,params);assert.equal(url,'https://checkout.clover.com/pay/test');assert.equal(h.sent.url,'https://apisandbox.dev.clover.com/invoicingcheckoutservice/v1/checkouts');assert.equal(h.sent.options.headers.Authorization,'Bearer test-only');assert.equal(h.sent.body.shoppingCart.lineItems[0].price,10000);assert.equal(h.sent.body.shoppingCart.lineItems[1].price,350);assert.equal(h.calls.find(x=>x.op==='update'&&x.patch.session_id)?.patch.session_id,'session');});
@@ -51,4 +51,14 @@ test('dashboard reachability probes succeed without configuring or settling a pa
 test('checkout uses the exact configured page and leaves legacy defaults unchanged',async()=>{
  const specific=harness();await specific.api.createCloverCheckout({...settings,page_config_uuid:'2Q52E9BYZXMPT'},params);assert.equal(specific.sent.body.pageConfigUuid,'2Q52E9BYZXMPT');
  const legacy=harness();await legacy.api.createCloverCheckout(settings,params);assert.equal(Object.hasOwn(legacy.sent.body,'pageConfigUuid'),false);
+});
+
+test("Corral splits the already included fees once and preserves the payable amount", async () => {
+  const h = harness();
+  await h.api.createCloverCheckout(settings, { ...params, amountCents: 10309, includedCardFeeCents: 309 });
+  const items = h.sent.body.shoppingCart.lineItems;
+  assert.deepEqual(items.map(i => i.price), [9801, 199, 309]);
+  assert.equal(items.reduce((sum, i) => sum + i.price, 0), 10309);
+  assert.equal(items[1].name, "Online Order Handling Fee");
+  assert.equal(items[2].name, "Credit Card Fee (3%)");
 });
