@@ -454,7 +454,8 @@ function orderHarness({ shipping = true, distanceDelivery = {} } = {}) {
       sendNewOrderNotification: async (notification) => notifications.push(notification),
     },
     "@/lib/notifications/customer-order-email": {},
-    "@/lib/config/features": { getPlatformOrderFixedFee: () => 0.5 },
+    "@/lib/services/payment-availability": { readPaymentAvailability: async () => ({ available: data.stores[0].cardAvailable !== false }) },
+    "@/lib/config/features": { ...load("lib/config/features.ts"), getPlatformOrderFixedFee: () => 0.5 },
     "@/lib/checkout/distance-delivery": distanceDelivery,
   });
   const body = {
@@ -916,4 +917,27 @@ test("Florida checkout verifies Pembroke Pines under its shared ZIP and rejects 
   assert.equal((await h.quote({ action: "locate", address: { ...address, state: "GA" } })).status, 422);
   assert.equal((await h.quote({ action: "locate", address })).status, 200);
   assert.equal(h.calls.length, 1);
+});
+
+test("Corral requires card and includes handling, delivery and one Perla dollar in the order", async () => {
+  const h = distanceHarness(8 * 1609.344);
+  h.data.products[0].price = 88.01;
+  Object.assign(h.data.stores[0], { slug: "el-corral-criollo", active_payment_provider: "clover" });
+  const body = {
+    method: "delivery", items: [item("p")],
+    form: { us_delivery_address: usAddress, delivery_latitude: 25.7745, delivery_longitude: -80.1906, delivery_quoted_fee: 10, delivery_minimum_order: 50 },
+  };
+  assert.equal((await h.post(body)).status, 422);
+  h.data.stores[0].cardAvailable = false;
+  assert.equal((await h.post({ ...body, intendedPaymentMethod: "card" })).status, 503);
+  assert.equal(h.writes.length, 0);
+  h.data.stores[0].cardAvailable = true;
+  const response = await h.post({ ...body, intendedPaymentMethod: "card", total: 1, customer_management_fee: 0 });
+  assert.equal(response.status, 200, JSON.stringify(await response.clone().json()));
+  const { payload } = h.writes.find(({ table }) => table === "orders");
+  assert.equal(payload.delivery_fee, 10);
+  assert.equal(payload.customer_management_fee, 1.99);
+  assert.equal(payload.platform_fee_amount, 1);
+  assert.equal(payload.platform_fixed_fee_amount, 1);
+  assert.equal(payload.total, 103.09);
 });

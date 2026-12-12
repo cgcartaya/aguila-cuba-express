@@ -1,5 +1,6 @@
 "use client";
 
+import { CORRAL } from "@/lib/config/features";
 import EmptyState from "@/components/ui/EmptyState";
 import { toast } from "@/lib/ui/toast";
 import XpressMarketPurchases from "@/components/admin/orders/XpressMarketPurchases";
@@ -566,34 +567,12 @@ export default function OrdersManager({
       setActionLoadingId(order.id);
       assertOrderBelongsToActiveStore(order);
 
-      // order_items no tiene store_id, así que primero demostramos que la
-      // orden pertenece a la tienda activa y está realmente en papelera.
-      const { data: ownedOrder, error: ownershipError } = await supabase
-        .from("orders")
-        .select("id")
-        .eq("id", order.id)
-        .eq("store_id", storeId)
-        .not("deleted_at", "is", null)
-        .maybeSingle();
-
-      if (ownershipError) throw ownershipError;
-      if (!ownedOrder) {
-        throw new Error(
-          "La orden no pertenece a la tienda activa o ya no está en papelera."
-        );
-      }
-
-      const { error: itemsError } = await supabase
-        .from("order_items")
-        .delete()
-        .eq("order_id", ownedOrder.id);
-
-      if (itemsError) throw itemsError;
-
+      // The order_items FK cascades atomically. Direct item DELETE is intentionally denied.
       const { data: deletedOrder, error: orderError } = await supabase
         .from("orders")
         .delete()
-        .eq("id", ownedOrder.id)
+        .eq("id", order.id)
+        .is("source_shipment_id", null)
         .eq("store_id", storeId)
         .not("deleted_at", "is", null)
         .select("id")
@@ -812,6 +791,19 @@ export default function OrdersManager({
         <div className="space-y-5">
           {filteredOrders.map((order) => {
             const customer = getCustomer(order);
+            const corralFees = storeSlug === CORRAL.slug && Number(order.customer_management_fee) === CORRAL.handling ? (
+              <>
+                <div className="flex items-center justify-between">
+                  <span>Online Order Handling Fee</span>
+                  <span>${CORRAL.handling.toFixed(2)}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span>Credit Card Fee (3% del total)</span>
+                  <span>${(Number(order.total) - Number(order.subtotal) - Number(order.delivery_fee || 0) +
+                    Number(order.discount_amount || 0) - CORRAL.handling).toFixed(2)}</span>
+                </div>
+              </>
+            ) : null;
             const orderNumber = getOrderNumber(order);
             const isActionLoading = actionLoadingId === order.id;
             const canConfirmPayment = storeSlug === "xpress" && view === "active" &&
@@ -1053,6 +1045,7 @@ export default function OrdersManager({
                         <span>Envío</span>
                         <span>${Number(order.delivery_fee || 0).toFixed(2)}</span>
                       </div>
+                      {corralFees}
                       {Number(order.discount_amount || 0) > 0 && (
                         <div className="flex items-center justify-between text-emerald-700">
                           <span>Descuento</span>
@@ -1159,6 +1152,7 @@ export default function OrdersManager({
                             <span>Envío</span>
                             <span>${Number(order.delivery_fee || 0).toFixed(2)}</span>
                           </div>
+                          {corralFees}
                           {Number(order.discount_amount || 0) > 0 && (
                             <div className="flex items-center justify-between text-emerald-700">
                               <span>Descuento</span>

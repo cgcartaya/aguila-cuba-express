@@ -48,7 +48,7 @@ import { CheckoutSteps, DistanceCheckoutSteps } from "@/components/checkout/Chec
 import { CheckoutContinueBar } from "@/components/checkout/CheckoutContinueBar";
 import { emptyDeliveryQuote, hasConfirmedUSDelivery, type CheckoutForm, type CheckoutTotals } from "@/components/checkout/types";
 import type { AppliedDiscount } from "@/components/checkout/DiscountCouponBox";
-import { CARD_PAYMENTS_ENABLED, CARD_SURCHARGE_RATE } from "@/lib/config/features";
+import { CORRAL, corralCardFeeCents, CARD_PAYMENTS_ENABLED, CARD_SURCHARGE_RATE } from "@/lib/config/features";
 
 import {
   buildWhatsappOrderMessage,
@@ -222,7 +222,9 @@ export default function CheckoutPage() {
   const [loadingRules, setLoadingRules] = useState(false);
   const [cardSurchargeRate, setCardSurchargeRate] = useState(CARD_SURCHARGE_RATE);
   const [cardPaymentAvailable, setCardPaymentAvailable] = useState(false);
-  const [payWith, setPayWith] = useState<"whatsapp" | "card">("whatsapp");
+  const [selectedPayment, setPayWith] = useState<"whatsapp" | "card">("whatsapp");
+  const cardOnly = store?.slug === CORRAL.slug;
+  const payWith = cardOnly ? "card" : selectedPayment;
   const [draftReady, setDraftReady] = useState(false);
   const [showMinimumUpsell, setShowMinimumUpsell] = useState(false);
   const [showMinimumAlert, setShowMinimumAlert] = useState(false);
@@ -600,9 +602,10 @@ export default function CheckoutPage() {
     };
   }, [checkoutCart, wfComboDelivery, wfComboDeliveryFee, productShipping.enabled, productShipping.quote, cart, checkoutSettings, cubaTotals, form.delivery_quoted_fee, form.delivery_minimum_order, isYoyo, method, usesDistanceDelivery, usesUSDistanceDelivery]);
 
-  const managementFee = customerManagementFee(freshExpress, freshExpressRequired);
+  const managementFee = cardOnly ? CORRAL.handling : customerManagementFee(freshExpress, freshExpressRequired);
   const discountAmount = Math.min(appliedDiscount?.discountAmount || 0, totals.finalTotal);
-  const finalTotalWithDiscount = Math.max(totals.finalTotal - discountAmount, 0) + managementFee;
+  const beforeCard = Math.max(totals.finalTotal - discountAmount, 0) + managementFee;
+  const finalTotalWithDiscount = beforeCard + (cardOnly ? corralCardFeeCents(Math.round(beforeCard * 100)) / 100 : 0);
 
   useEffect(() => {
     if (!store?.id || cart.length === 0) return;
@@ -1075,6 +1078,7 @@ ${orderUrl}`);
     setError("");
 
     if (!store?.id) return showCheckoutError("No se pudo identificar la tienda del pedido. Recarga la página e inténtalo otra vez.");
+    if (cardOnly && !cardPaymentAvailable) return showCheckoutError("Pago con tarjeta no disponible. Intenta de nuevo más tarde.");
     if (payWith === "whatsapp" && !businessWhatsapp) return showCheckoutError("Esta tienda todavía no tiene WhatsApp configurado.");
     if (cart.length === 0) return showCheckoutError("Tu carrito está vacío.");
     if (productShipping.enabled && !productShipping.ready) return showCheckoutError(productShipping.error || "Selecciona servicio, modalidad y destino y espera el cálculo del envío.");
@@ -1440,7 +1444,8 @@ ${orderUrl}`);
                         : undefined
                   }
                   cardPaymentAvailable={cardPaymentAvailable}
-                  cardSurchargeRate={cardSurchargeRate}
+                  cardOnly={cardOnly}
+                  cardSurchargeRate={cardOnly ? CORRAL.cardRate : cardSurchargeRate}
                   payWith={payWith}
                   onChangePayWith={setPayWith}
                   onAddProducts={

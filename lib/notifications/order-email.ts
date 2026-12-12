@@ -9,6 +9,8 @@ export type NewOrderEmailParams = {
   destination: string;
   subtotal: number;
   deliveryFee: number;
+  handlingFee?: number;
+  cardFee?: number;
   discountAmount: number;
   total: number;
   items: {
@@ -83,6 +85,8 @@ export function renderNewOrderEmail(params: Omit<NewOrderEmailParams, "toEmails"
           <table width="100%" cellspacing="0" cellpadding="0">
             ${detailRow("Subtotal de productos", formatAmount(params.subtotal))}
             ${detailRow("Envío", formatAmount(params.deliveryFee))}
+            ${params.handlingFee ? detailRow("Online Order Handling Fee", formatAmount(params.handlingFee)) : ""}
+            ${params.cardFee ? detailRow("Credit Card Fee (3%)", formatAmount(params.cardFee)) : ""}
             ${params.discountAmount > 0 ? detailRow("Descuento", formatAmount(-params.discountAmount)) : ""}
             <tr bgcolor="#e8eff8">
               <th scope="row" style="text-align:left;padding:10px 8px;">TOTAL DE LA ORDEN</th>

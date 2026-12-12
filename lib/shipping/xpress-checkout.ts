@@ -25,6 +25,7 @@ export function customerManagementFee(freshExpressEnabled: boolean | null | unde
 }
 
 export function customerManagementFeeLines(total: number) {
+  if (total === 1.99) return [{ label: "Online Order Handling Fee", amount: total }];
   // Existing orders store the combined amount, which is also used for adjustments.
   if (total === XPRESS_MANAGEMENT_FEE + XPRESS_FRUIT_PURCHASE_FEE) {
     return [

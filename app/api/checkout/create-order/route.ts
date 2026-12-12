@@ -55,7 +55,8 @@ import { customerManagementFee, isXpressFreshProduct } from "@/lib/shipping/xpre
 import { applyPlatformFee } from "@/lib/storefront/product-quantity-pricing";
 import { sendNewOrderNotification } from "@/lib/notifications/order-notification";
 import { sendCustomerOrderConfirmationEmail } from "@/lib/notifications/customer-order-email";
-import { getPlatformOrderFixedFee } from "@/lib/config/features";
+import { readPaymentAvailability } from "@/lib/services/payment-availability";
+import { CORRAL, corralCardFeeCents, getPlatformOrderFixedFee } from "@/lib/config/features";
 import {
   calculateDistanceDeliveryFee,
   DeliveryQuoteError,
@@ -243,6 +244,15 @@ export async function POST(request: Request) {
       return fail("Esta tienda no está disponible.", 404);
     }
 
+    const corral = store.slug === CORRAL.slug;
+    if (corral && intendedPaymentMethod !== "card") {
+      return fail("El Corral Criollo solo acepta pedidos con tarjeta.", 422);
+    }
+
+    if (corral && !(await readPaymentAvailability(storeId)).available) {
+      return fail("Pago con tarjeta no disponible. Intenta de nuevo más tarde.", 503);
+    }
+
     // Opciones del checkout por tienda (antes comprobaciones fijas por slug).
     if (store.storefront_order_request_mode === true) return createLymRequest(storeId, body as unknown as Record<string, unknown>);
 
@@ -296,7 +306,7 @@ export async function POST(request: Request) {
     // partir de la configuración real de la tienda, nunca confiando en
     // nada que venga del cliente.
     const platformFeePercent =
-      store.platform_fee_enabled &&
+      !corral && store.platform_fee_enabled &&
       Number.isFinite(Number(store.platform_fee_percent)) &&
       Number(store.platform_fee_percent) > 0
         ? Number(store.platform_fee_percent)
@@ -762,7 +772,7 @@ export async function POST(request: Request) {
       deliveryFee = 0;
     }
 
-    const platformFixedFee = getPlatformOrderFixedFee(store.slug, store.platform_order_fixed_fee);
+    const platformFixedFee = corral ? CORRAL.perla : getPlatformOrderFixedFee(store.slug, store.platform_order_fixed_fee);
     const platformFeeAmount = money(
       preparedItems.reduce((sum, item) => sum + item.platform_fee_amount, 0) +
         platformFixedFee
@@ -812,8 +822,11 @@ export async function POST(request: Request) {
       discountCode = campaign.code;
     }
 
-    const managementFee = customerManagementFee(freshExpress, includesFreshFruit);
-    const total = money(Math.max(subtotal + deliveryFee - discountAmount, 0) + managementFee);
+    const managementFee = corral ? CORRAL.handling : customerManagementFee(freshExpress, includesFreshFruit);
+    const beforeCard = money(Math.max(subtotal + deliveryFee - discountAmount, 0) + managementFee);
+    // All Corral orders are card-only. Store the full amount once, including on retries.
+    const cardFee = corral ? corralCardFeeCents(Math.round(beforeCard * 100)) / 100 : 0;
+    const total = money(beforeCard + cardFee);
 
     const customerIsRecipient = pickup || isLocalDelivery || isDistanceDelivery;
     const city = pickup ? "Hialeah" : usDeliveryAddress?.city ?? (boxProductsOnly ? "" : customerIsRecipient
@@ -1133,6 +1146,7 @@ export async function POST(request: Request) {
         customerEmail: email || undefined,
         subtotal: payload.subtotal,
         deliveryFee: payload.delivery_fee,
+        ...(corral ? { handlingFee: managementFee, cardFee } : {}),
         discountAmount: payload.discount_amount,
         total: payload.total,
         items: preparedItems.map((item) => ({
@@ -1166,6 +1180,7 @@ export async function POST(request: Request) {
           subtotal,
           deliveryFee,
           managementFee,
+          cardFee,
           discountAmount,
           total,
         });

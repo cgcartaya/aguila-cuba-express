@@ -31,3 +31,23 @@ export function getPlatformOrderFixedFee(storeSlug: string, configuredFee?: numb
   if (configuredFee != null) return Number(configuredFee);
   return storeSlug === "aguila" ? 0.5 : PLATFORM_ORDER_FIXED_FEE;
 }
+
+// New online orders only. The Perla share is included in handling, never added twice.
+export const CORRAL = {
+  slug: "el-corral-criollo",
+  handling: 1.99,
+  perla: 1,
+  cardRate: 0.03,
+} as const;
+
+export function corralCardFeeCents(baseCents: number) {
+  // The processor retains 3% of the final amount. Round once in cents.
+  return Math.round(baseCents * CORRAL.cardRate / (1 - CORRAL.cardRate));
+}
+
+export function orderCardRate(slug: string | null | undefined, order: {
+  customer_management_fee?: number | null;
+}) {
+  return slug === CORRAL.slug && Number(order.customer_management_fee) === CORRAL.handling
+    ? CORRAL.cardRate : CARD_SURCHARGE_RATE;
+}

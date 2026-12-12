@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 
 import { openWhatsAppShare } from "@/lib/utils/whatsapp";
-import { CARD_SURCHARGE_RATE } from "@/lib/config/features";
+import { orderCardRate } from "@/lib/config/features";
 
 type Order = {
   id: string;
@@ -103,7 +103,7 @@ function getOrderPaymentTotals(order: Order, storeSlug?: string | null) {
   const cardSurcharge =
     storedTotal > baseTotal
       ? roundMoney(storedTotal - baseTotal)
-      : roundMoney(baseTotal * CARD_SURCHARGE_RATE);
+      : Math.round(Math.round(baseTotal * 100) * orderCardRate(storeSlug, order)) / 100;
 
   return {
     baseTotal,
@@ -458,7 +458,7 @@ export function PublicOrderClient({
               <div className="flex justify-between text-green-600"><span>Descuento</span><strong>-${Number(order.discount_amount).toFixed(2)}</strong></div>
             )}
             {cardSurcharge > 0 && (
-              <div className="flex justify-between text-blue-700"><span>Recargo por tarjeta ({(CARD_SURCHARGE_RATE * 100).toFixed(1)}%)</span><strong>+${cardSurcharge.toFixed(2)}</strong></div>
+              <div className="flex justify-between text-blue-700"><span>Recargo por tarjeta ({(orderCardRate(store?.slug, order) * 100).toFixed(1)}%)</span><strong>+${cardSurcharge.toFixed(2)}</strong></div>
             )}
             <div className="flex justify-between border-t pt-3 text-xl"><span className="font-black">{isLym ? "Total de la solicitud" : order.source_shipment_id ? "Productos incluidos en el envío" : order.payment_status === "paid" ? "Total pagado" : "Total a pagar"}</span><span className="font-black">${displayedTotal.toFixed(2)}</span></div>
           </div>

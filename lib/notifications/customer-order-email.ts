@@ -28,6 +28,7 @@ type CustomerOrderEmailParams = {
   items: OrderItemLine[];
   subtotal: number;
   deliveryFee: number;
+  cardFee?: number;
   managementFee?: number;
   discountAmount: number;
   total: number;
@@ -81,6 +82,7 @@ export async function sendCustomerOrderConfirmationEmail(
             ? `<tr><td style="padding: 4px 0; color: #16a34a;">Descuento</td><td style="text-align: right; color: #16a34a;">-$${params.discountAmount.toFixed(2)}</td></tr>`
             : ""
         }
+        ${params.cardFee ? `<tr><td>Credit Card Fee (3%)</td><td style="text-align:right">$${params.cardFee.toFixed(2)}</td></tr>` : ""}
         <tr><td style="padding: 8px 0; font-size: 16px; color: #061b3a;"><strong>Total</strong></td><td style="text-align: right; padding: 8px 0; font-size: 16px; color: #061b3a;"><strong>$${params.total.toFixed(2)}</strong></td></tr>
       </table>
 

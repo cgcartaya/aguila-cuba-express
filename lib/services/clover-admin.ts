@@ -1,5 +1,5 @@
 import { supabaseAdmin } from "@/lib/supabase-admin";
-import { CARD_SURCHARGE_RATE } from "@/lib/config/features";
+import { CORRAL, CARD_SURCHARGE_RATE } from "@/lib/config/features";
 
 export async function getCloverSettings(storeId: string) {
   const { data, error } = await supabaseAdmin.from("store_clover_settings").select("*").eq("store_id", storeId).maybeSingle();
@@ -10,11 +10,16 @@ export async function getCloverSettings(storeId: string) {
 export async function createCloverCheckout(settings: NonNullable<Awaited<ReturnType<typeof getCloverSettings>>>, params: {
   storeId: string; targetType: "order" | "shipment"; targetId: string;
   amountCents: number; name: string; successUrl: string; failureUrl: string;
+  includedCardFeeCents?: number;
   customer?: { firstName?: string; lastName?: string; email?: string };
 }) {
   const { amountCents, storeId, targetType, targetId } = params;
   if (!settings.enabled || !Number.isSafeInteger(amountCents) || amountCents <= 0) throw new Error("Clover no está disponible para este importe.");
-  const surcharge = Math.round(amountCents * CARD_SURCHARGE_RATE);
+  const included = targetType === "order" ? params.includedCardFeeCents ?? 0 : 0;
+  const handling = included ? Math.round(CORRAL.handling * 100) : 0;
+  if (included && (!Number.isSafeInteger(included) || included < 0 || included + handling > amountCents))
+    throw new Error("Desglose de tarjeta inválido.");
+  const surcharge = included ? 0 : Math.round(amountCents * CARD_SURCHARGE_RATE);
   // Reuse a live checkout. A unique partial index also blocks simultaneous requests.
   const now = new Date().toISOString();
   const { error: expiryError } = await supabaseAdmin.from("clover_payment_sessions").update({ status: "expired" })
@@ -45,8 +50,10 @@ export async function createCloverCheckout(settings: NonNullable<Awaited<ReturnT
       "Content-Type": "application/json", Accept: "application/json", "User-Agent": "PerlaMarketplace/1.0" },
     body: JSON.stringify({ ...(settings.page_config_uuid ? { pageConfigUuid: settings.page_config_uuid } : {}), customer: params.customer || {}, tips: { enabled: false },
       redirectUrls: { success: returnUrl.toString(), failure: params.failureUrl },
-      shoppingCart: { lineItems: [ { name: params.name, price: amountCents, unitQty: 1 },
-        ...(surcharge > 0 ? [{ name: "Recargo por pago con tarjeta", price: surcharge, unitQty: 1 }] : []) ] },
+      shoppingCart: { lineItems: [
+        ...(amountCents > handling + included ? [{ name: params.name, price: amountCents - handling - included, unitQty: 1 }] : []),
+        ...(handling ? [{ name: "Online Order Handling Fee", price: handling, unitQty: 1 }] : []),
+        ...(included || surcharge ? [{ name: included ? "Credit Card Fee (3%)" : "Recargo por pago con tarjeta", price: included || surcharge, unitQty: 1 }] : []) ] },
     }), cache: "no-store",
   });
   if (!response.ok) {
