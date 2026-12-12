@@ -48,7 +48,7 @@ import { CheckoutSteps, DistanceCheckoutSteps } from "@/components/checkout/Chec
 import { CheckoutContinueBar } from "@/components/checkout/CheckoutContinueBar";
 import { emptyDeliveryQuote, hasConfirmedUSDelivery, type CheckoutForm, type CheckoutTotals } from "@/components/checkout/types";
 import type { AppliedDiscount } from "@/components/checkout/DiscountCouponBox";
-import { CORRAL, corralCardFeeCents, CARD_PAYMENTS_ENABLED, CARD_SURCHARGE_RATE } from "@/lib/config/features";
+import { CORRAL, isCorralTestPickup, corralCardFeeCents, CARD_PAYMENTS_ENABLED, CARD_SURCHARGE_RATE } from "@/lib/config/features";
 
 import {
   buildWhatsappOrderMessage,
@@ -602,10 +602,11 @@ export default function CheckoutPage() {
     };
   }, [checkoutCart, wfComboDelivery, wfComboDeliveryFee, productShipping.enabled, productShipping.quote, cart, checkoutSettings, cubaTotals, form.delivery_quoted_fee, form.delivery_minimum_order, isYoyo, method, usesDistanceDelivery, usesUSDistanceDelivery]);
 
-  const managementFee = cardOnly ? CORRAL.handling : customerManagementFee(freshExpress, freshExpressRequired);
-  const discountAmount = Math.min(appliedDiscount?.discountAmount || 0, totals.finalTotal);
+  const testPickup = isCorralTestPickup(store?.slug, method === "pickup", shippingItems, totals.subtotal);
+  const managementFee = testPickup ? 0 : cardOnly ? CORRAL.handling : customerManagementFee(freshExpress, freshExpressRequired);
+  const discountAmount = testPickup ? 0 : Math.min(appliedDiscount?.discountAmount || 0, totals.finalTotal);
   const beforeCard = Math.max(totals.finalTotal - discountAmount, 0) + managementFee;
-  const finalTotalWithDiscount = beforeCard + (cardOnly ? corralCardFeeCents(Math.round(beforeCard * 100)) / 100 : 0);
+  const finalTotalWithDiscount = beforeCard + (cardOnly && !testPickup ? corralCardFeeCents(Math.round(beforeCard * 100)) / 100 : 0);
 
   useEffect(() => {
     if (!store?.id || cart.length === 0) return;
@@ -903,8 +904,8 @@ export default function CheckoutPage() {
         form,
         zoneId: boxProductsOnly ? null : selectedZone?.id || null,
         items: orderItems,
-        discountCampaignId: appliedDiscount?.campaignId || null,
-        discountCode: appliedDiscount?.code || null,
+        discountCampaignId: testPickup ? null : appliedDiscount?.campaignId || null,
+        discountCode: testPickup ? null : appliedDiscount?.code || null,
         customerPhone: form.phone,
         intendedPaymentMethod: payWith,
         deviceToken: ensureDeviceToken(store?.slug || ""),
@@ -1139,7 +1140,7 @@ ${orderUrl}`);
             orderNumber,
             items: cart.length,
             fulfillmentMethod: method,
-            discountCode: appliedDiscount?.code || null,
+            discountCode: testPickup ? null : appliedDiscount?.code || null,
             discountAmount: Number(order.discount_amount),
             paymentMethod: "card",
           },
@@ -1179,7 +1180,7 @@ ${orderUrl}`);
             subtotal: Number(order.subtotal),
             shippingCost: Number(order.delivery_fee),
             finalTotal: Number(order.total),
-            discountCode: appliedDiscount?.code || null,
+            discountCode: testPickup ? null : appliedDiscount?.code || null,
             discountAmount: Number(order.discount_amount),
             orderUrl,
           });
@@ -1193,7 +1194,7 @@ ${orderUrl}`);
           orderNumber,
           items: cart.length,
           fulfillmentMethod: method,
-          discountCode: appliedDiscount?.code || null,
+          discountCode: testPickup ? null : appliedDiscount?.code || null,
           discountAmount: Number(order.discount_amount),
         },
       });
@@ -1422,10 +1423,10 @@ ${orderUrl}`);
                   onSubmit={handleSubmit}
                   storeId={store?.id || ""}
                   customerPhone={form.phone}
-                  appliedDiscount={appliedDiscount}
+                  appliedDiscount={testPickup ? null : appliedDiscount}
                   onApplyDiscount={applyDiscount}
                   onRemoveDiscount={removeDiscount}
-                  showCoupon={showCoupon}
+                  showCoupon={showCoupon && !testPickup}
                   showDelivery={method !== "pickup" && !boxProductsOnly && (productShipping.enabled || showDelivery || usesUSDistanceDelivery)}
                   deliveryLabel={wfComboDelivery ? "Domicilio" : productShipping.enabled ? (freshExpress ? "Envío por peso + delivery" : "Envío por peso") : "Delivery"}
                   deliveryRequiresZone={!isWfCargo && !productShipping.enabled && method === "cuba"}
@@ -1445,7 +1446,7 @@ ${orderUrl}`);
                   }
                   cardPaymentAvailable={cardPaymentAvailable}
                   cardOnly={cardOnly}
-                  cardSurchargeRate={cardOnly ? CORRAL.cardRate : cardSurchargeRate}
+                  cardSurchargeRate={testPickup ? 0 : cardOnly ? CORRAL.cardRate : cardSurchargeRate}
                   payWith={payWith}
                   onChangePayWith={setPayWith}
                   onAddProducts={

@@ -48,6 +48,12 @@ test("card-only summary shows the gross total after discount and no transfer fal
         ...overrides,
       }),
     );
+  const trial = render({
+    totals: { subtotal: 0.05, shippingCost: 0, finalTotal: 0.05 },
+    managementFee: 0, cardSurchargeRate: 0, appliedDiscount: null,
+  });
+  assert.match(trial, /0\.05 USD/);
+  assert.doesNotMatch(trial, /Handling Fee|Credit Card Fee|Zelle|3 %/);
   const html = render({});
   assert.match(html, /Online Order Handling Fee/);
   assert.match(html, /Credit Card Fee/);

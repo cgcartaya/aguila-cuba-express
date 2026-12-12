@@ -2,6 +2,7 @@
   "ignoreCommand": "bash scripts/vercel-ignore-build.sh",
   "git": {
     "deploymentEnabled": {
+      "fix/corral-test-pickup": false,
       "fix/corral-order-fees": false,
       "fix/payment-provider-feedback": false,
       "fix/tenant-seo": false,
