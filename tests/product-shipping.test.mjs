@@ -568,7 +568,7 @@ const formattedAddress = "200 E FLAGLER ST, MIAMI, FL, 33131, USA";
 
 const censusPoint = { latitude: 25.7744, longitude: -80.1906 };
 
-function distanceHarness(distanceMeters, { valid = true, matchOverrides = {}, failRoute = false } = {}) {
+function distanceHarness(distanceMeters, { valid = true, expectedAddress = usAddress, matchOverrides = {}, failRoute = false } = {}) {
   const calls = [];
   const distanceDelivery = load("lib/checkout/distance-delivery.ts", {}, {
     process: { env: {} },
@@ -578,7 +578,7 @@ function distanceHarness(distanceMeters, { valid = true, matchOverrides = {}, fa
       calls.push(url);
       if (url.startsWith("https://geocoding.geo.census.gov/")) {
         assert.deepEqual(Object.fromEntries(new URL(url).searchParams), {
-          ...usAddress,
+          ...expectedAddress,
           benchmark: "Public_AR_Current",
           format: "json",
         });
@@ -874,7 +874,42 @@ test("schema migration preserves proportional settings and separate activation u
     assert.equal(jota.delivery_mile_tiers, null);
     assert.equal(jota.distance_base_fee, "200");
     assert.equal(jota.delivery_address_mode, "distance");
+    await db.exec(fs.readFileSync("supabase/migrations/20261211230000_corral_checkout.sql", "utf8"));
+    const { rows: [local, other] } = await db.query("select * from checkout_settings order by store_id");
+    assert.equal(local.enabled_pickup, true);
+    assert.ok(local.florida_zip_cities["33024"].includes("Pembroke Pines"));
+    assert.ok(local.florida_zip_cities["33176"].includes("Kendall"));
+    assert.equal(other.florida_zip_cities, null);
   } finally {
     await db.close();
   }
+});
+
+test("pickup requires activation and ignores previous delivery data", async () => {
+  const h = distanceHarness(0);
+  const body = { method: "pickup", items: [item("p")], form: { exact_address: "old", delivery_quoted_fee: 99 } };
+  assert.equal((await h.post(body)).status, 422);
+  Object.assign(h.data.checkout_settings[0], { enabled_pickup: true, florida_zip_cities: {}, delivery_origin_address: "4165 E 8th Ave, Hialeah, FL 33013" });
+  const response = await h.post(body);
+  assert.equal(response.status, 200, await response.text());
+  const order = h.writes.find(w => w.table === "orders").payload;
+  assert.equal(order.delivery_fee, 0);
+  assert.match(order.exact_address, /Recogida en tienda.*4165/);
+  assert.equal(order.delivery_latitude, null);
+  assert.equal(h.calls.length, 0);
+});
+
+test("Florida checkout verifies Pembroke Pines under its shared ZIP and rejects another state", async () => {
+  const address = { street: "200 Pines Blvd", city: "Pembroke Pines", state: "FL", zip: "33024" };
+  const h = distanceHarness(0, {
+    expectedAddress: { ...address, city: "Hollywood" },
+    matchOverrides: {
+      matchedAddress: "200 PINES BLVD, HOLLYWOOD, FL, 33024",
+      addressComponents: { city: "HOLLYWOOD", state: "FL", zip: "33024", fromAddress: "200", toAddress: "254" },
+    },
+  });
+  h.data.checkout_settings[0].florida_zip_cities = { "33024": ["Hollywood", "Pembroke Pines"] };
+  assert.equal((await h.quote({ action: "locate", address: { ...address, state: "GA" } })).status, 422);
+  assert.equal((await h.quote({ action: "locate", address })).status, 200);
+  assert.equal(h.calls.length, 1);
 });

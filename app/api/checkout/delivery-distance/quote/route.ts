@@ -24,7 +24,7 @@ export async function POST(request: Request) {
 
     const { data: row, error } = await supabaseAdmin
       .from("checkout_settings")
-      .select("enabled_delivery,delivery_mile_tiers,delivery_address_mode,delivery_origin_address,delivery_origin_latitude,delivery_origin_longitude,distance_base_km,distance_base_fee,distance_additional_fee_per_km,max_delivery_distance_km")
+      .select("florida_zip_cities,enabled_delivery,delivery_mile_tiers,delivery_address_mode,delivery_origin_address,delivery_origin_latitude,delivery_origin_longitude,distance_base_km,distance_base_fee,distance_additional_fee_per_km,max_delivery_distance_km")
       .eq("store_id", storeId)
       .maybeSingle();
     if (error) return NextResponse.json({ error: "No se pudo consultar la configuración de entrega." }, { status: 503 });
@@ -37,7 +37,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "La entrega local no está habilitada." }, { status: 409 });
       }
       if (body.action === "locate") {
-        const address = await verifyUSDeliveryAddress(body.address);
+        const address = await verifyUSDeliveryAddress(body.address, row.florida_zip_cities);
         return NextResponse.json({ address }, { headers: { "Cache-Control": "no-store" } });
       }
       const quote = await quoteUSDistanceDelivery(row, body.address, body);

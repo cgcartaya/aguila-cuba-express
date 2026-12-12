@@ -5,6 +5,7 @@ type Props = {
   value: CheckoutMethod;
   enabledDelivery: boolean;
   enabledCuba: boolean;
+  pickupAddress?: string;
   onChange: (method: CheckoutMethod) => void;
 };
 
@@ -12,6 +13,7 @@ export function CheckoutMethodSelector({
   value,
   enabledDelivery,
   enabledCuba,
+  pickupAddress,
   onChange,
 }: Props) {
   const methods = [
@@ -23,6 +25,12 @@ export function CheckoutMethodSelector({
           icon: Home,
         }
       : null,
+    pickupAddress ? {
+      id: "pickup" as const,
+      title: "Recogida en tienda · Gratis",
+      description: pickupAddress,
+      icon: PackageCheck,
+    } : null,
     enabledCuba
       ? {
           id: "cuba" as const,
@@ -32,7 +40,7 @@ export function CheckoutMethodSelector({
         }
       : null,
   ].filter(Boolean) as Array<{
-    id: "delivery" | "cuba";
+    id: CheckoutMethod;
     title: string;
     description: string;
     icon: typeof Home;
@@ -57,6 +65,7 @@ export function CheckoutMethodSelector({
           return (
             <button
               key={method.id}
+              aria-pressed={active}
               type="button"
               onClick={() => onChange(method.id)}
               className={`min-w-0 rounded-2xl border p-4 text-left transition ${

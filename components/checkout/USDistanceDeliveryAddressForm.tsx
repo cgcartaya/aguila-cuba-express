@@ -33,7 +33,8 @@ type QuoteResponse = {
   error?: string;
 };
 
-export function USDistanceDeliveryAddressForm({ form, totals, storeId, showNotes, onPatch, onAddProducts }: {
+export function USDistanceDeliveryAddressForm({ catalog, form, totals, storeId, showNotes, onPatch, onAddProducts }: {
+  catalog?: Record<string, string[]> | null;
   form: CheckoutForm;
   totals: CheckoutTotals;
   storeId: string;
@@ -44,7 +45,17 @@ export function USDistanceDeliveryAddressForm({ form, totals, storeId, showNotes
   const [error, setError] = useState("");
   const [pending, setPending] = useState<"locate" | "quote" | null>(null);
   const request = useRef<AbortController | null>(null);
-  const address = form.us_delivery_address ?? { street: "", city: "", state: "", zip: "" };
+  const [attempted, setAttempted] = useState(false);
+  const saved = form.us_delivery_address ?? { street: "", city: "", state: "", zip: "" };
+  const address = catalog ? { ...saved, state: "FL" } : saved;
+  const cities = catalog?.[address.zip.slice(0, 5)];
+  const suggestions = cities ?? [...new Set(Object.values(catalog ?? {}).flat())].sort();
+  const issues = {
+    street: /^\d+[a-z]?\s+\S/i.test(address.street.trim()) ? "" : "Escribe el número y la calle, por ejemplo 6525 SW 6th St.",
+    zip: /^\d{5}(-\d{4})?$/.test(address.zip.trim()) ? "" : "Escribe los 5 dígitos del ZIP.",
+    city: address.city.trim() ? "" : "Escribe la ciudad o selecciona una sugerencia.",
+    state: /^[a-z]{2}$/i.test(address.state.trim()) ? "" : "Indica las dos letras del estado.",
+  };
   const hasPoint = form.delivery_latitude != null && form.delivery_longitude != null && !!form.delivery_formatted_address;
   const confirmed = hasConfirmedUSDelivery(form);
   const inputClass = "mt-1.5 block min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-normal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--store-accent)]";
@@ -61,11 +72,24 @@ export function USDistanceDeliveryAddressForm({ form, totals, storeId, showNotes
 
   function changeAddress(name: keyof USDeliveryAddress, value: string) {
     cancelRequest();
-    onPatch({ ...emptyLocation, us_delivery_address: { ...address, [name]: value } });
+    const next = { ...address, [name]: value };
+    if (catalog && name === "zip") {
+      const options = catalog[value.slice(0, 5)];
+      if (options?.length && !options.some(city => city.toLowerCase() === address.city.trim().toLowerCase())) {
+        next.city = options[0];
+      }
+    }
+    onPatch({ ...emptyLocation, us_delivery_address: next });
   }
 
   async function lookup(action: "locate" | "quote") {
     if (request.current) return;
+    setAttempted(true);
+    const first = addressFields.find(({ name }) => issues[name]);
+    if (first) {
+      document.getElementById("checkout-" + first.name)?.focus();
+      return;
+    }
     const controller = new AbortController();
     request.current = controller;
     setPending(action);
@@ -117,17 +141,25 @@ export function USDistanceDeliveryAddressForm({ form, totals, storeId, showNotes
         <span className="rounded-xl bg-white p-2.5 text-[var(--store-accent)]"><MapPin size={22} aria-hidden="true" /></span>
         <div>
           <h2 className="text-xl font-black text-slate-950 sm:text-2xl">¿Dónde entregamos tu pedido?</h2>
-          <p className="mt-1 text-sm text-slate-700">Introduce tu dirección y confirma el punto exacto de entrega.</p>
+          <p className="mt-1 text-sm text-slate-700">{catalog ? "Escribe tu calle y ZIP. Revisa la ciudad sugerida y confirma la ubicación en el mapa." : "Introduce tu dirección y confirma el punto exacto de entrega."}</p>
         </div>
       </header>
 
       <div className="space-y-5 px-4 py-5 sm:px-6">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {addressFields.map(({ name, label, autoComplete, maxLength }) => (
+          {catalog && <datalist id="local-cities">{suggestions.map(city => <option key={city} value={city} />)}</datalist>}
+          {(catalog ? [addressFields[0], addressFields[3], addressFields[1], addressFields[2]] : addressFields).map(({ name, label, autoComplete, maxLength }) => (
             <label key={name} className={`block min-w-0 text-sm font-semibold ${name === "street" ? "col-span-2 sm:col-span-4" : name === "city" ? "col-span-2" : ""}`}>
-              {label}
+              {catalog && name === "state" ? "Estado" : label}
               <input
                 name={name === "street" ? "us_delivery_address" : `us_${name}`}
+                id={"checkout-" + name}
+                readOnly={!!catalog && name === "state"}
+                list={catalog && name === "city" ? "local-cities" : undefined}
+                inputMode={name === "zip" ? "numeric" : undefined}
+                aria-invalid={attempted && !!issues[name]}
+                aria-describedby={attempted && issues[name] ? "issue-" + name : undefined}
+                placeholder={name === "street" ? "6525 SW 6th St" : undefined}
                 value={address[name]}
                 autoComplete={autoComplete}
                 autoCapitalize={name === "state" ? "characters" : "words"}
@@ -135,8 +167,17 @@ export function USDistanceDeliveryAddressForm({ form, totals, storeId, showNotes
                 onChange={(event) => changeAddress(name, event.target.value)}
                 className={inputClass}
               />
+              {attempted && issues[name] && <span role="alert" id={"issue-" + name} className="mt-1 block text-red-700">{issues[name]}</span>}
             </label>
           ))}
+          {cities && cities.length > 1 && (
+            <div className="col-span-full flex flex-wrap items-center gap-2 text-sm">
+              <span>Ciudades para este ZIP</span>
+              {cities.map(city => <button type="button" key={city} aria-pressed={address.city === city}
+                className="min-h-11 rounded-xl border px-3 aria-pressed:bg-[var(--store-accent-soft)]"
+                onClick={() => changeAddress("city", city)}>{city}</button>)}
+            </div>
+          )}
           <label className="col-span-2 block text-sm font-semibold">
             Apartamento, unidad o referencia (opcional)
             <input name="reference" autoComplete="address-line2" maxLength={200} value={form.reference}

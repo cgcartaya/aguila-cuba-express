@@ -88,7 +88,7 @@ type OrderItemInput = {
 type CreateOrderBody = {
   productShipping?: CartShippingSelection | null;
   storeId?: string;
-  method?: "delivery" | "cuba";
+  method?: "delivery" | "cuba" | "pickup";
   isLocalDelivery?: boolean;
   intendedPaymentMethod?: string;
   zoneId?: string | null;
@@ -250,14 +250,20 @@ export async function POST(request: Request) {
     // de esta tienda, nunca con un indicador enviado desde el navegador.
     const { data: checkoutConfig, error: checkoutConfigError } = await supabaseAdmin
       .from("checkout_settings")
-      .select("blocks,enabled_delivery,enabled_cuba,delivery_mile_tiers,delivery_address_mode,show_delivery_price,fixed_delivery_fee,delivery_origin_address,delivery_origin_latitude,delivery_origin_longitude,distance_base_km,distance_base_fee,distance_additional_fee_per_km,max_delivery_distance_km")
+      .select("blocks,enabled_pickup,florida_zip_cities,enabled_delivery,enabled_cuba,delivery_mile_tiers,delivery_address_mode,show_delivery_price,fixed_delivery_fee,delivery_origin_address,delivery_origin_latitude,delivery_origin_longitude,distance_base_km,distance_base_fee,distance_additional_fee_per_km,max_delivery_distance_km")
       .eq("store_id", storeId)
       .maybeSingle();
     if (checkoutConfigError) return fail("No se pudo validar la configuración del checkout.", 500);
     const isWfCargo = store.checkout_boxes_and_combos === true;
     const hasMileTiers = checkoutConfig?.delivery_address_mode === "distance" && checkoutConfig.delivery_mile_tiers != null;
     const isUSDistanceDelivery = hasMileTiers && body.method === "delivery";
+    const pickup = body.method === "pickup";
+    if (pickup && !(hasMileTiers && checkoutConfig.enabled_pickup && checkoutConfig.florida_zip_cities &&
+        checkoutConfig.delivery_origin_address?.trim() && !body.productShipping && !isWfCargo)) {
+      return fail("La recogida en tienda no está disponible.", 422);
+    }
     if (hasMileTiers && !(
+      pickup ||
       (isUSDistanceDelivery && checkoutConfig.enabled_delivery && !body.productShipping && !isWfCargo) ||
       (body.method === "cuba" && checkoutConfig.enabled_cuba)
     )) {
@@ -622,7 +628,9 @@ export async function POST(request: Request) {
     let productShippingQuote: Awaited<ReturnType<typeof quoteCartShipping>> | null = null;
     let usDeliveryAddress: Awaited<ReturnType<typeof quoteUSDistanceDelivery>>["address"] | null = null;
     let distanceMinimumOrder = 0;
-    if (isUSDistanceDelivery) {
+    if (pickup) {
+      zoneName = "Recogida en tienda";
+    } else if (isUSDistanceDelivery) {
       try {
         const quote = await quoteUSDistanceDelivery(checkoutConfig, form.us_delivery_address, {
           latitude: form.delivery_latitude,
@@ -807,11 +815,11 @@ export async function POST(request: Request) {
     const managementFee = customerManagementFee(freshExpress, includesFreshFruit);
     const total = money(Math.max(subtotal + deliveryFee - discountAmount, 0) + managementFee);
 
-    const customerIsRecipient = isLocalDelivery || isDistanceDelivery;
-    const city = usDeliveryAddress?.city ?? (boxProductsOnly ? "" : customerIsRecipient
+    const customerIsRecipient = pickup || isLocalDelivery || isDistanceDelivery;
+    const city = pickup ? "Hialeah" : usDeliveryAddress?.city ?? (boxProductsOnly ? "" : customerIsRecipient
       ? clean(form.city, 120)
       : clean(form.municipality, 120));
-    const exactAddress = usDeliveryAddress?.formattedAddress ?? clean(form.exact_address, 300);
+    const exactAddress = pickup ? "Recogida en tienda · " + checkoutConfig?.delivery_origin_address : usDeliveryAddress?.formattedAddress ?? clean(form.exact_address, 300);
 
     // Cliente (el comprador, no el destinatario en Cuba): se busca por
     // teléfono dentro de la tienda; si no existe, se crea.
@@ -888,8 +896,8 @@ export async function POST(request: Request) {
       discount_code: discountCode,
       discount_amount: discountAmount,
       total,
-      country: boxProductsOnly ? null : productShippingQuote?.country || (usDeliveryAddress || isLocalDelivery ? "Estados Unidos" : "Cuba"),
-      state: usDeliveryAddress?.state ?? (boxProductsOnly ? null : productShippingQuote ? productShippingQuote.province : isLocalDelivery ? null : clean(form.province || "Cienfuegos", 120)),
+      country: pickup ? "Estados Unidos" : boxProductsOnly ? null : productShippingQuote?.country || (usDeliveryAddress || isLocalDelivery ? "Estados Unidos" : "Cuba"),
+      state: pickup ? "FL" : usDeliveryAddress?.state ?? (boxProductsOnly ? null : productShippingQuote ? productShippingQuote.province : isLocalDelivery ? null : clean(form.province || "Cienfuegos", 120)),
       municipality: productShippingQuote?.municipality || city,
       delivery_zone_id: deliveryZoneId,
       zone_name: zoneName,
@@ -911,7 +919,7 @@ export async function POST(request: Request) {
         ? null
         : clean(form.recipient_phone_alt, 40),
       address: boxProductsOnly ? "" : exactAddress,
-      notes: [
+      notes: pickup ? exactAddress : [
         form.reference ? `Referencia: ${clean(form.reference, 200)}` : "",
         clean(form.notes, 500),
         productShippingQuote ? `Envío: ${productShippingQuote.service_name} / ${productShippingQuote.transport_mode} / ${productShippingQuote.destination}. Peso: ${productShippingQuote.weight_lb} lb. Envío: $${productShippingQuote.amount.toFixed(2)}` : "",
@@ -1134,7 +1142,7 @@ export async function POST(request: Request) {
           unit_price: item.price,
           subtotal: item.subtotal,
         })),
-        deliveryLabel: wfComboDelivery ? (zoneName ?? "Domicilio") : boxProductsOnly ? "Productos para completar caja" : productShippingQuote
+        deliveryLabel: pickup ? exactAddress : wfComboDelivery ? (zoneName ?? "Domicilio") : boxProductsOnly ? "Productos para completar caja" : productShippingQuote
           ? `Envío — ${productShippingQuote.service_name}`
           : isLocalDelivery || isDistanceDelivery
             ? "Entrega local"

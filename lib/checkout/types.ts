@@ -21,6 +21,7 @@ export type CheckoutSettings = {
   enabled_delivery: boolean;
   enabled_cuba: boolean;
   enabled_pickup: boolean;
+  florida_zip_cities?: Record<string, string[]> | null;
   default_method: CheckoutMethod;
   delivery_address_mode: CheckoutAddressMode;
   cuba_address_mode: CheckoutAddressMode;
