@@ -218,3 +218,90 @@ test("pay-with-card follows the existing order, including automatic legacy selec
     if (expected === "blocked") assert.equal(result, 503);
   }
 });
+
+test("provider POST separates tenant blockers, RPC errors and confirmed writes", async () => {
+  const store = "00000000-0000-0000-0000-000000000001";
+  let rpc = { data: false };
+  let saved = "stripe";
+  const filters = [];
+  const db = {
+    auth: { getUser: async () => ({ data: { user: { id: "admin" } } }) },
+    rpc: async (name, args) => {
+      assert.equal(name, "activate_store_clover");
+      assert.equal(args.p_store_id, store);
+      return rpc;
+    },
+    from(table) {
+      const filter = (...args) => {
+        if (table === "orders") filters.push(args);
+        return q;
+      };
+      const q = {
+        select: () => q,
+        eq: filter,
+        is: filter,
+        not: filter,
+        order: () => q,
+        limit: async () => ({
+          data: [{ order_number: "ORD-A" }, { id: "B" }],
+          count: 2,
+        }),
+        single: async () => ({ data: { active_payment_provider: saved } }),
+      };
+      return q;
+    },
+  };
+  const exports = {};
+  const code = ts.transpileModule(
+    fs.readFileSync("app/api/admin/payment-settings/square/route.ts", "utf8"),
+    {
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        target: ts.ScriptTarget.ES2022,
+      },
+    },
+  ).outputText;
+  vm.runInNewContext(code, {
+    exports,
+    require: () => ({
+      supabaseAdmin: db,
+      canManageSquare: async (_, id) => id === store,
+      getCloverSettings: async () => ({
+        merchant_id: "demo",
+        environment: "sandbox",
+        enabled: false,
+        private_token: "mock",
+        webhook_secret: "mock",
+      }),
+      NextResponse: { json: (body, { status }) => ({ status, body }) },
+      revalidateTag() {},
+    }),
+  });
+  const post = (store_id = store) =>
+    exports.POST({
+      headers: { get: () => "Bearer demo" },
+      json: async () => ({ store_id, action: "provider", provider: "clover" }),
+    });
+  assert.equal((await post(store.replace("1", "2"))).status, 403);
+  const blocked = await post();
+  assert.equal(blocked.status, 409);
+  assert.match(blocked.body.error, /ORD-A, B/);
+  assert.deepEqual(filters, [
+    ["store_id", store],
+    ["checkout_payment_provider", null],
+    ["payment_status", "pending"],
+    ["deleted_at", null],
+    ["status", "in", "(cancelled,canceled)"],
+  ]);
+  rpc = { error: { code: "PGRST202", message: "private" } };
+  const failed = await post();
+  assert.equal(failed.status, 503);
+  assert.match(failed.body.error, /PGRST202/);
+  assert.doesNotMatch(failed.body.error, /private/);
+  rpc = { data: true };
+  assert.equal((await post()).status, 409);
+  saved = "clover";
+  const confirmed = await post();
+  assert.equal(confirmed.status, 200);
+  assert.equal(confirmed.body.provider, saved);
+});
